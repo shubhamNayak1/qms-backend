@@ -58,6 +58,18 @@ public class Capa extends QmsRecord {
     @Column(name = "capa_type", length = 80)
     private String capaType;  // Corrective / Preventive / Both
 
+    /** SOP / protocol / spec document the CAPA traces back to. */
+    @Column(name = "reference_document_no", length = 100)
+    private String referenceDocumentNo;
+
+    /** Product the CAPA protects. */
+    @Column(name = "product_name", length = 255)
+    private String productName;
+
+    /** Specific batch impacted, if applicable. */
+    @Column(name = "batch_number", length = 100)
+    private String batchNumber;
+
     /** Description of preventive measures taken. */
     @Column(name = "preventive_action", columnDefinition = "TEXT")
     private String preventiveAction;

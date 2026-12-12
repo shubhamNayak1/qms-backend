@@ -21,6 +21,23 @@ public class ChangeControl extends QmsRecord {
     @Column(name = "change_type", length = 80)
     private String changeType;
 
+    /**
+     * Permanent / Temporary. Temporary category unlocks the two sub-fields
+     * below (period in days, batches affected). A Temporary change is one
+     * that lapses on its own at a set date / batch count — typical in
+     * pharma for one-batch material swaps during a shortage.
+     */
+    @Column(name = "change_category", length = 30)
+    private String changeCategory;
+
+    /** Duration in days the Temporary change is in effect. Null for Permanent. */
+    @Column(name = "temporary_period_days")
+    private Integer temporaryPeriodDays;
+
+    /** Number of batches the Temporary change applies to. Null for Permanent. */
+    @Column(name = "temporary_batches_affected")
+    private Integer temporaryBatchesAffected;
+
     @Column(name = "change_reason", columnDefinition = "TEXT")
     private String changeReason;
 

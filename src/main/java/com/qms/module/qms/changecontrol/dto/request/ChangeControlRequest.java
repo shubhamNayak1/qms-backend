@@ -15,6 +15,15 @@ public class ChangeControlRequest extends QmsBaseRequest {
     @Schema(example = "Process", description = "Process / Equipment / Document / System / Supplier / Facility")
     private String changeType;
 
+    @Schema(example = "Permanent", description = "Permanent or Temporary — Temporary unlocks the two period/batches fields below")
+    private String changeCategory;
+
+    @Schema(example = "90", description = "Days the Temporary change is in effect (required when changeCategory = Temporary)")
+    private Integer temporaryPeriodDays;
+
+    @Schema(example = "3", description = "Number of batches the Temporary change applies to (required when changeCategory = Temporary)")
+    private Integer temporaryBatchesAffected;
+
     private String changeReason;
 
     @Schema(description = "Product / Material Name (Initiator-supplied at Create)")

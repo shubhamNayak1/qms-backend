@@ -30,6 +30,15 @@ public class CapaRequest extends QmsBaseRequest {
     @Schema(example = "Corrective", description = "CAPA type: Corrective / Preventive / Both")
     private String capaType;
 
+    @Schema(example = "SOP-QA-012", description = "SOP / protocol / spec the CAPA traces back to")
+    private String referenceDocumentNo;
+
+    @Schema(example = "Paracetamol 500 mg", description = "Product the CAPA protects")
+    private String productName;
+
+    @Schema(example = "BATCH-2026-114", description = "Specific batch impacted (optional)")
+    private String batchNumber;
+
     @Schema(description = "Description of preventive measures to be taken")
     private String preventiveAction;
 

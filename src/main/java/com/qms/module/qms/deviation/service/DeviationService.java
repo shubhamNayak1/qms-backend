@@ -28,6 +28,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
 import com.qms.common.enums.AuditAction;
 import com.qms.common.enums.AuditModule;
 import com.qms.module.audit.annotation.Audited;
@@ -207,9 +210,33 @@ public class DeviationService {
                 .orElseThrow(() -> AppException.notFound("Deviation", id));
     }
 
+    /**
+     * Enforces Searle's "observation not older than 24 hours" rule. A later
+     * report must be filed as a separate root-cause investigation rather
+     * than back-dated into a fresh Deviation. Also rejects future dates —
+     * an observation cannot have happened after the record exists.
+     */
+    private void validateObservationDate(LocalDateTime observationDate) {
+        LocalDateTime now = LocalDateTime.now();
+        if (observationDate.isAfter(now)) {
+            throw AppException.badRequest("Observation date cannot be in the future.");
+        }
+        if (Duration.between(observationDate, now).toHours() > 24) {
+            throw AppException.badRequest(
+                "Observation date is more than 24 hours old. Deviations older than 24 hours "
+                + "must be filed as a separate root-cause investigation, not back-dated here.");
+        }
+    }
+
     private void applyFields(DeviationRequest req, Deviation d) {
         if (req.getParentIncidentId()        != null) d.setParentIncidentId(req.getParentIncidentId());
         if (req.getDeviationType()           != null) d.setDeviationType(req.getDeviationType());
+        if (req.getShift()                   != null) d.setShift(req.getShift());
+        if (req.getModeOfIntimation()        != null) d.setModeOfIntimation(req.getModeOfIntimation());
+        if (req.getObservationDate()         != null) {
+            validateObservationDate(req.getObservationDate());
+            d.setObservationDate(req.getObservationDate());
+        }
         if (req.getProductBatch()            != null) d.setProductBatch(req.getProductBatch());
         if (req.getProcessArea()             != null) d.setProcessArea(req.getProcessArea());
         if (req.getImpactAssessment()        != null) d.setImpactAssessment(HtmlSanitizer.sanitize(req.getImpactAssessment()));
@@ -227,6 +254,9 @@ public class DeviationService {
         recordMapper.applyResponse(d, r);
         r.setParentIncidentId(d.getParentIncidentId());
         r.setDeviationType(d.getDeviationType());
+        r.setShift(d.getShift());
+        r.setModeOfIntimation(d.getModeOfIntimation());
+        r.setObservationDate(d.getObservationDate());
         r.setProductBatch(d.getProductBatch());
         r.setProcessArea(d.getProcessArea());
         r.setImpactAssessment(d.getImpactAssessment());

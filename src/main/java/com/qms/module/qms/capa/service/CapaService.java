@@ -319,6 +319,9 @@ public class CapaService {
         if (req.getParentRecordNumber()      != null) capa.setParentRecordNumber(req.getParentRecordNumber());
         if (req.getSource()                  != null) capa.setSource(req.getSource());
         if (req.getCapaType()                != null) capa.setCapaType(req.getCapaType());
+        if (req.getReferenceDocumentNo()     != null) capa.setReferenceDocumentNo(req.getReferenceDocumentNo());
+        if (req.getProductName()             != null) capa.setProductName(req.getProductName());
+        if (req.getBatchNumber()             != null) capa.setBatchNumber(req.getBatchNumber());
         if (req.getPreventiveAction()        != null) capa.setPreventiveAction(HtmlSanitizer.sanitize(req.getPreventiveAction()));
         if (req.getSiteHeadRequired()        != null) capa.setSiteHeadRequired(req.getSiteHeadRequired());
         if (req.getVerificationReviewComment()!= null) capa.setVerificationReviewComment(req.getVerificationReviewComment());
@@ -337,6 +340,9 @@ public class CapaService {
         r.setParentRecordNumber(capa.getParentRecordNumber());
         r.setSource(capa.getSource());
         r.setCapaType(capa.getCapaType());
+        r.setReferenceDocumentNo(capa.getReferenceDocumentNo());
+        r.setProductName(capa.getProductName());
+        r.setBatchNumber(capa.getBatchNumber());
         r.setPreventiveAction(capa.getPreventiveAction());
         r.setSiteHeadRequired(capa.getSiteHeadRequired());
         r.setVerificationReviewComment(capa.getVerificationReviewComment());

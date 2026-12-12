@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDateTime;
+
 @Getter
 @Setter
 @Schema(description = "Request body for creating or updating a Deviation record")
@@ -15,6 +17,15 @@ public class DeviationRequest extends QmsBaseRequest {
 
     @Schema(example = "Unplanned", description = "Planned or Unplanned")
     private String deviationType;
+
+    @Schema(example = "First", description = "Shift — General / First / Second / Night")
+    private String shift;
+
+    @Schema(example = "Email", description = "How the deviation was reported — Verbal / Email / Telephonic")
+    private String modeOfIntimation;
+
+    @Schema(description = "When the observation happened — must be within 24 hours of record creation")
+    private LocalDateTime observationDate;
 
     @Schema(example = "BATCH-2024-001", description = "Affected product batch/lot number")
     private String productBatch;

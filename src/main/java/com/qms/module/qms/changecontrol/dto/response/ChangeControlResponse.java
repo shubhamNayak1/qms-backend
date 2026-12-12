@@ -10,6 +10,9 @@ import java.time.LocalDate;
 @Setter
 public class ChangeControlResponse extends QmsBaseResponse {
     private String    changeType;
+    private String    changeCategory;
+    private Integer   temporaryPeriodDays;
+    private Integer   temporaryBatchesAffected;
     private String    changeReason;
     private String    productMaterial;
     private String    productMaterialCode;

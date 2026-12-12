@@ -5,6 +5,8 @@ import com.qms.module.qms.common.entity.QmsRecord;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.LocalDateTime;
+
 @Entity
 @Table(name = "qms_deviation", indexes = {
         @Index(name = "idx_dev_status",   columnList = "status"),
@@ -28,6 +30,23 @@ public class Deviation extends QmsRecord {
     /** Planned (pre-approved) or Unplanned (unexpected occurrence). */
     @Column(name = "deviation_type", length = 80)
     private String deviationType;   // Planned / Unplanned
+
+    /** Shift on which the deviation was observed — General / First / Second / Night. */
+    @Column(name = "shift", length = 20)
+    private String shift;
+
+    /** How the deviation was first reported — Verbal / Email / Telephonic. */
+    @Column(name = "mode_of_intimation", length = 30)
+    private String modeOfIntimation;
+
+    /**
+     * When the observation actually happened. Service-layer validation enforces
+     * that this cannot be more than 24 hours older than record creation time —
+     * late reports of older deviations must be filed as a separate root-cause
+     * investigation, not back-dated here.
+     */
+    @Column(name = "observation_date")
+    private LocalDateTime observationDate;
 
     /** Affected product batch or lot number. */
     @Column(name = "product_batch", length = 100)

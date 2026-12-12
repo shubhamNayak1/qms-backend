@@ -16,6 +16,9 @@ public class CapaResponse extends QmsBaseResponse {
     private String    parentRecordNumber;
     private String    source;
     private String    capaType;
+    private String    referenceDocumentNo;
+    private String    productName;
+    private String    batchNumber;
     private String    preventiveAction;
     private Boolean   siteHeadRequired;
     private String    verificationReviewComment;

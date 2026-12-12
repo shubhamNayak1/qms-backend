@@ -239,6 +239,15 @@ public class ChangeControlService {
 
     private void applyFields(ChangeControlRequest req, ChangeControl cc) {
         if (req.getChangeType()                    != null) cc.setChangeType(req.getChangeType());
+        if (req.getChangeCategory()                != null) cc.setChangeCategory(req.getChangeCategory());
+        if (req.getTemporaryPeriodDays()           != null) cc.setTemporaryPeriodDays(req.getTemporaryPeriodDays());
+        if (req.getTemporaryBatchesAffected()      != null) cc.setTemporaryBatchesAffected(req.getTemporaryBatchesAffected());
+        // Clear temporary-only fields when category flips back to Permanent so
+        // stale values don't linger and confuse reporting.
+        if ("Permanent".equalsIgnoreCase(cc.getChangeCategory())) {
+            cc.setTemporaryPeriodDays(null);
+            cc.setTemporaryBatchesAffected(null);
+        }
         if (req.getChangeReason()                  != null) cc.setChangeReason(HtmlSanitizer.sanitize(req.getChangeReason()));
         if (req.getProductMaterial()               != null) cc.setProductMaterial(req.getProductMaterial());
         if (req.getProductMaterialCode()           != null) cc.setProductMaterialCode(req.getProductMaterialCode());
@@ -280,6 +289,9 @@ public class ChangeControlService {
         ChangeControlResponse r = new ChangeControlResponse();
         recordMapper.applyResponse(cc, r);
         r.setChangeType(cc.getChangeType());
+        r.setChangeCategory(cc.getChangeCategory());
+        r.setTemporaryPeriodDays(cc.getTemporaryPeriodDays());
+        r.setTemporaryBatchesAffected(cc.getTemporaryBatchesAffected());
         r.setChangeReason(cc.getChangeReason());
         r.setProductMaterial(cc.getProductMaterial());
         r.setProductMaterialCode(cc.getProductMaterialCode());
