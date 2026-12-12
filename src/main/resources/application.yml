@@ -86,6 +86,12 @@ springdoc:
     description: Enterprise Quality Management System REST API
 
 dms:
+  storage:
+    # LOCAL = filesystem (dev default). S3 = AWS (set via DMS_STORAGE_STRATEGY env var in prod).
+    strategy: ${DMS_STORAGE_STRATEGY:LOCAL}
+    s3:
+      bucket-name: ${AWS_S3_BUCKET:baserass3}
+      region: ${AWS_REGION:ap-south-2}
   upload:
     allowed-mime-types: application/pdf,image/png,image/jpeg
     max-file-size-mb: 10
