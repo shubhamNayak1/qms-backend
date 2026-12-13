@@ -62,6 +62,31 @@ public class RecordTransferController {
                 service.execute(fromId, toId, scope, reason));
     }
 
+    /**
+     * Phase 4 Stage 7J — per-record lines for one transfer. Admin
+     * expands a row in the Transfer-Records history to see every
+     * record that moved along with its before/after assignee.
+     */
+    @GetMapping("/{transferId}/lines")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @Operation(summary = "List all per-record lines written by this transfer")
+    public ResponseEntity<ApiResponse<List<com.qms.module.qms.transfer.entity.RecordTransferLine>>> lines(
+            @PathVariable Long transferId) {
+        return ApiResponse.ok(service.linesFor(transferId));
+    }
+
+    /**
+     * Phase 4 Stage 7J — history of transfers that touched one record.
+     */
+    @GetMapping("/record-history")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "List transfer lines that touched a specific record")
+    public ResponseEntity<ApiResponse<List<com.qms.module.qms.transfer.entity.RecordTransferLine>>> recordHistory(
+            @RequestParam String recordType,
+            @RequestParam Long   recordId) {
+        return ApiResponse.ok(service.linesForRecord(recordType, recordId));
+    }
+
     private Long numAs(Object v) {
         if (v == null)             return null;
         if (v instanceof Number n) return n.longValue();

@@ -74,10 +74,12 @@ public class WebAuthnController {
 
     @PostMapping("/finish-auth")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "After signature verification, bump the credential's sign_count")
+    @Operation(summary = "Verify a WebAuthn authentication assertion and bump sign_count")
     public ResponseEntity<ApiResponse<WebAuthnCredential>> finishAuth(@RequestBody FinishAuthRequest req) {
-        service.consumeChallenge(req.challenge(), WebAuthnChallenge.Purpose.AUTHENTICATE);
-        return ApiResponse.ok(service.recordSuccessfulAuth(req.credentialId(), req.newSignCount()));
+        return ApiResponse.ok(service.authenticate(
+                req.challenge(), req.credentialId(),
+                req.clientDataJson(), req.authenticatorData(), req.signature(),
+                WebAuthnChallenge.Purpose.AUTHENTICATE));
     }
 
     @PostMapping("/begin-esign")
@@ -86,6 +88,22 @@ public class WebAuthnController {
     public ResponseEntity<ApiResponse<Map<String, String>>> beginEsign(@RequestBody EsignBeginRequest req) {
         return ApiResponse.ok(Map.of("challenge",
                 service.issueChallenge(WebAuthnChallenge.Purpose.ESIGN, req.recordType(), req.recordId())));
+    }
+
+    /**
+     * Phase 4 Stage 7J — finish an ESIGN assertion. Same path as
+     * finish-auth but enforces user-verified (biometric / PIN) and
+     * matches against the ESIGN challenge purpose so a plain
+     * AUTHENTICATE challenge cannot be reused to e-sign a record.
+     */
+    @PostMapping("/finish-esign")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Verify a WebAuthn ESIGN assertion (user-verified required)")
+    public ResponseEntity<ApiResponse<WebAuthnCredential>> finishEsign(@RequestBody FinishAuthRequest req) {
+        return ApiResponse.ok(service.authenticate(
+                req.challenge(), req.credentialId(),
+                req.clientDataJson(), req.authenticatorData(), req.signature(),
+                WebAuthnChallenge.Purpose.ESIGN));
     }
 
     @DeleteMapping("/credentials/{id}")
@@ -105,6 +123,15 @@ public class WebAuthnController {
     public record RegisterRequest(String challenge, String credentialId, String publicKey,
                                   String aaguid, String attestationFmt, String transports,
                                   String label) {}
-    public record FinishAuthRequest(String challenge, String credentialId, long newSignCount) {}
+    /**
+     * Phase 4 Stage 7J — the real assertion payload. The browser's
+     * navigator.credentials.get() emits clientDataJSON +
+     * authenticatorData + signature; server verifies all three.
+     * Legacy newSignCount field has been dropped — the trusted count
+     * now comes from the verified authenticatorData.
+     */
+    public record FinishAuthRequest(String challenge, String credentialId,
+                                     String clientDataJson, String authenticatorData,
+                                     String signature) {}
     public record EsignBeginRequest(String recordType, Long recordId) {}
 }

@@ -47,6 +47,8 @@ public class RecordTransferService {
     private final RecordTransferRepository transfers;
     private final UserRepository           users;
     private final OrgSecurityService       orgSecurity;
+    // Phase 4 Stage 7J — per-record line writer.
+    private final com.qms.module.qms.transfer.repository.RecordTransferLineRepository lineRepo;
 
     @PersistenceContext
     private EntityManager em;
@@ -113,7 +115,14 @@ public class RecordTransferService {
                 .executedBy(executedBy)
                 .build();
 
+        // Persist the aggregate row first so lines carry the transfer_id FK.
+        RecordTransfer saved = transfers.save(row);
+
         for (var e : scopedTables(scope).entrySet()) {
+            // Phase 4 Stage 7J — capture the candidate rows (id, record_number,
+            // previous assignee, previous status) BEFORE the native UPDATE
+            // so the per-record audit lines carry a true "before" snapshot.
+            var before = fetchCandidates(e.getValue(), fromUserId);
             int n = updateTable(e.getValue(), fromUserId, toUserId, toName);
             switch (e.getKey()) {
                 case "CAPA"             -> row.setMovedCapa(n);
@@ -122,13 +131,69 @@ public class RecordTransferService {
                 case "INCIDENT"         -> row.setMovedIncident(n);
                 case "MARKET_COMPLAINT" -> row.setMovedMarketComplaint(n);
             }
+            writeLines(saved.getId(), e.getKey(), before,
+                       fromUserId, toUserId, toName);
         }
-        RecordTransfer saved = transfers.save(row);
+        transfers.save(row);
         log.info("record-transfer#{} executed: from={} to={} scope={} moved=[capa={}, dev={}, cc={}, inc={}, mc={}]",
                 saved.getId(), fromUserId, toUserId, saved.getScope(),
                 saved.getMovedCapa(), saved.getMovedDeviation(), saved.getMovedChangeControl(),
                 saved.getMovedIncident(), saved.getMovedMarketComplaint());
         return saved;
+    }
+
+    /**
+     * Phase 4 Stage 7J — read the non-terminal rows that will be moved,
+     * BEFORE the UPDATE runs. Returns one map per candidate row with
+     * id / record_number / assigned_to_name / status so the subsequent
+     * UPDATE result can be reconciled into per-record audit lines.
+     *
+     * We keep this as a native select because {@link #updateTable} is
+     * already native — reusing the same selector logic avoids JPQL
+     * drift across the five @MappedSuperclass concrete tables.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> fetchCandidates(String table, Long fromId) {
+        return em.createNativeQuery(
+                "SELECT id, record_number, assigned_to_name, status FROM " + table
+              + " WHERE assigned_to_id = :fromId"
+              + "   AND is_deleted = FALSE"
+              + "   AND status NOT IN ('CLOSED','CANCELLED')")
+            .setParameter("fromId", fromId)
+            .getResultList();
+    }
+
+    private void writeLines(Long transferId, String recordType,
+                             List<Object[]> before,
+                             Long fromUserId, Long toUserId, String toName) {
+        LocalDateTime now = LocalDateTime.now();
+        for (Object[] r : before) {
+            var line = com.qms.module.qms.transfer.entity.RecordTransferLine.builder()
+                    .transferId(transferId)
+                    .recordType(recordType)
+                    .recordId(((Number) r[0]).longValue())
+                    .recordNumber(r[1] == null ? null : r[1].toString())
+                    .previousAssigneeId(fromUserId)
+                    .previousAssigneeName(r[2] == null ? null : r[2].toString())
+                    .newAssigneeId(toUserId)
+                    .newAssigneeName(toName)
+                    .previousStatus(r[3] == null ? null : r[3].toString())
+                    .movedAt(now)
+                    .build();
+            lineRepo.save(line);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.qms.module.qms.transfer.entity.RecordTransferLine> linesFor(Long transferId) {
+        return lineRepo.findAllByTransferIdAndIsDeletedFalseOrderByMovedAtAsc(transferId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.qms.module.qms.transfer.entity.RecordTransferLine> linesForRecord(
+            String recordType, Long recordId) {
+        return lineRepo.findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByMovedAtDesc(
+                recordType, recordId);
     }
 
     private int updateTable(String table, Long fromId, Long toId, String toName) {

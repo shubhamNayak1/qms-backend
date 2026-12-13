@@ -52,6 +52,9 @@ public class WebAuthnService {
     private final WebAuthnCredentialRepository credRepo;
     private final WebAuthnChallengeRepository  challengeRepo;
     private final OrgSecurityService           orgSecurity;
+    // Phase 4 Stage 7J — real signature verification (was previously a stub
+    // with client-supplied newSignCount, which an attacker could tamper with).
+    private final WebAuthnSignatureVerifier    verifier;
 
     // ── Challenge issue / consume ──
 
@@ -130,9 +133,56 @@ public class WebAuthnService {
     }
 
     /**
-     * After the controller verifies the signature against the stored public key,
-     * it calls this. We enforce monotonic sign_count to reject cloned
-     * authenticators and stamp lastUsedAt.
+     * Phase 4 Stage 7J — end-to-end AUTHENTICATE / ESIGN finish.
+     *
+     * The controller passes the raw assertion parts the browser's
+     * navigator.credentials.get() produced. This method:
+     *   1. Consumes the matching challenge (ensures issued, unexpired,
+     *      not previously consumed, and bound to the expected purpose).
+     *   2. Loads the stored credential by credentialId.
+     *   3. Delegates to {@link WebAuthnSignatureVerifier#verify} to
+     *      prove the signature matches the stored public key over the
+     *      authenticator data + client-data hash against our challenge.
+     *   4. Records the new sign_count (monotonic — clone-detection).
+     *
+     * requireUserVerified=true on the ESIGN path forces a biometric /
+     * PIN prompt, which is what GxP e-sig expects.
+     */
+    @Transactional
+    public WebAuthnCredential authenticate(String challenge, String credentialId,
+                                            String clientDataJsonB64u,
+                                            String authenticatorDataB64u,
+                                            String signatureB64u,
+                                            WebAuthnChallenge.Purpose expectedPurpose) {
+        WebAuthnChallenge c = consumeChallenge(challenge, expectedPurpose);
+        WebAuthnCredential cred = credRepo.findByCredentialIdAndIsDeletedFalse(credentialId)
+                .orElseThrow(() -> AppException.badRequest("Unknown credential."));
+        if (cred.isDisabled()) throw AppException.forbidden("Credential is disabled.");
+        // Bind the assertion to the current user — a cross-account
+        // replay (same browser, different session) would otherwise
+        // pass the signature check.
+        var me = orgSecurity.currentUser()
+                .orElseThrow(() -> AppException.forbidden("Authentication required."));
+        if (!cred.getUserId().equals(me.getId())) {
+            throw AppException.forbidden("Credential does not belong to the current user.");
+        }
+        boolean requireUV = expectedPurpose == WebAuthnChallenge.Purpose.ESIGN;
+        long newSignCount = verifier.verify(
+                cred.getCredentialId(),
+                clientDataJsonB64u,
+                authenticatorDataB64u,
+                signatureB64u,
+                c.getChallenge(),
+                cred.getPublicKey(),
+                cred.getSignCount() == null ? 0L : cred.getSignCount(),
+                requireUV);
+        return recordSuccessfulAuth(credentialId, newSignCount);
+    }
+
+    /**
+     * Legacy path — direct sign_count bump without verification.
+     * Kept for admin tooling; the regular /finish-auth and
+     * /finish-esign endpoints now go through {@link #authenticate}.
      */
     @Transactional
     public WebAuthnCredential recordSuccessfulAuth(String credentialId, long newSignCount) {
