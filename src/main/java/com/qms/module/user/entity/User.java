@@ -83,6 +83,10 @@ public class User extends BaseEntity {
     @Column(name = "department_id")
     private Long departmentId;
 
+    /** Phase 3 Block #12 — user's home site. Cross-site roles live in user_sites. */
+    @Column(name = "primary_site_id")
+    private Long primarySiteId;
+
     /**
      * True if this user is a designated departmental reviewer (gives
      * cross-department comments on QMS records routed via
