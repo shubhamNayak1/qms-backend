@@ -59,6 +59,10 @@ public class DocumentService {
     private final AuditValueSerializer          auditSerializer;
     // Phase 4 Stage 8A (UR-10) — DMS controlled/uncontrolled/display watermark.
     private final DmsCopyWatermarkService       copyWatermarkService;
+    // Phase 4 Stage 8G (UR-11 / UR-08) — configurable doc-number prefix + archived-override log.
+    private final com.qms.module.dms.repository.DocNumberConfigRepository      docNumberConfigRepository;
+    private final com.qms.module.dms.repository.ArchivedDownloadLogRepository  archivedDownloadLogRepository;
+    private final com.qms.module.qms.common.service.EsignatureService          esignatureService;
 
     private static final DateTimeFormatter DOC_NUM_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
@@ -360,6 +364,82 @@ public class DocumentService {
                 .body(new InputStreamResource(stream));
     }
 
+    // ─── Archived override download (UR-08, Phase 4 Stage 8G) ─────
+    //
+    // Allows a SUPER_ADMIN / QA role to pull a SUPERSEDED / OBSOLETE /
+    // WITHDRAWN version for audit review. Hard guard: must be a
+    // terminal document (live docs go through {@link #download}
+    // instead), must carry a non-empty reason, and must present a
+    // valid Part-11 e-signature password. The attestation row from
+    // qms_esignatures is linked to the archived-download log entry
+    // so the two can be joined for a forensic replay.
+    @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.DOCUMENT,
+             entityType = "Document", entityIdArgIndex = 0,
+             captureNewValue = false, captureOldValue = false,
+             description = "Archived document downloaded (admin override)")
+    @Transactional
+    public ResponseEntity<InputStreamResource> downloadArchived(Long id,
+                                                                 String reason,
+                                                                 String signaturePassword,
+                                                                 HttpServletRequest request) {
+        Document doc = findById(id);
+
+        if (!doc.isTerminal()) {
+            throw AppException.badRequest(
+                    "Archived override is only for SUPERSEDED / OBSOLETE / WITHDRAWN documents."
+                    + " Current status: " + doc.getStatus() + " — use the standard download.");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw AppException.badRequest("A written reason is required for archived access.");
+        }
+
+        // Part-11 attestation — reuse the REOPEN meaning added in 8F so
+        // this high-risk pull sits next to reopen signatures in the
+        // qms_esignatures table.
+        com.qms.module.qms.common.entity.QmsEsignature sig =
+                esignatureService.require(signaturePassword, "REOPEN",
+                        "DOCUMENT", doc.getId(), doc.getDocNumber(),
+                        "ARCHIVED_DOWNLOAD", doc.getStatus().name(), reason);
+
+        // Persist the dedicated override log.
+        Authentication auth = currentAuth();
+        String forwarded = request != null ? request.getHeader("X-Forwarded-For") : null;
+        String ip = forwarded != null ? forwarded.split(",")[0].trim()
+                : (request != null ? request.getRemoteAddr() : null);
+        String ua = request != null ? request.getHeader("User-Agent") : null;
+        if (ua != null && ua.length() > 500) ua = ua.substring(0, 500);
+
+        com.qms.module.dms.entity.ArchivedDownloadLog logRow =
+                com.qms.module.dms.entity.ArchivedDownloadLog.builder()
+                        .documentId(doc.getId())
+                        .docNumber(doc.getDocNumber())
+                        .version(doc.getVersion())
+                        .status(doc.getStatus().name())
+                        .userId(extractUserId(auth))
+                        .username(auth != null ? auth.getName() : "ANONYMOUS")
+                        .reason(reason)
+                        .ipAddress(ip)
+                        .userAgent(ua)
+                        .signatureId(sig != null ? sig.getId() : null)
+                        .build();
+        archivedDownloadLogRepository.save(logRow);
+
+        log.warn("UR-08 override: {} v{} (status={}) pulled by {} — reason='{}'",
+                doc.getDocNumber(), doc.getVersion(), doc.getStatus(),
+                auth != null ? auth.getName() : "ANON", reason);
+
+        // Stream the file.
+        InputStream stream = storageService.retrieve(doc.getStorageKey());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(doc.getOriginalFilename(), StandardCharsets.UTF_8)
+                                .build().toString())
+                .contentType(MediaType.parseMediaType(doc.getMimeType()))
+                .contentLength(doc.getFileSizeBytes())
+                .body(new InputStreamResource(stream));
+    }
+
     // ─── Stamped download (UR-10, Phase 4 Stage 8A) ────────────────
     //
     // Serves the PDF bytes with a copy-type banner stamped on every
@@ -481,12 +561,36 @@ public class DocumentService {
     }
 
     private String generateDocNumber(DocumentCategory category) {
-        String prefix = "DOC-" + category.name().substring(0, Math.min(3, category.name().length()))
-                + "-" + DOC_NUM_FMT.format(LocalDate.now()) + "-";
+        // Phase 4 Stage 8G (UR-11) — honour per-category config when set.
+        // The legacy shape (DOC-<CAT3>-yyyyMM-NNNN) is kept as the fallback
+        // so installs without any config row continue unchanged.
+        com.qms.module.dms.entity.DocNumberConfig cfg =
+                docNumberConfigRepository.findByCategory(category.name()).orElse(null);
+
+        String prefix;
+        int sequenceWidth = 4;
+        if (cfg != null) {
+            java.time.format.DateTimeFormatter fmt;
+            try {
+                fmt = java.time.format.DateTimeFormatter.ofPattern(cfg.getDatePattern());
+            } catch (IllegalArgumentException ex) {
+                // Bad config pattern — fall back to the default so uploads
+                // never fail mid-flight because an admin mistyped a format.
+                fmt = DOC_NUM_FMT;
+            }
+            String sep = cfg.getSeparator() != null ? cfg.getSeparator() : "-";
+            prefix = cfg.getPrefix() + sep + fmt.format(LocalDate.now()) + sep;
+            sequenceWidth = cfg.getSequenceWidth() != null && cfg.getSequenceWidth() >= 2
+                    ? cfg.getSequenceWidth() : 4;
+        } else {
+            prefix = "DOC-" + category.name().substring(0, Math.min(3, category.name().length()))
+                    + "-" + DOC_NUM_FMT.format(LocalDate.now()) + "-";
+        }
+
         // Use the per-prefix max rather than a global count — avoids cross-category collisions.
         // The unique constraint on doc_number guards the narrow concurrent-insert window.
         int nextSeq = documentRepository.findMaxSequenceForPrefix(prefix, prefix.length() + 1) + 1;
-        return prefix + String.format("%04d", nextSeq);
+        return prefix + String.format("%0" + sequenceWidth + "d", nextSeq);
     }
 
     private void recordDownload(Document doc, HttpServletRequest request) {

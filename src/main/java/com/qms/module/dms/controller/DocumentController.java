@@ -289,6 +289,27 @@ public class DocumentController {
         return documentService.download(id, request);
     }
 
+    @GetMapping("/{id}/archived")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_HEAD','QA_MANAGER')")
+    @Operation(
+        summary = "Download a SUPERSEDED / OBSOLETE / WITHDRAWN document (admin override, UR-08)",
+        description = """
+            Pulls an archived version for audit review. Hard-gated:
+            the target document must be in a terminal state, the
+            caller must supply a written reason, and they must present
+            a valid Part-11 e-signature password. The attestation is
+            persisted to qms_esignatures and the pull is recorded in
+            qms_dms_archived_download_log, linked by signature_id.
+            """
+    )
+    public ResponseEntity<InputStreamResource> downloadArchived(
+            @PathVariable Long id,
+            @RequestParam(required = true) String reason,
+            @RequestParam(required = true, name = "signaturePassword") String signaturePassword,
+            HttpServletRequest request) {
+        return documentService.downloadArchived(id, reason, signaturePassword, request);
+    }
+
     @GetMapping("/{id}/stamped")
     @PreAuthorize("isAuthenticated()")
     @Operation(
