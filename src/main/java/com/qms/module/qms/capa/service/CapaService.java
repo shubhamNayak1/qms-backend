@@ -203,8 +203,12 @@ public class CapaService {
     @Audited(action = AuditAction.REOPEN, module = AuditModule.CAPA,
              entityType = "Capa", entityIdArgIndex = 0)
     @Transactional
-    public CapaResponse reopen(Long id, String comment) {
+    public CapaResponse reopen(Long id, String comment, String signaturePassword) {
         Capa capa = findById(id);
+        // Phase 4 Stage 8F — Part-11 e-sign gate on reopens.
+        esignatureService.require(signaturePassword, "REOPEN",
+                QmsRecordType.CAPA.name(), capa.getId(), capa.getRecordNumber(),
+                "REOPEN", null, comment);
         workflowEngine.reopen(capa, comment);
         return toResponse(capaRepository.save(capa));
     }

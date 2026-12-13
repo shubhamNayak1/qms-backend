@@ -125,8 +125,12 @@ public class DeviationController {
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<DeviationResponse>> reopen(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Deviation reopened", deviationService.reopen(id, comment));
+    public ResponseEntity<ApiResponse<DeviationResponse>> reopen(
+            @PathVariable Long id,
+            @RequestParam(required = true) String comment,
+            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+        return ApiResponse.ok("Deviation reopened",
+                deviationService.reopen(id, comment, signaturePassword));
     }
 
     /**

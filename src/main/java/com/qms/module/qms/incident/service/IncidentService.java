@@ -167,8 +167,12 @@ public class IncidentService {
 
     @Audited(action = AuditAction.REOPEN, module = AuditModule.INCIDENT, entityType = "Incident", entityIdArgIndex = 0)
     @Transactional
-    public IncidentResponse reopen(Long id, String comment) {
+    public IncidentResponse reopen(Long id, String comment, String signaturePassword) {
         Incident i = findById(id);
+        // Phase 4 Stage 8F — Part-11 e-sign gate on reopen.
+        esignatureService.require(signaturePassword, "REOPEN",
+                QmsRecordType.INCIDENT.name(), i.getId(), i.getRecordNumber(),
+                "REOPEN", null, comment);
         workflowEngine.reopen(i, comment);
         return toResponse(incidentRepository.save(i));
     }

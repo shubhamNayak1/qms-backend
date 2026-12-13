@@ -125,8 +125,12 @@ public class MarketComplaintController {
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<MarketComplaintResponse>> reopen(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Complaint reopened", complaintService.reopen(id, comment));
+    public ResponseEntity<ApiResponse<MarketComplaintResponse>> reopen(
+            @PathVariable Long id,
+            @RequestParam(required = true) String comment,
+            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+        return ApiResponse.ok("Complaint reopened",
+                complaintService.reopen(id, comment, signaturePassword));
     }
 
     /**

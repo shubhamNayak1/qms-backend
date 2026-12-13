@@ -166,8 +166,12 @@ public class MarketComplaintService {
 
     @Audited(action = AuditAction.REOPEN, module = AuditModule.MARKET_COMPLAINT, entityType = "MarketComplaint", entityIdArgIndex = 0)
     @Transactional
-    public MarketComplaintResponse reopen(Long id, String comment) {
+    public MarketComplaintResponse reopen(Long id, String comment, String signaturePassword) {
         MarketComplaint mc = findById(id);
+        // Phase 4 Stage 8F — Part-11 e-sign gate on reopen.
+        esignatureService.require(signaturePassword, "REOPEN",
+                QmsRecordType.MARKET_COMPLAINT.name(), mc.getId(), mc.getRecordNumber(),
+                "REOPEN", null, comment);
         workflowEngine.reopen(mc, comment);
         return toResponse(complaintRepository.save(mc));
     }

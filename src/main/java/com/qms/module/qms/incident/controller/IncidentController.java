@@ -126,8 +126,12 @@ public class IncidentController {
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<IncidentResponse>> reopen(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Incident reopened", incidentService.reopen(id, comment));
+    public ResponseEntity<ApiResponse<IncidentResponse>> reopen(
+            @PathVariable Long id,
+            @RequestParam(required = true) String comment,
+            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+        return ApiResponse.ok("Incident reopened",
+                incidentService.reopen(id, comment, signaturePassword));
     }
 
     /**

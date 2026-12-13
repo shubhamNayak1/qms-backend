@@ -203,8 +203,12 @@ public class DeviationService {
 
     @Audited(action = AuditAction.REOPEN, module = AuditModule.DEVIATION, entityType = "Deviation", entityIdArgIndex = 0)
     @Transactional
-    public DeviationResponse reopen(Long id, String comment) {
+    public DeviationResponse reopen(Long id, String comment, String signaturePassword) {
         Deviation d = findById(id);
+        // Phase 4 Stage 8F — Part-11 e-sign gate on reopen.
+        esignatureService.require(signaturePassword, "REOPEN",
+                QmsRecordType.DEVIATION.name(), d.getId(), d.getRecordNumber(),
+                "REOPEN", null, comment);
         workflowEngine.reopen(d, comment);
         return toResponse(deviationRepository.save(d));
     }

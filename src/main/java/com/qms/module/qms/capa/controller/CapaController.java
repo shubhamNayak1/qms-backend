@@ -168,11 +168,12 @@ public class CapaController {
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Reopen a closed CAPA — CLOSED → DRAFT (reset for rework)")
+    @Operation(summary = "Reopen a closed CAPA — CLOSED → DRAFT (reset for rework). Phase 4 Stage 8F — e-sign required.")
     public ResponseEntity<ApiResponse<CapaResponse>> reopen(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("CAPA reopened", capaService.reopen(id, comment));
+            @RequestParam(required = true) String comment,
+            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+        return ApiResponse.ok("CAPA reopened", capaService.reopen(id, comment, signaturePassword));
     }
 
     /**

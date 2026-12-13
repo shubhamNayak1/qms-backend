@@ -121,8 +121,12 @@ public class ChangeControlController {
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<ChangeControlResponse>> reopen(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Change Control reopened", changeControlService.reopen(id, comment));
+    public ResponseEntity<ApiResponse<ChangeControlResponse>> reopen(
+            @PathVariable Long id,
+            @RequestParam(required = true) String comment,
+            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+        return ApiResponse.ok("Change Control reopened",
+                changeControlService.reopen(id, comment, signaturePassword));
     }
 
     /**

@@ -38,7 +38,10 @@ public class EsignatureService {
 
     private static final Set<String> ALLOWED_MEANINGS = Set.of(
             "APPROVAL", "REVIEW", "AUTHORSHIP",
-            "RESPONSIBILITY", "VERIFICATION", "REJECTION");
+            "RESPONSIBILITY", "VERIFICATION", "REJECTION",
+            // Phase 4 Stage 8F — reopening a closed QMS record is a
+            // Part-11 attestation of its own.
+            "REOPEN");
 
     private final QmsEsignatureRepository repo;
     private final OrgSecurityService      orgSecurity;

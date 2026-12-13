@@ -199,8 +199,12 @@ public class ChangeControlService {
 
     @Audited(action = AuditAction.REOPEN, module = AuditModule.CHANGE_CONTROL, entityType = "ChangeControl", entityIdArgIndex = 0)
     @Transactional
-    public ChangeControlResponse reopen(Long id, String comment) {
+    public ChangeControlResponse reopen(Long id, String comment, String signaturePassword) {
         ChangeControl cc = findById(id);
+        // Phase 4 Stage 8F — Part-11 e-sign gate on reopen.
+        esignatureService.require(signaturePassword, "REOPEN",
+                QmsRecordType.CHANGE_CONTROL.name(), cc.getId(), cc.getRecordNumber(),
+                "REOPEN", null, comment);
         workflowEngine.reopen(cc, comment);
         return toResponse(changeControlRepository.save(cc));
     }
