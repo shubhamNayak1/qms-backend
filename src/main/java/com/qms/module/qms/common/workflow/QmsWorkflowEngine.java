@@ -483,6 +483,40 @@ public class QmsWorkflowEngine {
         record.setClosedDate(null);
     }
 
+    /**
+     * Phase 4 Stage 6D — Un-submit (withdraw).
+     *
+     * Initiator pulls a record back to DRAFT from the first-reviewer stage
+     * so they can keep editing before anyone else has worked on it.
+     *
+     * Allowed only when:
+     *   • current status is PENDING_REVIEW or PENDING_HOD (no reviewer
+     *     has acted yet);
+     *   • the caller is the original raiser (or SUPER_ADMIN).
+     *
+     * Behaves like a normal transition — the comment-is-required rule
+     * stands, the status-history row is written, the usual post-transition
+     * notifier fires. Stage 6B workflow email + 6C in-app notification
+     * therefore reach the (now re-assigned) raiser.
+     */
+    public void unsubmit(QmsRecord record, String comment) {
+        QmsStatus current = record.getStatus();
+        if (current != QmsStatus.PENDING_REVIEW && current != QmsStatus.PENDING_HOD) {
+            throw AppException.badRequest(
+                    "Only records in PENDING_REVIEW or PENDING_HOD can be withdrawn (status = " + current + ")");
+        }
+        Long me = orgSecurity.currentUser().map(u -> u.getId()).orElse(null);
+        if (me == null) throw AppException.forbidden("Not authenticated.");
+        if (!orgSecurity.isSuperAdmin()
+                && record.getRaisedById() != null
+                && !record.getRaisedById().equals(me)) {
+            throw AppException.forbidden("Only the original raiser can withdraw this record.");
+        }
+        transition(record, QmsStatus.DRAFT, comment);
+        // transition() already handled the resend-to-initiator bookkeeping
+        // because PENDING_REVIEW/PENDING_HOD → DRAFT walks the same path.
+    }
+
     // ── Validation ─────────────────────────────────────────────
 
     /**
