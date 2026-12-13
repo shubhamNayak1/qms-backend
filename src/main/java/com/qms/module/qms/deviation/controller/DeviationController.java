@@ -130,6 +130,20 @@ public class DeviationController {
     }
 
     /**
+     * Phase 4 Stage 7D — repeat-record candidate finder.
+     *
+     * Returns prior Deviations matching this one on either product batch
+     * or process area. UI shows these when the HOD is about to flag the
+     * record as a repeat.
+     */
+    @GetMapping("/{id}/repeat-candidates")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "List prior Deviations that may be the recurrence parent")
+    public ResponseEntity<ApiResponse<java.util.List<DeviationResponse>>> repeatCandidates(@PathVariable Long id) {
+        return ApiResponse.ok(deviationService.repeatCandidates(id));
+    }
+
+    /**
      * Cross-module handoff: spawns a CAPA from this Deviation. Stamps the
      * new CAPA's record number on the Deviation's {@code linked_capa_number}.
      * Idempotent — returns null when already linked.

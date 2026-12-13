@@ -154,8 +154,43 @@ public class DeviationService {
     @Transactional
     public DeviationResponse close(Long id, String comment) {
         Deviation d = findById(id);
+        // Phase 4 Stage 7D — Critical deviation QRM gate.
+        // Regulator convention: a Critical deviation cannot be closed
+        // without a documented Quality Risk Management review. The
+        // Initiator / HOD records the QRM reference + outcome; we block
+        // closure here when either field is missing. Non-Critical
+        // deviations are unaffected. Category comparison is case-insensitive
+        // so legacy "Critical" / "critical" rows both match.
+        if (d.getCategory() != null
+                && "critical".equalsIgnoreCase(d.getCategory().trim())) {
+            if (isBlank(d.getQrmReference()) || isBlank(d.getQrmOutcome())) {
+                throw AppException.badRequest(
+                    "Critical deviations require a documented QRM before closure — "
+                  + "both QRM Reference and QRM Outcome must be filled.");
+            }
+            if (d.getQrmCompletedAt() == null) {
+                d.setQrmCompletedAt(LocalDateTime.now());
+            }
+        }
         workflowEngine.close(d, comment);
         return toResponse(deviationRepository.save(d));
+    }
+
+    private static boolean isBlank(String s) { return s == null || s.isBlank(); }
+
+    /**
+     * Phase 4 Stage 7D — repeat-record candidate finder.
+     *
+     * UI reads this when the Initiator / HOD is about to flag the
+     * Deviation as a repeat; returns prior Deviations matching on
+     * either product batch or process area so they can pick the
+     * actual parent. Current record is excluded.
+     */
+    public java.util.List<DeviationResponse> repeatCandidates(Long id) {
+        Deviation d = findById(id);
+        return deviationRepository
+                .findRepeatCandidates(d.getId(), d.getProductBatch(), d.getProcessArea())
+                .stream().map(this::toResponse).toList();
     }
 
     @Audited(action = AuditAction.CANCEL, module = AuditModule.DEVIATION, entityType = "Deviation", entityIdArgIndex = 0)
@@ -273,6 +308,43 @@ public class DeviationService {
             d.setQualitySystemCode(nextQs);
             d.setImpactSubtypeCode(nextSt);
         }
+
+        // Phase 4 Stage 7D — repeat-record linking.
+        // The UI passes repeatOfDeviationId; we validate it points at a
+        // different, non-deleted Deviation and auto-denormalise the parent
+        // record number so cross-link UI has it at hand. is_repeat is
+        // flipped on implicitly when a parent is set.
+        if (req.getRepeatOfDeviationId() != null) {
+            Long parentId = req.getRepeatOfDeviationId();
+            if (d.getId() != null && parentId.equals(d.getId())) {
+                throw AppException.badRequest("A Deviation cannot repeat itself.");
+            }
+            Deviation parent = deviationRepository.findByIdAndIsDeletedFalse(parentId)
+                    .orElseThrow(() -> AppException.notFound("Deviation", parentId));
+            d.setRepeatOfDeviationId(parent.getId());
+            d.setRepeatOfDeviationNumber(parent.getRecordNumber());
+            d.setIsRepeat(true);
+        } else if (Boolean.FALSE.equals(req.getIsRepeat())) {
+            // Explicit un-link: wipe the stored parent + flag.
+            d.setRepeatOfDeviationId(null);
+            d.setRepeatOfDeviationNumber(null);
+            d.setIsRepeat(false);
+        }
+
+        // Phase 4 Stage 7D — Critical QRM fields. Critical category
+        // auto-flips qrm_required to TRUE; closure gate reads qrm_reference
+        // + qrm_outcome. The Initiator / HOD can still fill QRM fields on
+        // a non-Critical Deviation (defensive documentation), but the
+        // close-side gate only enforces it for Critical.
+        if (d.getCategory() != null
+                && "critical".equalsIgnoreCase(d.getCategory().trim())) {
+            d.setQrmRequired(true);
+        } else if (req.getQrmRequired() != null) {
+            d.setQrmRequired(req.getQrmRequired());
+        }
+        if (req.getQrmReference()   != null) d.setQrmReference(req.getQrmReference());
+        if (req.getQrmOutcome()     != null) d.setQrmOutcome(HtmlSanitizer.sanitize(req.getQrmOutcome()));
+        if (req.getQrmCompletedAt() != null) d.setQrmCompletedAt(req.getQrmCompletedAt());
     }
 
     private DeviationResponse toResponse(Deviation d) {
@@ -303,6 +375,15 @@ public class DeviationService {
         if (d.getImpactSubtypeCode() != null) {
             r.setImpactSubtypeName(ccTaxonomy.subtypeLabelMap().get(d.getImpactSubtypeCode()));
         }
+
+        // Phase 4 Stage 7D — repeat-record + QRM fields.
+        r.setRepeatOfDeviationId(d.getRepeatOfDeviationId());
+        r.setRepeatOfDeviationNumber(d.getRepeatOfDeviationNumber());
+        r.setIsRepeat(d.getIsRepeat());
+        r.setQrmRequired(d.getQrmRequired());
+        r.setQrmReference(d.getQrmReference());
+        r.setQrmOutcome(d.getQrmOutcome());
+        r.setQrmCompletedAt(d.getQrmCompletedAt());
         return r;
     }
 }

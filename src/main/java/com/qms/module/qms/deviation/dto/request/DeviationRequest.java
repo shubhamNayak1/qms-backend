@@ -54,4 +54,27 @@ public class DeviationRequest extends QmsBaseRequest {
     // Phase 4 Stage 7B — Deviation Impact taxonomy (shared with CC).
     private String qualitySystemCode;
     private String impactSubtypeCode;
+
+    // Phase 4 Stage 7D — repeat-record linking.
+    @Schema(description = "Parent Deviation id when this one recurs (same batch/area/failure mode)")
+    private Long repeatOfDeviationId;
+
+    @Schema(description = "Parent Deviation record number (denormalised; auto-filled on link set)")
+    private String repeatOfDeviationNumber;
+
+    @Schema(description = "True when this Deviation is flagged as a repeat (escalation hint)")
+    private Boolean isRepeat;
+
+    // Phase 4 Stage 7D — Critical deviation QRM gate.
+    @Schema(description = "QRM required flag — set automatically for Critical category; closure is blocked without a QRM reference")
+    private Boolean qrmRequired;
+
+    @Schema(description = "QRM document reference — mandatory for Critical deviations at closure")
+    private String qrmReference;
+
+    @Schema(description = "QRM outcome narrative — mandatory for Critical deviations at closure")
+    private String qrmOutcome;
+
+    @Schema(description = "When the QRM was completed")
+    private LocalDateTime qrmCompletedAt;
 }

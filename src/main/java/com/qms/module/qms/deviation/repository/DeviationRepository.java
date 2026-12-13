@@ -61,4 +61,27 @@ public interface DeviationRepository extends JpaRepository<Deviation, Long>, Jpa
             ORDER BY d.priority DESC NULLS LAST, d.dueDate ASC NULLS LAST
             """)
     List<Deviation> findByStatusIn(@Param("statuses") Collection<QmsStatus> statuses);
+
+    /**
+     * Phase 4 Stage 7D — repeat-record candidate finder.
+     *
+     * Returns Deviations other than the current one that match on either
+     * the product batch or process area, ordered newest first. The caller
+     * ({@link com.qms.module.qms.deviation.controller.DeviationController})
+     * caps the result page-side; this is a fuzzy "did we see this before?"
+     * helper, not a strict same-batch query.
+     */
+    @Query("""
+            SELECT d FROM Deviation d
+            WHERE d.isDeleted = false
+              AND (:excludeId IS NULL OR d.id <> :excludeId)
+              AND (
+                    (:productBatch IS NOT NULL AND d.productBatch = :productBatch)
+                 OR (:processArea  IS NOT NULL AND d.processArea  = :processArea)
+                  )
+            ORDER BY d.createdAt DESC
+            """)
+    List<Deviation> findRepeatCandidates(@Param("excludeId")    Long   excludeId,
+                                          @Param("productBatch") String productBatch,
+                                          @Param("processArea")  String processArea);
 }

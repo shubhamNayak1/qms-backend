@@ -120,6 +120,39 @@ public class Deviation extends QmsRecord {
     @Column(name = "impact_subtype_code", length = 60)
     private String impactSubtypeCode;
 
+    // ── Phase 4 Stage 7D — repeat-record linking ───────────────────
+    // When this Deviation recurs (same product_batch + process_area +
+    // failure mode) the Initiator / HOD ties it back to the earlier
+    // one so escalation rules fire automatically. Nullable: the first
+    // occurrence has no parent.
+    @Column(name = "repeat_of_deviation_id")
+    private Long repeatOfDeviationId;
+
+    @Column(name = "repeat_of_deviation_number", length = 30)
+    private String repeatOfDeviationNumber;
+
+    @Column(name = "is_repeat")
+    @Builder.Default
+    private Boolean isRepeat = false;
+
+    // ── Phase 4 Stage 7D — Critical deviation QRM gate ─────────────
+    // When category = Critical, DeviationService.close() requires
+    // qrm_reference + qrm_outcome before CLOSED can be reached. These
+    // columns hold the QRM document reference, the outcome narrative,
+    // and when it was completed — printed on the closure PDF.
+    @Column(name = "qrm_required")
+    @Builder.Default
+    private Boolean qrmRequired = false;
+
+    @Column(name = "qrm_reference", length = 100)
+    private String qrmReference;
+
+    @Column(name = "qrm_outcome", columnDefinition = "TEXT")
+    private String qrmOutcome;
+
+    @Column(name = "qrm_completed_at")
+    private LocalDateTime qrmCompletedAt;
+
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.DEVIATION); }
 }

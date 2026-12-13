@@ -30,4 +30,15 @@ public class DeviationResponse extends QmsBaseResponse {
     private String qualitySystemName;
     private String impactSubtypeCode;
     private String impactSubtypeName;
+
+    // Phase 4 Stage 7D — repeat-record linking.
+    private Long          repeatOfDeviationId;
+    private String        repeatOfDeviationNumber;
+    private Boolean       isRepeat;
+
+    // Phase 4 Stage 7D — Critical deviation QRM gate.
+    private Boolean       qrmRequired;
+    private String        qrmReference;
+    private String        qrmOutcome;
+    private LocalDateTime qrmCompletedAt;
 }
