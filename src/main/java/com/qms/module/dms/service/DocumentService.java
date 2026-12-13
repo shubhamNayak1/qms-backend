@@ -57,6 +57,8 @@ public class DocumentService {
     private final FileValidator                 fileValidator;
     private final DocumentWorkflowService       workflowService;
     private final AuditValueSerializer          auditSerializer;
+    // Phase 4 Stage 8A (UR-10) — DMS controlled/uncontrolled/display watermark.
+    private final DmsCopyWatermarkService       copyWatermarkService;
 
     private static final DateTimeFormatter DOC_NUM_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
@@ -358,6 +360,59 @@ public class DocumentService {
                 .body(new InputStreamResource(stream));
     }
 
+    // ─── Stamped download (UR-10, Phase 4 Stage 8A) ────────────────
+    //
+    // Serves the PDF bytes with a copy-type banner stamped on every
+    // page. Rejects terminal documents (SUPERSEDED / OBSOLETE / WITHDRAWN)
+    // via the same {@code isTerminal()} guard as {@link #download}; also
+    // refuses non-PDF MIME types so the controlled-copy guarantee is
+    // unambiguous. Download is still logged against the user with the
+    // copy type and (for CONTROLLED) the recipient recorded on the log
+    // entry's user-agent field for later audit correlation.
+    @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.DOCUMENT,
+             entityType = "Document", entityIdArgIndex = 0,
+             captureNewValue = false, captureOldValue = false,
+             description = "Document file downloaded as stamped copy")
+    @Transactional
+    public ResponseEntity<byte[]> downloadStamped(Long id,
+                                                   com.qms.module.dms.enums.DocumentCopyType type,
+                                                   String recipient,
+                                                   HttpServletRequest request) {
+        Document doc = findById(id);
+
+        if (doc.isTerminal()) {
+            throw AppException.badRequest(
+                    "Cannot issue a " + type + " copy of a " + doc.getStatus() + " document.");
+        }
+        if (doc.getMimeType() == null || !doc.getMimeType().toLowerCase().contains("pdf")) {
+            throw AppException.badRequest(
+                    "Only PDF documents can be stamped — this document is " + doc.getMimeType() + ".");
+        }
+
+        String viewer = currentUsername();
+        byte[] stamped;
+        try (InputStream raw = storageService.retrieve(doc.getStorageKey())) {
+            stamped = copyWatermarkService.stamp(
+                    raw, type, recipient, doc.getDocNumber(), doc.getFullVersion(), viewer);
+        } catch (java.io.IOException io) {
+            throw AppException.badRequest("Unable to read source file: " + io.getMessage());
+        }
+
+        recordStampedDownload(doc, request, type, recipient);
+        documentRepository.incrementDownloadCount(id);
+
+        String stampedName = doc.getDocNumber() + "_v" + doc.getFullVersion()
+                + "_" + type.name() + ".pdf";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(stampedName, StandardCharsets.UTF_8)
+                                .build().toString())
+                .contentType(MediaType.APPLICATION_PDF)
+                .contentLength(stamped.length)
+                .body(stamped);
+    }
+
     @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT,
              entityType = "DocumentDownloadLog", entityIdArgIndex = 0,
              captureNewValue = false,
@@ -455,6 +510,50 @@ public class DocumentService {
 
     private Authentication currentAuth() {
         return SecurityContextHolder.getContext().getAuthentication();
+    }
+
+    /**
+     * Phase 4 Stage 8A (UR-10) — stamped-copy download log. Mirrors
+     * {@link #recordDownload} but adds the copy-type tag and (for
+     * CONTROLLED) the recipient name onto the user-agent column so
+     * the forensic trail survives in the existing table shape without
+     * a Flyway migration.
+     */
+    private void recordStampedDownload(Document doc, HttpServletRequest request,
+                                       com.qms.module.dms.enums.DocumentCopyType type,
+                                       String recipient) {
+        Authentication auth = currentAuth();
+        String forwarded = request != null ? request.getHeader("X-Forwarded-For") : null;
+        String ip = forwarded != null ? forwarded.split(",")[0].trim()
+                : (request != null ? request.getRemoteAddr() : null);
+        String uaRaw = request != null ? request.getHeader("User-Agent") : null;
+        String uaTagged = "[COPY=" + type.name()
+                + (type.requiresRecipient() ? "; RECIPIENT=" + recipient : "")
+                + "] " + (uaRaw == null ? "" : uaRaw);
+
+        DocumentDownloadLog entry = DocumentDownloadLog.builder()
+                .documentId(doc.getId())
+                .docNumber(doc.getDocNumber())
+                .version(doc.getVersion())
+                .userId(extractUserId(auth))
+                .username(auth != null ? auth.getName() : "ANONYMOUS")
+                .ipAddress(ip)
+                .userAgent(uaTagged.length() > 500 ? uaTagged.substring(0, 500) : uaTagged)
+                .acknowledged(type == com.qms.module.dms.enums.DocumentCopyType.CONTROLLED
+                        ? !doc.getIsControlled()   // controlled copies still need user ACK on the log
+                        : true)                     // uncontrolled / display: no ACK required
+                .build();
+        downloadLogRepository.save(entry);
+    }
+
+    /**
+     * Helper used by the stamped-download path. The PdfWatermark we
+     * compose with wants the display name; this returns the signed-in
+     * username (never null — "SYSTEM" is the fallback).
+     */
+    private String currentUsername() {
+        Authentication auth = currentAuth();
+        return auth != null && auth.getName() != null ? auth.getName() : "SYSTEM";
     }
 
     private Long extractUserId(Authentication auth) {

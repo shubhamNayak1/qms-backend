@@ -289,6 +289,31 @@ public class DocumentController {
         return documentService.download(id, request);
     }
 
+    @GetMapping("/{id}/stamped")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+        summary = "Download a document stamped as CONTROLLED / UNCONTROLLED / DISPLAY (UR-10)",
+        description = """
+            Streams a PDF back with a copy-type watermark on every page.
+            - `type=CONTROLLED` requires `recipient`. The banner reads
+              "CONTROLLED COPY — <RECIPIENT>" and is dark red at 22 %% opacity.
+              Downloads are logged and still require acknowledgement if the
+              document is controlled.
+            - `type=UNCONTROLLED` carries "UNCONTROLLED COPY — FOR REFERENCE ONLY".
+            - `type=DISPLAY` carries "DISPLAY COPY — NOT FOR DISTRIBUTION".
+            Only PDFs can be stamped. Terminal documents (SUPERSEDED / OBSOLETE
+            / WITHDRAWN) are refused — superseded versions must not leave the
+            archive (UR-08).
+            """
+    )
+    public ResponseEntity<byte[]> downloadStamped(
+            @PathVariable Long id,
+            @RequestParam("type") com.qms.module.dms.enums.DocumentCopyType type,
+            @RequestParam(value = "recipient", required = false) String recipient,
+            HttpServletRequest request) {
+        return documentService.downloadStamped(id, type, recipient, request);
+    }
+
     @PostMapping("/downloads/{downloadLogId}/acknowledge")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Acknowledge reading a controlled document",
