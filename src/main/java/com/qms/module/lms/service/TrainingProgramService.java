@@ -100,6 +100,7 @@ public class TrainingProgramService {
                 .assessmentRequired(examEnabled)
                 .estimatedDurationMinutes(req.getEstimatedDurationMinutes())
                 .certificateValidityYears(req.getCertificateValidityYears())
+                .refresherIntervalMonths(req.getRefresherIntervalMonths())
                 .completionDeadlineDays(req.getCompletionDeadlineDays())
                 .passScore(req.getPassScore() != null ? req.getPassScore() : 80)
                 .maxAttempts(req.getMaxAttempts() != null ? req.getMaxAttempts() : 3)
@@ -152,6 +153,7 @@ public class TrainingProgramService {
         }
         if (req.getEstimatedDurationMinutes()   != null) p.setEstimatedDurationMinutes(req.getEstimatedDurationMinutes());
         if (req.getCertificateValidityYears()   != null) p.setCertificateValidityYears(req.getCertificateValidityYears());
+        if (req.getRefresherIntervalMonths()    != null) p.setRefresherIntervalMonths(req.getRefresherIntervalMonths());
         if (req.getCompletionDeadlineDays()     != null) p.setCompletionDeadlineDays(req.getCompletionDeadlineDays());
         if (req.getPassScore()                  != null) p.setPassScore(req.getPassScore());
         if (req.getMaxAttempts()                != null) p.setMaxAttempts(req.getMaxAttempts());
@@ -420,6 +422,7 @@ public class TrainingProgramService {
                 .examEnabled(p.getExamEnabled()).assessmentRequired(p.getAssessmentRequired())
                 .estimatedDurationMinutes(p.getEstimatedDurationMinutes())
                 .certificateValidityYears(p.getCertificateValidityYears())
+                .refresherIntervalMonths(p.getRefresherIntervalMonths())
                 .completionDeadlineDays(p.getCompletionDeadlineDays())
                 .passScore(p.getPassScore()).maxAttempts(p.getMaxAttempts())
                 .rejectionReason(p.getRejectionReason())

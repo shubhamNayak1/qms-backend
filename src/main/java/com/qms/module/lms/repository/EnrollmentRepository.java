@@ -108,4 +108,40 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
     List<Enrollment> findDueSoonForUser(@Param("userId")      Long      userId,
                                         @Param("today")       LocalDate today,
                                         @Param("warningDate") LocalDate warningDate);
+
+    // ── Phase 4 Stage 8C (TM-33) — SOP refresher candidates ───
+    //
+    // Returns the most-recently-COMPLETED enrollment per (user, program)
+    // for every program that has a refresher window set, where no open
+    // follow-on enrollment already exists for the same user+program.
+    // The scheduler evaluates the per-program cutoff in Java because
+    // each program may carry a different refresherIntervalMonths.
+    //
+    // An "open follow-on" is any non-terminal enrollment newer than the
+    // completed one — ALLOCATED / ENROLLED / IN_PROGRESS / FAILED /
+    // RETRAINING / any PENDING_* review state.
+    @Query("""
+            SELECT e FROM Enrollment e
+            WHERE e.isDeleted = false
+              AND e.status = 'COMPLETED'
+              AND e.completedAt IS NOT NULL
+              AND e.program.refresherIntervalMonths IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM Enrollment o
+                  WHERE o.isDeleted = false
+                    AND o.userId    = e.userId
+                    AND o.program.id = e.program.id
+                    AND o.id        <> e.id
+                    AND o.createdAt > e.completedAt
+                    AND o.status NOT IN ('COMPLETED','CANCELLED','WAIVED')
+              )
+              AND e.id = (
+                  SELECT MAX(l.id) FROM Enrollment l
+                  WHERE l.isDeleted = false
+                    AND l.userId    = e.userId
+                    AND l.program.id = e.program.id
+                    AND l.status    = 'COMPLETED'
+              )
+            """)
+    List<Enrollment> findRefresherCandidates();
 }

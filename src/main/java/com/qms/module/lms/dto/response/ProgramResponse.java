@@ -50,6 +50,8 @@ public class ProgramResponse {
     // ── Duration / certificate ────────────────────────────────
     private Integer        estimatedDurationMinutes;
     private Integer        certificateValidityYears;
+    /** Phase 4 Stage 8C (TM-33) — null = no refresher; 6/12 typical. */
+    private Integer        refresherIntervalMonths;
     private Integer        completionDeadlineDays;
 
     // ── Review ────────────────────────────────────────────────

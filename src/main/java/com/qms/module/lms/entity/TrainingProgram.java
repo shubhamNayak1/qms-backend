@@ -131,6 +131,17 @@ public class TrainingProgram extends BaseEntity {
     @Column(name = "certificate_validity_years")
     private Integer certificateValidityYears;
 
+    /**
+     * Phase 4 Stage 8C (TM-33) — months between SOP refresher enrollments.
+     * When non-null, {@code SopRefresherScheduler} auto-creates a new
+     * ALLOCATED enrollment once the user's last COMPLETED enrollment
+     * for this program is older than this window. 6 and 12 are the
+     * typical pharma cadences (half-yearly / yearly); any positive
+     * integer is accepted. Null = no refresher (one-shot programs).
+     */
+    @Column(name = "refresher_interval_months")
+    private Integer refresherIntervalMonths;
+
     /** Number of days within which a new enrollment must be completed. */
     @Column(name = "completion_deadline_days")
     private Integer completionDeadlineDays;
