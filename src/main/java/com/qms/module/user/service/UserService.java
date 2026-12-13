@@ -59,6 +59,9 @@ public class UserService {
     private final DepartmentRepository  departmentRepository;
     private final LicenseRepository     licenseRepository;
     private final OrgSecurityService    orgSecurityService;
+    // Phase 4 Stage 7K — auto-resolve designation string to designation_id so
+    // new rows never end up with the string-only split state the backfill fixes.
+    private final com.qms.module.org.master.service.DesignationBackfillService designationBackfill;
 
     // ─── Queries ─────────────────────────────────────────────
 
@@ -149,6 +152,7 @@ public class UserService {
                 .isDeptReviewer(Boolean.TRUE.equals(req.getIsDeptReviewer()))
                 .isQaReviewer(Boolean.TRUE.equals(req.getIsQaReviewer()))
                 .designation(req.getDesignation())
+                .designationId(designationBackfill.resolveId(req.getDesignation()).orElse(null))
                 .employeeId(req.getEmployeeId())
                 .isActive(true)
                 .isEmailVerified(false)
@@ -189,7 +193,14 @@ public class UserService {
         if (req.getDepartmentId()     != null) user.setDepartmentId(req.getDepartmentId());
         if (req.getIsDeptReviewer()   != null) user.setIsDeptReviewer(req.getIsDeptReviewer());
         if (req.getIsQaReviewer()     != null) user.setIsQaReviewer(req.getIsQaReviewer());
-        if (req.getDesignation()      != null) user.setDesignation(req.getDesignation());
+        if (req.getDesignation()      != null) {
+            user.setDesignation(req.getDesignation());
+            // Phase 4 Stage 7K — keep the FK in lock-step. Unmatched strings
+            // leave designation_id unchanged rather than nulling a prior FK;
+            // the admin backfill report surfaces those for cleanup.
+            designationBackfill.resolveId(req.getDesignation())
+                    .ifPresent(user::setDesignationId);
+        }
         if (req.getEmployeeId()       != null) user.setEmployeeId(req.getEmployeeId());
         if (req.getProfilePictureUrl() != null) user.setProfilePictureUrl(req.getProfilePictureUrl());
         if (req.getIsActive()         != null) user.setIsActive(req.getIsActive());
