@@ -14,6 +14,7 @@ import com.qms.module.qms.common.repository.QmsDepartmentAttachmentRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentCommentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -59,6 +60,8 @@ public class QmsWorkflowEngine {
     // Phase 4 Stage 6B — fires RECORD_STATUS_CHANGED email after every
     // successful transition. Best-effort; never breaks the transition.
     private final com.qms.module.notification.service.QmsRecordNotifier notifier;
+    // Phase 4 Stage 7B — formal CC# issuance at QA review.
+    private final JdbcTemplate jdbcTemplate;
 
     private static final TypeReference<List<StatusHistoryEntry>> HISTORY_TYPE =
             new TypeReference<>() {};
@@ -151,6 +154,23 @@ public class QmsWorkflowEngine {
         requireExtensionForLateClose30(record, current, newStatus);
 
         applyTransition(record, current, newStatus, comment);
+
+        // Phase 4 Stage 7B — CC formal number issuance. In the TRackQS
+        // pharma convention the CC# is issued only when QA accepts
+        // the record for review; until then record_number is just a
+        // stable internal id for audit snapshots. We stamp the
+        // regulator-visible CC# + issued_at on first entry to
+        // PENDING_QA_REVIEW, and only once per record. The issued
+        // sequence counts only rows that were themselves issued, so
+        // DRAFTs that never reached QA don't eat a number.
+        if (record.getRecordType() == com.qms.common.enums.QmsRecordType.CHANGE_CONTROL
+                && newStatus == QmsStatus.PENDING_QA_REVIEW
+                && record instanceof com.qms.module.qms.changecontrol.entity.ChangeControl cc
+                && cc.getIssuedCcNumber() == null) {
+            cc.setIssuedCcNumber(nextIssuedCcNumber());
+            cc.setIssuedAt(LocalDateTime.now());
+            log.info("CC {} formally issued as {} at QA review", cc.getRecordNumber(), cc.getIssuedCcNumber());
+        }
 
         // ── Resend bookkeeping ──────────────────────────────────────
         // ANY reviewer state → DRAFT is a "Resend to Initiator" (Round-2
@@ -499,6 +519,26 @@ public class QmsWorkflowEngine {
      * notifier fires. Stage 6B workflow email + 6C in-app notification
      * therefore reach the (now re-assigned) raiser.
      */
+    /**
+     * Phase 4 Stage 7B — compute the next formal CC# at issuance.
+     *
+     * Format {@code CC-YYYYMM-NNNN}, same shape as record_number but
+     * counting only already-issued CCs in the current month. A DRAFT
+     * that was never promoted never eats a number.
+     */
+    private String nextIssuedCcNumber() {
+        java.time.format.DateTimeFormatter fmt =
+                java.time.format.DateTimeFormatter.ofPattern("yyyyMM");
+        String ym = fmt.format(LocalDate.now());
+        String prefix = "CC-" + ym + "-";
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM qms_change_control "
+              + "WHERE issued_cc_number LIKE ?",
+                Integer.class, prefix + "%");
+        int next = (count == null ? 0 : count) + 1;
+        return prefix + String.format("%04d", next);
+    }
+
     public void unsubmit(QmsRecord record, String comment) {
         QmsStatus current = record.getStatus();
         if (current != QmsStatus.PENDING_REVIEW && current != QmsStatus.PENDING_HOD) {

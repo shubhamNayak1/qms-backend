@@ -50,4 +50,8 @@ public class DeviationRequest extends QmsBaseRequest {
 
     @Schema(description = "Closure cover-sheet narrative captured at PENDING_VERIFICATION")
     private String  investigationSummary;
+
+    // Phase 4 Stage 7B — Deviation Impact taxonomy (shared with CC).
+    private String qualitySystemCode;
+    private String impactSubtypeCode;
 }

@@ -398,6 +398,10 @@ public class ChangeControlService {
         if (cc.getCcSubtypeCode() != null) {
             r.setCcSubtypeName(ccTaxonomy.subtypeLabelMap().get(cc.getCcSubtypeCode()));
         }
+
+        // Phase 4 Stage 7B — issued CC# (set at QA review).
+        r.setIssuedCcNumber(cc.getIssuedCcNumber());
+        r.setIssuedAt(cc.getIssuedAt());
         return r;
     }
 }

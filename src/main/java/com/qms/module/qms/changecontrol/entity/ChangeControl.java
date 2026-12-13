@@ -212,6 +212,18 @@ public class ChangeControl extends QmsRecord {
     @Column(name = "cc_subtype_code", length = 60)
     private String ccSubtypeCode;
 
+    // ── Phase 4 Stage 7B — CC# formally issued at QA review ────────
+    // record_number is the stable internal id assigned at creation;
+    // issued_cc_number is the regulator-visible CC# set once, when
+    // the record first enters PENDING_QA_REVIEW. issued_at carries
+    // the issuance timestamp.
+
+    @Column(name = "issued_cc_number", length = 30, unique = true)
+    private String issuedCcNumber;
+
+    @Column(name = "issued_at")
+    private java.time.LocalDateTime issuedAt;
+
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.CHANGE_CONTROL); }
 }

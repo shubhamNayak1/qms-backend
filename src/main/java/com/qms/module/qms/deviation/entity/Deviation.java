@@ -108,6 +108,18 @@ public class Deviation extends QmsRecord {
     @Column(name = "investigation_summary", columnDefinition = "TEXT")
     private String investigationSummary;
 
+    // ── Phase 4 Stage 7B — Deviation Impact taxonomy ───────────────
+    // Reuses the Phase 4 Stage 7A CC Quality System × Subtype tables
+    // so the regulator sees one authoritative taxonomy across CC and
+    // Deviation. No FK on the fact row — deactivating a code must
+    // not fail an old Deviation.
+
+    @Column(name = "quality_system_code", length = 40)
+    private String qualitySystemCode;
+
+    @Column(name = "impact_subtype_code", length = 60)
+    private String impactSubtypeCode;
+
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.DEVIATION); }
 }

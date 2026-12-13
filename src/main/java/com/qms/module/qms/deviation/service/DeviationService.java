@@ -54,6 +54,8 @@ public class DeviationService {
     private final RecordNumberGenerator  recordNumberGenerator;
     private final QmsRecordMapper        recordMapper;
     private final AuditValueSerializer   auditSerializer;
+    // Phase 4 Stage 7B — Deviation reuses the CC taxonomy.
+    private final com.qms.module.qms.changecontrol.taxonomy.service.CcTaxonomyService ccTaxonomy;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.org.service.OrgSecurityService orgSecurity;
 
@@ -254,6 +256,23 @@ public class DeviationService {
         if (req.getSiteHeadRequired()        != null) d.setSiteHeadRequired(req.getSiteHeadRequired());
         if (req.getCustomerCommentRequired() != null) d.setCustomerCommentRequired(req.getCustomerCommentRequired());
         if (req.getInvestigationSummary()    != null) d.setInvestigationSummary(HtmlSanitizer.sanitize(req.getInvestigationSummary()));
+
+        // Phase 4 Stage 7B — Impact taxonomy (shared with CC). Mirror
+        // the CC applyFields rule: if the quality system changes and
+        // no new subtype is supplied, clear the old subtype (it
+        // belonged to the old quality system).
+        if (req.getQualitySystemCode() != null || req.getImpactSubtypeCode() != null) {
+            String nextQs = req.getQualitySystemCode() != null ? req.getQualitySystemCode() : d.getQualitySystemCode();
+            String nextSt = req.getImpactSubtypeCode() != null ? req.getImpactSubtypeCode() : d.getImpactSubtypeCode();
+            if (req.getQualitySystemCode() != null
+                    && !req.getQualitySystemCode().equals(d.getQualitySystemCode())
+                    && req.getImpactSubtypeCode() == null) {
+                nextSt = null;
+            }
+            ccTaxonomy.validatePair(nextQs, nextSt);
+            d.setQualitySystemCode(nextQs);
+            d.setImpactSubtypeCode(nextSt);
+        }
     }
 
     private DeviationResponse toResponse(Deviation d) {
@@ -274,6 +293,16 @@ public class DeviationService {
         r.setSiteHeadRequired(d.getSiteHeadRequired());
         r.setCustomerCommentRequired(d.getCustomerCommentRequired());
         r.setInvestigationSummary(d.getInvestigationSummary());
+
+        // Phase 4 Stage 7B — decorate taxonomy codes with display names.
+        r.setQualitySystemCode(d.getQualitySystemCode());
+        r.setImpactSubtypeCode(d.getImpactSubtypeCode());
+        if (d.getQualitySystemCode() != null) {
+            r.setQualitySystemName(ccTaxonomy.qsLabelMap().get(d.getQualitySystemCode()));
+        }
+        if (d.getImpactSubtypeCode() != null) {
+            r.setImpactSubtypeName(ccTaxonomy.subtypeLabelMap().get(d.getImpactSubtypeCode()));
+        }
         return r;
     }
 }

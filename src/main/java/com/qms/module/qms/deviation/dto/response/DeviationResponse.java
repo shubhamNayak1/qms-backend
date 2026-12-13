@@ -24,4 +24,10 @@ public class DeviationResponse extends QmsBaseResponse {
     private Boolean       siteHeadRequired;
     private Boolean       customerCommentRequired;
     private String        investigationSummary;
+
+    // Phase 4 Stage 7B — Deviation Impact taxonomy (shared with CC).
+    private String qualitySystemCode;
+    private String qualitySystemName;
+    private String impactSubtypeCode;
+    private String impactSubtypeName;
 }

@@ -61,4 +61,8 @@ public class ChangeControlResponse extends QmsBaseResponse {
     private String qualitySystemName;
     private String ccSubtypeCode;
     private String ccSubtypeName;
+
+    // Phase 4 Stage 7B — CC# issued at QA review.
+    private String                      issuedCcNumber;
+    private java.time.LocalDateTime     issuedAt;
 }
