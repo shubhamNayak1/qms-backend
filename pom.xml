@@ -73,6 +73,18 @@
             <artifactId>spring-boot-starter-cache</artifactId>
         </dependency>
 
+        <!-- ===== WEBAUTHN / FIDO2 ===== -->
+        <!-- Phase 4 Stage 3F — finishes Phase 3 #11 by verifying the
+             authenticator-issued signature against the stored public
+             key. webauthn4j does the COSE key parsing, challenge
+             binding, origin + rpId check, user presence/verification
+             flags and sign-count increment extraction. -->
+        <dependency>
+            <groupId>com.webauthn4j</groupId>
+            <artifactId>webauthn4j-core</artifactId>
+            <version>0.26.0.RELEASE</version>
+        </dependency>
+
         <!-- ===== DATABASE ===== -->
         <dependency>
             <groupId>org.postgresql</groupId>
