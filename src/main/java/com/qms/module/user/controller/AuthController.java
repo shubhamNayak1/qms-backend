@@ -67,8 +67,9 @@ public class AuthController {
             description = "Account locked or disabled")
     })
     public ResponseEntity<ApiResponse<TokenResponse>> login(
-            @Valid @RequestBody LoginRequest request) {
-        return ApiResponse.ok("Login successful", authService.login(request));
+            @Valid @RequestBody LoginRequest request,
+            jakarta.servlet.http.HttpServletRequest http) {
+        return ApiResponse.ok("Login successful", authService.login(request, http));
     }
 
     // ─────────────────────────────────────────────────────────

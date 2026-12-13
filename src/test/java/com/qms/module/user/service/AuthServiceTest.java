@@ -24,6 +24,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Optional;
 import java.util.Set;
@@ -40,6 +41,10 @@ class AuthServiceTest {
     @Mock private JwtTokenProvider      jwtTokenProvider;
     @Mock private UserRepository        userRepository;
     @Mock private PasswordEncoder       passwordEncoder;
+    // Phase 4 Stage 7I — new collaborators on the login happy-path.
+    @Mock private com.qms.module.security.totp.service.TotpService totpService;
+    @Mock private com.qms.module.security.device.service.DeviceRecognitionService deviceService;
+    @Mock private com.qms.module.security.ipwhitelist.service.IpWhitelistService ipWhitelistService;
 
     @InjectMocks
     private AuthService authService;
@@ -52,6 +57,13 @@ class AuthServiceTest {
         // Inject @Value fields
         ReflectionTestUtils.setField(authService, "maxFailedAttempts", 5);
         ReflectionTestUtils.setField(authService, "lockDurationMinutes", 30);
+
+        // Phase 4 Stage 7I — default happy-path stubs for the new
+        // collaborators. Tests that want to assert the step-up / IP
+        // gate can override these.
+        lenient().when(ipWhitelistService.isAllowedPreAuth(anyString())).thenReturn(true);
+        lenient().when(ipWhitelistService.isAllowed(anyString(), anyLong(), any())).thenReturn(true);
+        lenient().when(totpService.isEnabled(anyLong())).thenReturn(false);
 
         Role employeeRole = Role.builder().name("EMPLOYEE").displayName("Employee")
                 .isSystemRole(false).permissions(Set.of()).build();
@@ -87,7 +99,7 @@ class AuthServiceTest {
             when(jwtTokenProvider.getRefreshExpirySeconds()).thenReturn(604800L);
             when(passwordEncoder.encode("refresh.token.here")).thenReturn("$2a$12$refreshHash");
 
-            TokenResponse result = authService.login(req);
+            TokenResponse result = authService.login(req, mock(HttpServletRequest.class));
 
             assertThat(result.getAccessToken()).isEqualTo("access.token.here");
             assertThat(result.getRefreshToken()).isEqualTo("refresh.token.here");
@@ -109,7 +121,7 @@ class AuthServiceTest {
             when(authenticationManager.authenticate(any()))
                     .thenThrow(new BadCredentialsException("Bad credentials"));
 
-            assertThatThrownBy(() -> authService.login(req))
+            assertThatThrownBy(() -> authService.login(req, mock(HttpServletRequest.class)))
                     .isInstanceOf(BadCredentialsException.class);
 
             verify(userRepository).updateFailedAttempts(eq(1L), eq(1));
@@ -128,7 +140,7 @@ class AuthServiceTest {
             when(authenticationManager.authenticate(any()))
                     .thenThrow(new BadCredentialsException("Bad credentials"));
 
-            assertThatThrownBy(() -> authService.login(req))
+            assertThatThrownBy(() -> authService.login(req, mock(HttpServletRequest.class)))
                     .isInstanceOf(BadCredentialsException.class);
 
             verify(userRepository).save(argThat(u -> u.getLockedUntil() != null));
