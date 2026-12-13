@@ -36,4 +36,16 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
               AND s.status NOT IN ('CANCELLED')
             """)
     long countActiveSessionsByProgram(@Param("programId") Long programId);
+
+    // Phase 4 Stage 8B (TM-30) — sessions within a calendar window,
+    // ordered chronologically, excluding CANCELLED runs.
+    @Query("""
+            SELECT s FROM TrainingSession s
+            WHERE s.sessionDate >= :from
+              AND s.sessionDate <= :to
+              AND s.status <> 'CANCELLED'
+            ORDER BY s.sessionDate ASC, s.startTime ASC
+            """)
+    List<TrainingSession> findInWindow(@Param("from") LocalDate from,
+                                        @Param("to")   LocalDate to);
 }

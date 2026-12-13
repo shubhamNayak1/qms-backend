@@ -13,7 +13,10 @@ import com.qms.common.enums.AuditAction;
 import com.qms.common.enums.AuditModule;
 import com.qms.module.audit.annotation.Audited;
 import com.qms.module.lms.repository.AssessmentAttemptRepository;
+import com.qms.module.lms.repository.AssessmentQuestionRepository;
 import com.qms.module.lms.repository.EnrollmentRepository;
+import com.qms.module.lms.dto.response.AssessmentQuestionResponse;
+import com.fasterxml.jackson.core.type.TypeReference;
 import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,10 +34,11 @@ import java.util.*;
 @Transactional(readOnly = true)
 public class AssessmentService {
 
-    private final AssessmentAttemptRepository attemptRepository;
-    private final EnrollmentRepository        enrollmentRepository;
-    private final EnrollmentService           enrollmentService;
-    private final ObjectMapper                objectMapper;
+    private final AssessmentAttemptRepository    attemptRepository;
+    private final AssessmentQuestionRepository   questionRepository;
+    private final EnrollmentRepository           enrollmentRepository;
+    private final EnrollmentService              enrollmentService;
+    private final ObjectMapper                   objectMapper;
 
     // ── Start an attempt ─────────────────────────────────────
 
@@ -92,6 +96,63 @@ public class AssessmentService {
 
         log.info("Assessment attempt {} started for enrollmentId={}", nextAttempt, enrollmentId);
         return toResponse(attemptRepository.save(attempt));
+    }
+
+    // ── Questions for the taker (TM-22 — Phase 4 Stage 8B) ─────
+    //
+    // Shuffles the question list and, per-question, the option list,
+    // per the Assessment.randomiseQuestions / randomiseAnswers flags.
+    // Shuffle is deterministic per-attempt — seeded by the attempt id
+    // so a page reload yields the same order the taker just saw. The
+    // option-shuffle seed also folds in the question id so different
+    // questions get different permutations within one attempt.
+    //
+    // Correct answers are intentionally omitted from the response.
+
+    public List<AssessmentQuestionResponse> getQuestionsForAttempt(Long enrollmentId) {
+        AssessmentAttempt attempt = attemptRepository.findActiveAttempt(enrollmentId)
+                .orElseThrow(() -> AppException.notFound(
+                        "No active assessment attempt for enrollment " + enrollmentId));
+
+        Assessment assessment = attempt.getAssessment();
+        List<AssessmentQuestion> questions = new ArrayList<>(
+                questionRepository.findByAssessment_IdOrderByDisplayOrderAsc(assessment.getId()));
+
+        long seed = attempt.getId();
+        if (Boolean.TRUE.equals(assessment.getRandomiseQuestions())) {
+            Collections.shuffle(questions, new Random(seed));
+        }
+
+        boolean shuffleAnswers = Boolean.TRUE.equals(assessment.getRandomiseAnswers());
+        List<AssessmentQuestionResponse> out = new ArrayList<>(questions.size());
+        for (AssessmentQuestion q : questions) {
+            List<String> opts = parseOptions(q.getOptions());
+            if (shuffleAnswers && opts != null && opts.size() > 1) {
+                opts = new ArrayList<>(opts);
+                // Per-question seed — distinct permutations per question
+                // within the same attempt, still deterministic on reload.
+                Collections.shuffle(opts, new Random(seed * 31L + q.getId()));
+            }
+            out.add(AssessmentQuestionResponse.builder()
+                    .id(q.getId())
+                    .questionType(q.getQuestionType())
+                    .questionText(q.getQuestionText())
+                    .options(opts)
+                    .explanation(null) // hidden until submission
+                    .marks(q.getMarks())
+                    .displayOrder(q.getDisplayOrder())
+                    .build());
+        }
+        return out;
+    }
+
+    private List<String> parseOptions(String json) {
+        if (json == null || json.isBlank()) return null;
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {});
+        } catch (JsonProcessingException e) {
+            return List.of(json.split(","));
+        }
     }
 
     // ── Submit answers ────────────────────────────────────────

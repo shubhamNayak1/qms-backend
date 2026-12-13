@@ -3,6 +3,7 @@ package com.qms.module.lms.controller;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.lms.dto.request.AssessmentAnswerRequest;
 import com.qms.module.lms.dto.response.AssessmentAttemptResponse;
+import com.qms.module.lms.dto.response.AssessmentQuestionResponse;
 import com.qms.module.lms.service.AssessmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -37,6 +38,21 @@ public class AssessmentController {
             @PathVariable Long enrollmentId) {
         return ApiResponse.created("Assessment started",
                 assessmentService.startAttempt(enrollmentId));
+    }
+
+    @GetMapping("/questions")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Questions for the active attempt (shuffled per TM-22)",
+               description = """
+                   Returns the question list for the taker, honouring the
+                   Assessment's randomiseQuestions / randomiseAnswers flags.
+                   Shuffle is deterministic per-attempt so a page reload yields
+                   the same order the taker just saw.
+                   Correct answers are intentionally omitted.
+                   """)
+    public ResponseEntity<ApiResponse<List<AssessmentQuestionResponse>>> questions(
+            @PathVariable Long enrollmentId) {
+        return ApiResponse.ok(assessmentService.getQuestionsForAttempt(enrollmentId));
     }
 
     @PostMapping("/submit")
