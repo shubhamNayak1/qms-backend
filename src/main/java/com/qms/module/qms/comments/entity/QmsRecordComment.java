@@ -40,4 +40,17 @@ public class QmsRecordComment extends BaseEntity {
 
     @Column(name = "edited_at")
     private LocalDateTime editedAt;
+
+    /**
+     * Phase 4 Stage 6C — comment visibility. INTERNAL rows are visible only
+     * to QA roles; EXTERNAL rows are visible to every reader of the record.
+     * Existing rows default to EXTERNAL (see V84 migration) so no comment
+     * suddenly disappears from a thread.
+     */
+    public enum Visibility { INTERNAL, EXTERNAL }
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility", nullable = false, length = 10)
+    @Builder.Default
+    private Visibility visibility = Visibility.EXTERNAL;
 }

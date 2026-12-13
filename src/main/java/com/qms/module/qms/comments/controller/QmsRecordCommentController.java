@@ -44,7 +44,15 @@ public class QmsRecordCommentController {
         String html     = (String) body.get("htmlBody");
         Long   parentId = body.get("parentId") == null ? null
                 : Long.valueOf(String.valueOf(body.get("parentId")));
-        return ApiResponse.ok(service.post(recordType, recordId, parentId, html));
+        QmsRecordComment.Visibility visibility;
+        try {
+            visibility = body.get("visibility") == null
+                    ? QmsRecordComment.Visibility.EXTERNAL
+                    : QmsRecordComment.Visibility.valueOf(String.valueOf(body.get("visibility")).toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            visibility = QmsRecordComment.Visibility.EXTERNAL;
+        }
+        return ApiResponse.ok(service.post(recordType, recordId, parentId, html, visibility));
     }
 
     @DeleteMapping("/{commentId}")

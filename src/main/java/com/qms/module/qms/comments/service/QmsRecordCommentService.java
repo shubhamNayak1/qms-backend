@@ -52,11 +52,19 @@ public class QmsRecordCommentService {
 
     @Transactional(readOnly = true)
     public List<QmsRecordComment> list(String recordType, Long recordId) {
-        return repo.findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByPostedAtAsc(recordType, recordId);
+        List<QmsRecordComment> rows = repo
+                .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByPostedAtAsc(recordType, recordId);
+        // Phase 4 Stage 6C — only QA roles see INTERNAL comments. Everyone
+        // else is filtered down to EXTERNAL. Super-admin sees everything.
+        if (canSeeInternal()) return rows;
+        return rows.stream()
+                .filter(c -> c.getVisibility() != QmsRecordComment.Visibility.INTERNAL)
+                .toList();
     }
 
     @Transactional
-    public QmsRecordComment post(String recordType, Long recordId, Long parentId, String html) {
+    public QmsRecordComment post(String recordType, Long recordId, Long parentId, String html,
+                                  QmsRecordComment.Visibility visibility) {
         if (html == null || html.isBlank()) throw AppException.badRequest("Comment body is required.");
         String safe   = stripUnsafe(html);
         String plain  = toPlainText(safe);
@@ -64,6 +72,16 @@ public class QmsRecordCommentService {
 
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
+
+        QmsRecordComment.Visibility vis = visibility == null
+                ? QmsRecordComment.Visibility.EXTERNAL
+                : visibility;
+        // Only QA roles may author INTERNAL comments; anyone else is
+        // silently downgraded to EXTERNAL rather than hitting an error.
+        if (vis == QmsRecordComment.Visibility.INTERNAL && !canSeeInternal()) {
+            vis = QmsRecordComment.Visibility.EXTERNAL;
+        }
+
         QmsRecordComment c = QmsRecordComment.builder()
                 .recordType(recordType)
                 .recordId(recordId)
@@ -73,6 +91,7 @@ public class QmsRecordCommentService {
                 .htmlBody(safe)
                 .plainBody(plain)
                 .mentionsJson(toJson(ids))
+                .visibility(vis)
                 .postedAt(ZoneIds.nowApp())
                 .build();
         QmsRecordComment saved = repo.save(c);
@@ -101,6 +120,16 @@ public class QmsRecordCommentService {
     }
 
     // ── Helpers ───────────────────────────────────────────────
+
+    /**
+     * QA roles that may author and view INTERNAL comments: SUPER_ADMIN,
+     * QA_HEAD, QA_REVIEWER. Everyone else only ever sees EXTERNAL rows.
+     */
+    private boolean canSeeInternal() {
+        return orgSecurity.isSuperAdmin()
+            || orgSecurity.isCurrentUserQaHead()
+            || orgSecurity.isCurrentUserQaReviewer();
+    }
 
     static String stripUnsafe(String html) {
         String s = SCRIPT_STYLE.matcher(html).replaceAll("");

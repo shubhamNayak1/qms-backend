@@ -40,6 +40,7 @@ public class QmsRecordNotifier {
 
     private final EmailNotificationService emails;
     private final UserRepository           users;
+    private final InAppNotificationService inApp;
 
     @Value("${qms.email.base-url:https://qms.baserastech.com}")
     private String baseUrl;
@@ -52,15 +53,29 @@ public class QmsRecordNotifier {
         try {
             Optional<User> assignee = users.findById(record.getAssignedToId());
             if (assignee.isEmpty()) return;
+
+            String rtName = record.getRecordType() == null ? "" : record.getRecordType().name();
+            String newStatus = record.getStatus() == null ? "" : record.getStatus().name();
+
             emails.notifyUser("RECORD_STATUS_CHANGED", assignee.get(), Map.of(
-                    "recordType",     safe(record.getRecordType() == null ? "" : record.getRecordType().name()),
+                    "recordType",     safe(rtName),
                     "recordNumber",   safe(record.getRecordNumber()),
                     "recordTitle",    safe(record.getTitle()),
                     "category",       safe(record.getCategory()),
                     "previousStatus", previousStatus == null ? "" : previousStatus.name(),
-                    "newStatus",      record.getStatus() == null ? "" : record.getStatus().name(),
+                    "newStatus",      newStatus,
                     "actor",          safe(actor),
                     "deepLink",       deepLink(record)));
+
+            // Phase 4 Stage 6C — also enqueue the bell-pop row.
+            inApp.enqueue(
+                    assignee.get().getId(),
+                    "RECORD_STATUS_CHANGED",
+                    com.qms.module.notification.entity.InAppNotification.Severity.INFO,
+                    rtName, record.getId(), record.getRecordNumber(),
+                    safe(record.getRecordNumber()) + " → " + newStatus,
+                    safe(record.getTitle()),
+                    deepLink(record));
         } catch (Exception ex) {
             log.warn("fireStatusChange({} #{}): {}",
                     record.getRecordType(), record.getRecordNumber(), ex.getMessage());
@@ -112,6 +127,16 @@ public class QmsRecordNotifier {
                     "actor",        safe(actor),
                     "excerpt",      trim(excerpt, 240),
                     "deepLink",     deepLinkFor(recordType, recordId)));
+
+            // Phase 4 Stage 6C — also pop the bell for the mentioned user.
+            inApp.enqueue(
+                    mentionedUserId,
+                    "COMMENT_MENTION",
+                    com.qms.module.notification.entity.InAppNotification.Severity.INFO,
+                    recordType, recordId, recordNumber,
+                    safe(actor) + " mentioned you on " + safe(recordNumber),
+                    trim(excerpt, 240),
+                    deepLinkFor(recordType, recordId));
         } catch (Exception ex) {
             log.warn("fireMention(user={}, {}/{}): {}",
                     mentionedUserId, recordType, recordId, ex.getMessage());
