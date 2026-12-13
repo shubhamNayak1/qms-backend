@@ -2,8 +2,10 @@ package com.qms.module.security.device.service;
 
 import com.qms.module.audit.entity.RecordChangeLog;
 import com.qms.module.audit.service.RecordChangeLogService;
+import com.qms.module.notification.service.EmailNotificationService;
 import com.qms.module.security.device.entity.KnownDevice;
 import com.qms.module.security.device.repository.KnownDeviceRepository;
+import com.qms.module.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -46,6 +48,8 @@ public class DeviceRecognitionService {
 
     private final KnownDeviceRepository    deviceRepo;
     private final RecordChangeLogService   changeLog;
+    private final EmailNotificationService notifications;
+    private final UserRepository           userRepo;
 
     public record LoginFingerprint(String fingerprint, String ipSubnet, boolean isNewDevice) {}
 
@@ -77,8 +81,6 @@ public class DeviceRecognitionService {
                 .build();
         deviceRepo.save(fresh);
 
-        // Fire-and-record: the alert itself is an audit row until SMTP
-        // wiring lands under Phase 4 Stage 6 (cross-cutting notifications).
         changeLog.logOne("USER_SECURITY", userId, null,
                 "new_device_sign_in", "New device sign-in",
                 null,
@@ -86,6 +88,15 @@ public class DeviceRecognitionService {
                 RecordChangeLog.ChangeKind.STATUS,
                 "New device signed in",
                 null);
+        // Phase 4 Stage 6A — fire the user-facing alert via NotificationService.
+        // Transport = SMTP in prod when configured, Console otherwise; failure
+        // writes a FAILED row to qms_email_delivery_log without throwing.
+        userRepo.findById(userId).ifPresent(u -> notifications.notifyUser(
+                "NEW_DEVICE_SIGN_IN", u,
+                java.util.Map.of(
+                        "signedAtIso", now.toString(),
+                        "userAgent",   safe(userAgent),
+                        "subnet",      subnet == null ? "" : subnet)));
         log.info("New device sign-in for user {} from subnet {} (UA: {})", userId, subnet, truncate(userAgent, 80));
         return new LoginFingerprint(fp, subnet, true);
     }

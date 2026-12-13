@@ -2,6 +2,7 @@ package com.qms.module.security.passwordpolicy.service;
 
 import com.qms.module.audit.entity.RecordChangeLog;
 import com.qms.module.audit.service.RecordChangeLogService;
+import com.qms.module.notification.service.EmailNotificationService;
 import com.qms.module.security.settings.service.SecuritySettingsService;
 import com.qms.module.user.entity.User;
 import com.qms.module.user.repository.UserRepository;
@@ -46,6 +47,7 @@ public class PasswordExpiryScheduler {
     private final UserRepository            userRepo;
     private final SecuritySettingsService   settings;
     private final RecordChangeLogService    changeLog;
+    private final EmailNotificationService  notifications;
 
     @Scheduled(cron = "0 0 6 * * *", zone = "${app.timezone:Asia/Kolkata}")
     @Transactional
@@ -75,6 +77,7 @@ public class PasswordExpiryScheduler {
                         RecordChangeLog.ChangeKind.STATUS,
                         "Password expiry forced",
                         null);
+                notifications.notifyUser("PASSWORD_EXPIRED", u, java.util.Map.of());
             } else if (willExpireIn > 0 && willExpireIn <= warnDays) {
                 // Idempotent per day — logOne is cheap but daily log spam is
                 // worse. A simple read before write keeps the audit tab clean.
@@ -89,6 +92,9 @@ public class PasswordExpiryScheduler {
                         RecordChangeLog.ChangeKind.STATUS,
                         "Password expiry reminder",
                         null);
+                notifications.notifyUser("PASSWORD_EXPIRING", u, java.util.Map.of(
+                        "daysLeft",    String.valueOf(willExpireIn),
+                        "expiryDate",  anchor.toLocalDate().plusDays(expiryDays).toString()));
                 warned++;
             }
         }
