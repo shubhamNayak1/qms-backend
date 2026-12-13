@@ -1,0 +1,40 @@
+package com.qms.module.qms.common.dto.response;
+
+import com.qms.module.qms.common.entity.QmsTcdExtensionHistory;
+import lombok.Builder;
+import lombok.Data;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Data
+@Builder
+public class TcdExtensionHistoryResponse {
+    private Long          id;
+    private LocalDate     previousTargetDate;
+    private LocalDate     requestedDate;
+    private String        reasonCode;
+    private String        reasonText;
+    private String        status;
+    private Long          requestedById;
+    private LocalDateTime requestedAt;
+    private Long          decidedById;
+    private LocalDateTime decidedAt;
+    private String        decisionRemark;
+
+    public static TcdExtensionHistoryResponse from(QmsTcdExtensionHistory h) {
+        return TcdExtensionHistoryResponse.builder()
+                .id(h.getId())
+                .previousTargetDate(h.getPreviousTargetDate())
+                .requestedDate(h.getRequestedDate())
+                .reasonCode(h.getReasonCode())
+                .reasonText(h.getReasonText())
+                .status(h.getStatus())
+                .requestedById(h.getRequestedById())
+                .requestedAt(h.getRequestedAt())
+                .decidedById(h.getDecidedById())
+                .decidedAt(h.getDecidedAt())
+                .decisionRemark(h.getDecisionRemark())
+                .build();
+    }
+}

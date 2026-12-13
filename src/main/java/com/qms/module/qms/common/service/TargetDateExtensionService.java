@@ -9,7 +9,10 @@ import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.common.dto.request.TargetDateExtensionDecision;
 import com.qms.module.qms.common.dto.request.TargetDateExtensionRequest;
 import com.qms.module.qms.common.dto.response.TargetDateExtensionResponse;
+import com.qms.module.qms.common.dto.response.TcdExtensionHistoryResponse;
 import com.qms.module.qms.common.entity.QmsRecord;
+import com.qms.module.qms.common.entity.QmsTcdExtensionHistory;
+import com.qms.module.qms.common.repository.QmsTcdExtensionHistoryRepository;
 import com.qms.module.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Lightweight inline workflow for target-date extensions:
@@ -42,8 +47,14 @@ public class TargetDateExtensionService {
     private static final String STATUS_APPROVED = "APPROVED";
     private static final String STATUS_REJECTED = "REJECTED";
 
-    private final QmsRecordLookupService recordLookup;
-    private final OrgSecurityService     orgSecurity;
+    private static final Set<String> REASON_CODES = Set.of(
+            "REGULATORY", "RESOURCE", "SCOPE_CHANGE",
+            "INVESTIGATION_DEPTH", "DEPENDENCY", "OTHER"
+    );
+
+    private final QmsRecordLookupService           recordLookup;
+    private final OrgSecurityService               orgSecurity;
+    private final QmsTcdExtensionHistoryRepository historyRepo;
 
     public TargetDateExtensionResponse get(QmsRecordType recordType, Long recordId) {
         QmsRecord r = recordLookup.findByTypeAndId(recordType, recordId);
@@ -68,19 +79,56 @@ public class TargetDateExtensionService {
         }
 
         User actor = orgSecurity.currentUser().orElse(null);
+        LocalDate previousTarget = r.getTargetCompletionDate();
+        LocalDateTime now = LocalDateTime.now();
 
         r.setTargetDateExtensionDate(req.getExtensionDate());
         r.setTargetDateExtensionReason(req.getReason());
         r.setTargetDateExtensionStatus(STATUS_PENDING);
         r.setTargetDateExtensionRequestedById(actor != null ? actor.getId() : null);
-        r.setTargetDateExtensionRequestedAt(LocalDateTime.now());
+        r.setTargetDateExtensionRequestedAt(now);
         // Clear previous decision metadata in case this is a re-request.
         r.setTargetDateExtensionDecidedById(null);
         r.setTargetDateExtensionDecidedAt(null);
 
         recordLookup.save(r);
+
+        // Write the audit-grade history row. We don't bail if this fails —
+        // the live state on qms_<module> is still correct — but we log.
+        try {
+            String code = normalizeReasonCode(req.getReasonCode());
+            QmsTcdExtensionHistory h = QmsTcdExtensionHistory.builder()
+                    .recordType(recordType)
+                    .recordId(recordId)
+                    .previousTargetDate(previousTarget)
+                    .requestedDate(req.getExtensionDate())
+                    .reasonCode(code)
+                    .reasonText(req.getReason())
+                    .status(STATUS_PENDING)
+                    .requestedById(actor != null ? actor.getId() : -1L)
+                    .requestedAt(now)
+                    .build();
+            historyRepo.save(h);
+        } catch (Exception e) {
+            log.warn("Could not write tcd extension history row for {} #{}: {}",
+                    recordType, recordId, e.getMessage());
+        }
+
         log.info("Extension request: {} #{} → {}", recordType, recordId, req.getExtensionDate());
         return toResponse(r, null);
+    }
+
+    public List<TcdExtensionHistoryResponse> history(QmsRecordType recordType, Long recordId) {
+        recordLookup.findByTypeAndId(recordType, recordId); // 404 if the record is gone
+        return historyRepo.findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByRequestedAtDesc(
+                        recordType, recordId)
+                .stream().map(TcdExtensionHistoryResponse::from).toList();
+    }
+
+    private String normalizeReasonCode(String raw) {
+        if (raw == null) return "OTHER";
+        String up = raw.trim().toUpperCase().replace('-', '_').replace(' ', '_');
+        return REASON_CODES.contains(up) ? up : "OTHER";
     }
 
     @Audited(action = AuditAction.APPROVE, module = AuditModule.QMS,
@@ -125,6 +173,24 @@ public class TargetDateExtensionService {
                 + extensionDate + "] " + dec.getRemark());
 
         recordLookup.save(r);
+
+        // Close out the matching PENDING history row for this record, if any.
+        try {
+            var pending = historyRepo
+                    .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByRequestedAtDesc(recordType, recordId)
+                    .stream().filter(h -> STATUS_PENDING.equals(h.getStatus())).findFirst();
+            pending.ifPresent(h -> {
+                h.setStatus(r.getTargetDateExtensionStatus());
+                h.setDecidedById(actor != null ? actor.getId() : null);
+                h.setDecidedAt(LocalDateTime.now());
+                h.setDecisionRemark(dec.getRemark());
+                historyRepo.save(h);
+            });
+        } catch (Exception e) {
+            log.warn("Could not close tcd extension history row for {} #{}: {}",
+                    recordType, recordId, e.getMessage());
+        }
+
         log.info("Extension {} on {} #{}", r.getTargetDateExtensionStatus(), recordType, recordId);
         return toResponse(r, dec.getRemark());
     }

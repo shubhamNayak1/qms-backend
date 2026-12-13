@@ -21,4 +21,14 @@ public class TargetDateExtensionRequest {
     @NotBlank(message = "Justification is required")
     @Size(max = 2000)
     private String reason;
+
+    /**
+     * Optional categorised reason — one of REGULATORY / RESOURCE /
+     * SCOPE_CHANGE / INVESTIGATION_DEPTH / DEPENDENCY / OTHER. Defaults
+     * to OTHER when omitted so the history row always carries a code.
+     */
+    @Schema(description = "Categorised reason code",
+            allowableValues = { "REGULATORY", "RESOURCE", "SCOPE_CHANGE",
+                                "INVESTIGATION_DEPTH", "DEPENDENCY", "OTHER" })
+    private String reasonCode;
 }

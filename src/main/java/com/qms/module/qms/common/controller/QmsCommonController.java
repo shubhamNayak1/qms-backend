@@ -332,6 +332,15 @@ public class QmsCommonController {
                 extensionService.decide(parseType(recordType), recordId, decision));
     }
 
+    @GetMapping("/target-date-extension/history")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Full extension-request history for a record")
+    public ResponseEntity<ApiResponse<java.util.List<com.qms.module.qms.common.dto.response.TcdExtensionHistoryResponse>>>
+            extensionHistory(@PathVariable String recordType,
+                              @PathVariable Long   recordId) {
+        return ApiResponse.ok(extensionService.history(parseType(recordType), recordId));
+    }
+
     // ─────────────────────────────────────────────────────────
     //  Helpers
     // ─────────────────────────────────────────────────────────
