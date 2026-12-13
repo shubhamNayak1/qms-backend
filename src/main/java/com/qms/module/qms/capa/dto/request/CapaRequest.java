@@ -51,6 +51,13 @@ public class CapaRequest extends QmsBaseRequest {
     @Schema(description = "Mandatory when target completion date > 30 days from today — justification narrative")
     private String tcdJustification;
 
+    // Phase 4 Stage 7F — root cause.
+    @Schema(description = "Narrative of the identified root cause (captured during investigation)")
+    private String rootCauseNarrative;
+
+    @Schema(description = "Category suggested by root-cause analysis (Critical/Major/Minor)")
+    private String rootCauseCategory;
+
     @Schema(description = "Set at the 2nd QA Review pass — routes through PENDING_SITE_HEAD when true")
     private Boolean siteHeadRequired;
 

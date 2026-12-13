@@ -38,6 +38,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import com.qms.module.qms.common.repository.QmsCapaAssessmentRepository;
@@ -294,6 +295,51 @@ public class CapaService {
         return toResponse(capaRepository.save(capa));
     }
 
+    /**
+     * Phase 4 Stage 7F — explicit re-categorisation after root cause.
+     *
+     * The Assignee / QA Reviewer may change severity once the root cause
+     * is understood (Critical → Major is the common pattern). This method:
+     *   • stamps {@code originalCategory} the first time it fires so the
+     *     regulator-visible initial judgment is preserved;
+     *   • rejects a no-op (newCategory equals current);
+     *   • sanitizes + stores the mandatory {@code reason};
+     *   • updates the shared {@code category} field.
+     *
+     * Terminal records are rejected — re-cat belongs to the lifecycle,
+     * not post-closure.
+     */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.CAPA,
+             entityType = "Capa", entityIdArgIndex = 0,
+             description = "CAPA re-categorised after root cause")
+    @Transactional
+    public CapaResponse recategorize(Long id, String newCategory, String reason) {
+        Capa capa = findById(id);
+        if (capa.isTerminal()) {
+            throw AppException.badRequest("Cannot re-categorise a " + capa.getStatus() + " CAPA");
+        }
+        if (newCategory == null || newCategory.isBlank()) {
+            throw AppException.badRequest("newCategory is required");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw AppException.badRequest("A written reason is required for every re-categorisation.");
+        }
+        String current = capa.getCategory();
+        if (newCategory.equalsIgnoreCase(current)) {
+            throw AppException.badRequest("CAPA is already in category " + current);
+        }
+        AuditContextHolder.set(AuditContext.builder()
+                .oldValue(auditSerializer.serialize(toResponse(capa)))
+                .build());
+        if (capa.getOriginalCategory() == null && current != null) {
+            capa.setOriginalCategory(current);
+        }
+        capa.setCategory(newCategory);
+        capa.setRecategorizedAt(LocalDateTime.now());
+        capa.setRecategorizationReason(HtmlSanitizer.sanitize(reason));
+        return toResponse(capaRepository.save(capa));
+    }
+
     @Audited(action = AuditAction.DELETE, module = AuditModule.CAPA,
              entityType = "Capa", entityIdArgIndex = 0, captureNewValue = false,
              description = "CAPA record deleted")
@@ -354,6 +400,9 @@ public class CapaService {
         if (req.getCorrectiveAction()        != null) capa.setCorrectiveAction(HtmlSanitizer.sanitize(req.getCorrectiveAction()));
         if (req.getInterimControls()         != null) capa.setInterimControls(HtmlSanitizer.sanitize(req.getInterimControls()));
         if (req.getTcdJustification()        != null) capa.setTcdJustification(HtmlSanitizer.sanitize(req.getTcdJustification()));
+        // Phase 4 Stage 7F — root cause narrative + suggested category.
+        if (req.getRootCauseNarrative()      != null) capa.setRootCauseNarrative(HtmlSanitizer.sanitize(req.getRootCauseNarrative()));
+        if (req.getRootCauseCategory()       != null) capa.setRootCauseCategory(req.getRootCauseCategory());
         if (req.getSiteHeadRequired()        != null) capa.setSiteHeadRequired(req.getSiteHeadRequired());
         if (req.getVerificationReviewComment()!= null) capa.setVerificationReviewComment(req.getVerificationReviewComment());
         if (req.getEffectivenessCheckDate()  != null) capa.setEffectivenessCheckDate(req.getEffectivenessCheckDate());
@@ -398,6 +447,12 @@ public class CapaService {
         r.setCorrectiveAction(capa.getCorrectiveAction());
         r.setInterimControls(capa.getInterimControls());
         r.setTcdJustification(capa.getTcdJustification());
+        // Phase 4 Stage 7F — root cause + re-categorisation audit trail.
+        r.setRootCauseNarrative(capa.getRootCauseNarrative());
+        r.setRootCauseCategory(capa.getRootCauseCategory());
+        r.setOriginalCategory(capa.getOriginalCategory());
+        r.setRecategorizedAt(capa.getRecategorizedAt());
+        r.setRecategorizationReason(capa.getRecategorizationReason());
         r.setSiteHeadRequired(capa.getSiteHeadRequired());
         r.setVerificationReviewComment(capa.getVerificationReviewComment());
         r.setEffectivenessCheckDate(capa.getEffectivenessCheckDate());

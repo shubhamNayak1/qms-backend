@@ -24,6 +24,12 @@ public class CapaResponse extends QmsBaseResponse {
     private String    correctiveAction;
     private String    interimControls;
     private String    tcdJustification;
+    // Phase 4 Stage 7F — root-cause fields + re-categorisation audit trail.
+    private String    rootCauseNarrative;
+    private String    rootCauseCategory;
+    private String    originalCategory;
+    private java.time.LocalDateTime recategorizedAt;
+    private String    recategorizationReason;
     private Boolean   siteHeadRequired;
     private String    verificationReviewComment;
     private LocalDate effectivenessCheckDate;

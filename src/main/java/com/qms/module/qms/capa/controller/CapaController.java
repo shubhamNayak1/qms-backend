@@ -175,6 +175,20 @@ public class CapaController {
         return ApiResponse.ok("CAPA reopened", capaService.reopen(id, comment));
     }
 
+    /**
+     * Phase 4 Stage 7F — re-categorise a CAPA after root cause.
+     * Mandatory reason narrative; auto-preserves originalCategory on first fire.
+     */
+    @PostMapping("/{id}/recategorize")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Re-categorise a CAPA severity after root cause (mandatory written reason)")
+    public ResponseEntity<ApiResponse<CapaResponse>> recategorize(
+            @PathVariable Long id,
+            @RequestParam String newCategory,
+            @RequestParam String reason) {
+        return ApiResponse.ok("CAPA re-categorised", capaService.recategorize(id, newCategory, reason));
+    }
+
     @PostMapping("/{id}/effectiveness")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Record effectiveness check result for a CLOSED CAPA")

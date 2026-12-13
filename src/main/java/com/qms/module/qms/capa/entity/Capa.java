@@ -99,6 +99,41 @@ public class Capa extends QmsRecord {
     @Column(name = "tcd_justification", columnDefinition = "TEXT")
     private String tcdJustification;
 
+    // ── Phase 4 Stage 7F — root-cause-driven re-categorisation ─────
+    /**
+     * Narrative of the identified root cause. Captured during
+     * investigation; separate from the category judgment itself so
+     * reports can show "what caused it" alongside "how severe".
+     */
+    @Column(name = "root_cause_narrative", columnDefinition = "TEXT")
+    private String rootCauseNarrative;
+
+    /**
+     * Category suggested by the root-cause analysis. May match the
+     * initial category or justify a re-categorisation.
+     */
+    @Column(name = "root_cause_category", length = 20)
+    private String rootCauseCategory;
+
+    /**
+     * Captured the first time the category changes — the original
+     * severity assigned at creation. NULL until the first re-cat.
+     * Preserves the regulator-visible original judgment.
+     */
+    @Column(name = "original_category", length = 20)
+    private String originalCategory;
+
+    @Column(name = "recategorized_at")
+    private java.time.LocalDateTime recategorizedAt;
+
+    /**
+     * Mandatory narrative on every re-categorisation. Audit log keys
+     * off the @Audited UPDATE annotation; this field preserves the
+     * actor-supplied reason inline for readers of the record.
+     */
+    @Column(name = "recategorization_reason", columnDefinition = "TEXT")
+    private String recategorizationReason;
+
     /**
      * Set at the 2nd PENDING_QA_REVIEW pass — drives the optional
      * PENDING_SITE_HEAD branch.
