@@ -87,6 +87,19 @@ public class User extends BaseEntity {
     @Column(name = "primary_site_id")
     private Long primarySiteId;
 
+    // Phase 4 Stage 4 — org completions.
+    /** FK to qms_designation. Keeps the legacy {@code designation} string in lock-step. */
+    @Column(name = "designation_id")
+    private Long designationId;
+
+    /** FK to qms_location — the user's physical workplace (building/room). */
+    @Column(name = "location_id")
+    private Long locationId;
+
+    /** Reporting-manager relationship; drives approval escalation and OOO fallbacks. */
+    @Column(name = "reporting_manager_id")
+    private Long reportingManagerId;
+
     /**
      * True if this user is a designated departmental reviewer (gives
      * cross-department comments on QMS records routed via
