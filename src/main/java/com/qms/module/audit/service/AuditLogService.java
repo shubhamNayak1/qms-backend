@@ -156,6 +156,53 @@ public class AuditLogService {
         return PageResponse.of(page.map(this::toResponse));
     }
 
+    /**
+     * Streams the filtered result set as a CSV byte array — 21 CFR 11.10(e)
+     * inspection-ready. Capped at 50k rows to keep one request from eating
+     * the heap; narrow the date window if an export comes back truncated.
+     */
+    @Transactional(readOnly = true)
+    public byte[] exportCsv(AuditSearchRequest req) {
+        Specification<AuditLog> spec = AuditLogSpecification.filter(
+                req.getUserId(), req.getUsername(), req.getAction(), req.getModule(),
+                req.getEntityType(), req.getEntityId(), req.getOutcome(),
+                req.getIpAddress(), req.getFrom(), req.getTo());
+        final int CAP = 50_000;
+        var page = auditLogRepository.findAll(spec,
+                PageRequest.of(0, CAP, Sort.by("timestamp").descending().and(Sort.by("id").descending())));
+
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append("id,timestamp,username,userId,action,module,entityType,entityId,outcome,ipAddress,sessionId,description\n");
+        for (AuditLog l : page.getContent()) {
+            sb.append(l.getId()).append(',')
+              .append(csv(l.getTimestamp())).append(',')
+              .append(csv(l.getUsername())).append(',')
+              .append(l.getUserId() == null ? "" : l.getUserId()).append(',')
+              .append(csv(l.getAction())).append(',')
+              .append(csv(l.getModule())).append(',')
+              .append(csv(l.getEntityType())).append(',')
+              .append(l.getEntityId() == null ? "" : l.getEntityId()).append(',')
+              .append(csv(l.getOutcome())).append(',')
+              .append(csv(l.getIpAddress())).append(',')
+              .append(csv(l.getSessionId())).append(',')
+              .append(csv(l.getDescription()))
+              .append('\n');
+        }
+        if (page.getTotalElements() > CAP) {
+            sb.append("# truncated — ").append(page.getTotalElements())
+              .append(" rows matched, ").append(CAP).append(" exported. Narrow the date window.\n");
+        }
+        return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** CSV-escape: wrap in quotes + double any existing quote. */
+    private static String csv(Object v) {
+        if (v == null) return "";
+        String s = v.toString();
+        if (s.indexOf(',') < 0 && s.indexOf('"') < 0 && s.indexOf('\n') < 0) return s;
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
     @Transactional(readOnly = true)
     public AuditLogResponse getById(Long id) {
         return auditLogRepository.findById(id)

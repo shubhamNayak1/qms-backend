@@ -96,6 +96,39 @@ public class AuditLogController {
     }
 
     // ─────────────────────────────────────────────────────────
+    // GET /api/v1/audit/logs/export.csv
+    // 21 CFR 11.10(e) inspection-ready export of the filtered view.
+    // ─────────────────────────────────────────────────────────
+    @GetMapping(value = "/logs/export.csv", produces = "text/csv")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @Operation(summary = "CSV export of the filtered audit view (max 50k rows)")
+    public ResponseEntity<byte[]> exportCsv(
+            @RequestParam(required = false) Long       userId,
+            @RequestParam(required = false) String     username,
+            @RequestParam(required = false) AuditAction action,
+            @RequestParam(required = false) AuditModule module,
+            @RequestParam(required = false) String     entityType,
+            @RequestParam(required = false) Long       entityId,
+            @RequestParam(required = false) AuditOutcome outcome,
+            @RequestParam(required = false) String     ipAddress,
+            @RequestParam(required = false)
+                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @RequestParam(required = false)
+                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
+        AuditSearchRequest req = new AuditSearchRequest();
+        req.setUserId(userId); req.setUsername(username); req.setAction(action);
+        req.setModule(module); req.setEntityType(entityType); req.setEntityId(entityId);
+        req.setOutcome(outcome); req.setIpAddress(ipAddress);
+        req.setFrom(from); req.setTo(to);
+        byte[] body = auditLogService.exportCsv(req);
+        String filename = "audit-" + java.time.LocalDate.now() + ".csv";
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"" + filename + "\"")
+                .header("Content-Type", "text/csv; charset=UTF-8")
+                .body(body);
+    }
+
+    // ─────────────────────────────────────────────────────────
     // GET /api/v1/audit/logs/{id}
     // ─────────────────────────────────────────────────────────
     @GetMapping("/logs/{id}")
