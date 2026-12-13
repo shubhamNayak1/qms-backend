@@ -164,6 +164,10 @@ public class Document extends BaseEntity {
     @Column(name = "review_date")
     private LocalDate reviewDate;
 
+    /** Set by ReviewDueScheduler when a reminder fires, so it fires once per cycle. */
+    @Column(name = "review_due_notified_at")
+    private LocalDateTime reviewDueNotifiedAt;
+
     @Column(name = "published_at")
     private LocalDateTime publishedAt;
 

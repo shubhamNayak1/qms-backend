@@ -103,6 +103,18 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     List<Document> findDueForReview(@Param("today")       LocalDate today,
                                     @Param("warningDate") LocalDate warningDate);
 
+    /** EFFECTIVE documents past their reviewDate for which no reminder has fired yet. */
+    @Query("""
+            SELECT d FROM Document d
+            WHERE d.isDeleted = false
+              AND d.status = 'EFFECTIVE'
+              AND d.reviewDate IS NOT NULL
+              AND d.reviewDate <= :today
+              AND d.reviewDueNotifiedAt IS NULL
+            ORDER BY d.reviewDate ASC
+            """)
+    List<Document> findReviewDueUnnotified(@Param("today") LocalDate today);
+
     // ── Notification queries (per-owner) ─────────────────────
 
     /** EFFECTIVE documents owned by the user that are expiring soon. */
