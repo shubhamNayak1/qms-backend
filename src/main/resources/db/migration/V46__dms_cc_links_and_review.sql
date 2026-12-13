@@ -1,17 +1,22 @@
 -- Phase 2 Block #16 — DMS lifecycle depth.
 --
--- 1. documents.review_due_notified_at — marks a review-due reminder so the
---    scheduler fires it once per cycle instead of every morning.
+-- 1. dms_documents.review_due_notified_at — marks a review-due reminder so
+--    the scheduler fires it once per cycle instead of every morning.
 --
 -- 2. qms_cc_document_links — many-to-many between a Change Control record
 --    and the Document(s) it updates. Lives next to the CC subtable so a
 --    doc controller can see which CCs touched a given SOP.
+--
+-- Note: table is dms_documents (created by V4), not documents. The Document
+-- JPA entity maps to @Table(name = "dms_documents"). The earlier version of
+-- this migration used the bare name "documents" and never applied on Neon
+-- (schema was still at V45), so fixing in place is safe.
 
-ALTER TABLE documents
+ALTER TABLE dms_documents
     ADD COLUMN IF NOT EXISTS review_due_notified_at TIMESTAMP NULL;
 
 CREATE INDEX IF NOT EXISTS idx_doc_review_due_pending
-    ON documents (review_date)
+    ON dms_documents (review_date)
     WHERE review_date IS NOT NULL AND review_due_notified_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS qms_cc_document_links (
