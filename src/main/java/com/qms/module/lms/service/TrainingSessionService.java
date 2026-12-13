@@ -4,12 +4,14 @@ import com.qms.common.exception.AppException;
 import com.qms.module.lms.dto.request.AttendanceRequest;
 import com.qms.module.lms.dto.request.TrainingSessionRequest;
 import com.qms.module.lms.dto.response.TrainingSessionResponse;
+import com.qms.module.lms.entity.Classroom;
 import com.qms.module.lms.entity.TrainingAttendance;
 import com.qms.module.lms.entity.TrainingProgram;
 import com.qms.module.lms.entity.TrainingSession;
 import com.qms.module.lms.enums.EnrollmentStatus;
 import com.qms.module.lms.enums.ProgramStatus;
 import com.qms.module.lms.enums.SessionStatus;
+import com.qms.module.lms.repository.ClassroomRepository;
 import com.qms.module.lms.repository.EnrollmentRepository;
 import com.qms.module.lms.repository.TrainingAttendanceRepository;
 import com.qms.module.lms.repository.TrainingProgramRepository;
@@ -38,6 +40,7 @@ public class TrainingSessionService {
     private final TrainingProgramRepository    programRepository;
     private final TrainingAttendanceRepository attendanceRepository;
     private final EnrollmentRepository         enrollmentRepository;
+    private final ClassroomRepository          classroomRepository;
 
     // ── Queries ──────────────────────────────────────────────
 
@@ -67,6 +70,20 @@ public class TrainingSessionService {
                     + program.getStatus());
         }
 
+        Classroom classroom = resolveClassroom(req.getClassroomId());
+        Integer resolvedMax = req.getMaxParticipants();
+        if (classroom != null) {
+            // TM-21 — enforce classroom capacity at session create time too:
+            // a requested maxParticipants cannot exceed the room's seat count.
+            if (resolvedMax != null && resolvedMax > classroom.getCapacity()) {
+                throw AppException.badRequest(
+                        "maxParticipants " + resolvedMax
+                        + " exceeds classroom capacity " + classroom.getCapacity()
+                        + " (" + classroom.getCode() + ")");
+            }
+            if (resolvedMax == null) resolvedMax = classroom.getCapacity();
+        }
+
         TrainingSession session = TrainingSession.builder()
                 .program(program)
                 .sessionDate(req.getSessionDate())
@@ -74,12 +91,13 @@ public class TrainingSessionService {
                 .startTime(req.getStartTime())
                 .endTime(req.getEndTime())
                 .venue(req.getVenue())
+                .classroom(classroom)
                 .meetingLink(req.getMeetingLink())
                 .trainerId(req.getTrainerId() != null ? req.getTrainerId()   : program.getTrainerId())
                 .trainerName(req.getTrainerName() != null ? req.getTrainerName() : program.getTrainerName())
                 .coordinatorId(req.getCoordinatorId() != null ? req.getCoordinatorId() : program.getCoordinatorId())
                 .coordinatorName(req.getCoordinatorName() != null ? req.getCoordinatorName() : program.getCoordinatorName())
-                .maxParticipants(req.getMaxParticipants())
+                .maxParticipants(resolvedMax)
                 .notes(req.getNotes())
                 .status(SessionStatus.SCHEDULED)
                 .createdBy(currentUsername())
@@ -111,9 +129,32 @@ public class TrainingSessionService {
         if (req.getTrainerName()      != null) session.setTrainerName(req.getTrainerName());
         if (req.getCoordinatorId()    != null) session.setCoordinatorId(req.getCoordinatorId());
         if (req.getCoordinatorName()  != null) session.setCoordinatorName(req.getCoordinatorName());
-        if (req.getMaxParticipants()  != null) session.setMaxParticipants(req.getMaxParticipants());
-        if (req.getNotes()            != null) session.setNotes(req.getNotes());
+        if (req.getClassroomId() != null) {
+            // classroomId == 0 is interpreted as "clear"
+            session.setClassroom(req.getClassroomId() == 0L ? null : resolveClassroom(req.getClassroomId()));
+        }
+        if (req.getMaxParticipants() != null) {
+            Classroom c = session.getClassroom();
+            if (c != null && req.getMaxParticipants() > c.getCapacity()) {
+                throw AppException.badRequest(
+                        "maxParticipants " + req.getMaxParticipants()
+                        + " exceeds classroom capacity " + c.getCapacity()
+                        + " (" + c.getCode() + ")");
+            }
+            session.setMaxParticipants(req.getMaxParticipants());
+        }
+        if (req.getNotes() != null) session.setNotes(req.getNotes());
         return toResponse(sessionRepository.save(session));
+    }
+
+    private Classroom resolveClassroom(Long classroomId) {
+        if (classroomId == null || classroomId == 0L) return null;
+        Classroom c = classroomRepository.findById(classroomId)
+                .orElseThrow(() -> AppException.notFound("Classroom", classroomId));
+        if (!Boolean.TRUE.equals(c.getIsActive())) {
+            throw AppException.badRequest("Classroom " + c.getCode() + " is retired");
+        }
+        return c;
     }
 
     // ── Status transitions ───────────────────────────────────
@@ -164,6 +205,35 @@ public class TrainingSessionService {
 
         String markedBy = currentUsername();
         LocalDate today  = LocalDate.now();
+
+        // Phase 4 Stage 8D (TM-21 / TM-23 / TM-24) — classroom/maxParticipants cap.
+        // Count existing present attendees that aren't being updated in this
+        // batch, then add the present attendees from the request and refuse
+        // if the total exceeds the hard cap. The cap is the tightest of
+        // (classroom.capacity, maxParticipants).
+        Integer hardCap = resolveHardCap(session);
+        if (hardCap != null) {
+            java.util.Set<Long> inBatch = new java.util.HashSet<>();
+            for (AttendanceRequest.AttendeeRecord a : req.getAttendees()) {
+                inBatch.add(a.getEnrollmentId());
+            }
+            long existingPresent = attendanceRepository
+                    .findBySession_Id(sessionId).stream()
+                    .filter(att -> Boolean.TRUE.equals(att.getIsPresent()))
+                    .filter(att -> !inBatch.contains(att.getEnrollmentId()))
+                    .count();
+            long newPresent = req.getAttendees().stream()
+                    .filter(a -> Boolean.TRUE.equals(a.getIsPresent()))
+                    .count();
+            long total = existingPresent + newPresent;
+            if (total > hardCap) {
+                throw AppException.badRequest(
+                        "Attendance " + total + " exceeds session capacity " + hardCap
+                        + (session.getClassroom() != null
+                                ? " (classroom " + session.getClassroom().getCode() + ")"
+                                : ""));
+            }
+        }
 
         for (AttendanceRequest.AttendeeRecord a : req.getAttendees()) {
             TrainingAttendance attendance = attendanceRepository
@@ -219,6 +289,16 @@ public class TrainingSessionService {
         return auth != null ? auth.getName() : "SYSTEM";
     }
 
+    /** Tightest capacity between the booked classroom and the session's
+     *  own maxParticipants. Null = unbounded. */
+    private Integer resolveHardCap(TrainingSession s) {
+        Integer fromClassroom = s.getClassroom() != null ? s.getClassroom().getCapacity() : null;
+        Integer fromMax       = s.getMaxParticipants();
+        if (fromClassroom == null) return fromMax;
+        if (fromMax == null)       return fromClassroom;
+        return Math.min(fromClassroom, fromMax);
+    }
+
     private TrainingSessionResponse toResponse(TrainingSession s) {
         long presentCount = s.getId() != null ? attendanceRepository.countPresentBySession(s.getId()) : 0;
         long totalEnrolled = s.getProgram() != null && s.getProgram().getId() != null
@@ -240,6 +320,10 @@ public class TrainingSessionService {
                 .startTime(s.getStartTime())
                 .endTime(s.getEndTime())
                 .venue(s.getVenue())
+                .classroomId(s.getClassroom() != null ? s.getClassroom().getId() : null)
+                .classroomCode(s.getClassroom() != null ? s.getClassroom().getCode() : null)
+                .classroomName(s.getClassroom() != null ? s.getClassroom().getName() : null)
+                .classroomCapacity(s.getClassroom() != null ? s.getClassroom().getCapacity() : null)
                 .meetingLink(s.getMeetingLink())
                 .trainerId(s.getTrainerId())
                 .trainerName(s.getTrainerName())

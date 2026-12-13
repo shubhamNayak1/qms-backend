@@ -28,6 +28,12 @@ public class TrainingSessionResponse {
     private String        venue;
     private String        meetingLink;
 
+    /** Phase 4 Stage 8D (TM-6) — booked classroom. */
+    private Long          classroomId;
+    private String        classroomCode;
+    private String        classroomName;
+    private Integer       classroomCapacity;
+
     private Long          trainerId;
     private String        trainerName;
     private Long          coordinatorId;

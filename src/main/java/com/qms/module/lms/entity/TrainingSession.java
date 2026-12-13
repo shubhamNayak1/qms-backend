@@ -55,6 +55,16 @@ public class TrainingSession {
 
     // ── Location ─────────────────────────────────────────────
 
+    /**
+     * Phase 4 Stage 8D (TM-6) — booked classroom. Optional; a session
+     * may still use a free-text {@code venue} instead for ad-hoc rooms.
+     * When set, attendance is capped at {@code classroom.capacity}
+     * (TM-21 / TM-23 / TM-24).
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "classroom_id")
+    private Classroom classroom;
+
     @Column(name = "venue", length = 300)
     private String venue;
 

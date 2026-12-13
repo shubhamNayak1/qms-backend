@@ -27,6 +27,11 @@ public class TrainingSessionRequest {
     @Schema(example = "Training Room 2, Block A")
     private String venue;
 
+    /** Phase 4 Stage 8D (TM-6) — optional booked classroom. When set,
+     *  the session inherits its capacity. */
+    @Schema(example = "7", description = "ID of a configured classroom (optional)")
+    private Long classroomId;
+
     @Schema(example = "https://meet.google.com/abc-xyz")
     private String meetingLink;
 
