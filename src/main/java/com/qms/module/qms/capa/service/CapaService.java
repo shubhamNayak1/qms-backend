@@ -350,12 +350,35 @@ public class CapaService {
         if (req.getProductName()             != null) capa.setProductName(req.getProductName());
         if (req.getBatchNumber()             != null) capa.setBatchNumber(req.getBatchNumber());
         if (req.getPreventiveAction()        != null) capa.setPreventiveAction(HtmlSanitizer.sanitize(req.getPreventiveAction()));
+        // Phase 4 Stage 7C — corrective/preventive split + interim controls.
+        if (req.getCorrectiveAction()        != null) capa.setCorrectiveAction(HtmlSanitizer.sanitize(req.getCorrectiveAction()));
+        if (req.getInterimControls()         != null) capa.setInterimControls(HtmlSanitizer.sanitize(req.getInterimControls()));
+        if (req.getTcdJustification()        != null) capa.setTcdJustification(HtmlSanitizer.sanitize(req.getTcdJustification()));
         if (req.getSiteHeadRequired()        != null) capa.setSiteHeadRequired(req.getSiteHeadRequired());
         if (req.getVerificationReviewComment()!= null) capa.setVerificationReviewComment(req.getVerificationReviewComment());
         if (req.getEffectivenessCheckDate()  != null) capa.setEffectivenessCheckDate(req.getEffectivenessCheckDate());
         if (req.getAssessmentFrequency()     != null) capa.setAssessmentFrequency(req.getAssessmentFrequency());
         if (req.getAssessmentCount()         != null) capa.setAssessmentCount(req.getAssessmentCount());
         if (req.getLinkedDeviationNumber()   != null) capa.setLinkedDeviationNumber(req.getLinkedDeviationNumber());
+
+        // Phase 4 Stage 7C — target completion date > 30 days needs a justification.
+        //
+        // Guard runs on the effective TCD after recordMapper.applyRequest has
+        // stamped the shared QmsRecord fields, so we read capa.getTargetCompletionDate()
+        // rather than the incoming req. If the effective TCD is set, further
+        // than 30 days out from today, AND the entity does not already carry
+        // a tcd_justification (pre-existing or just supplied), reject the
+        // save. This mirrors the CFR Part 11 "justify every exception" rule
+        // the regulator reads: no silent long-dated CAPAs.
+        LocalDate tcd = capa.getTargetCompletionDate();
+        if (tcd != null && tcd.isAfter(LocalDate.now().plusDays(30))) {
+            String just = capa.getTcdJustification();
+            if (just == null || just.isBlank()) {
+                throw AppException.badRequest(
+                        "Target Completion Date " + tcd + " is more than 30 days from today — " +
+                        "a written justification is required. Fill the 'TCD Justification' field.");
+            }
+        }
     }
 
     private CapaResponse toResponse(Capa capa) {
@@ -371,6 +394,10 @@ public class CapaService {
         r.setProductName(capa.getProductName());
         r.setBatchNumber(capa.getBatchNumber());
         r.setPreventiveAction(capa.getPreventiveAction());
+        // Phase 4 Stage 7C — new narrative fields.
+        r.setCorrectiveAction(capa.getCorrectiveAction());
+        r.setInterimControls(capa.getInterimControls());
+        r.setTcdJustification(capa.getTcdJustification());
         r.setSiteHeadRequired(capa.getSiteHeadRequired());
         r.setVerificationReviewComment(capa.getVerificationReviewComment());
         r.setEffectivenessCheckDate(capa.getEffectivenessCheckDate());

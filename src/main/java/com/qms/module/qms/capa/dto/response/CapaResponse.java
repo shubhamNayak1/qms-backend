@@ -20,6 +20,10 @@ public class CapaResponse extends QmsBaseResponse {
     private String    productName;
     private String    batchNumber;
     private String    preventiveAction;
+    // Phase 4 Stage 7C — corrective/preventive split + interim controls + TCD gate.
+    private String    correctiveAction;
+    private String    interimControls;
+    private String    tcdJustification;
     private Boolean   siteHeadRequired;
     private String    verificationReviewComment;
     private LocalDate effectivenessCheckDate;

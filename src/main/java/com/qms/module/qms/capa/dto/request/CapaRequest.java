@@ -42,6 +42,15 @@ public class CapaRequest extends QmsBaseRequest {
     @Schema(description = "Description of preventive measures to be taken")
     private String preventiveAction;
 
+    @Schema(description = "Corrective action narrative (companion to preventiveAction — paired columns replace the legacy single-field overload)")
+    private String correctiveAction;
+
+    @Schema(description = "Interim controls / immediate containment put in place before the CAPA is executed")
+    private String interimControls;
+
+    @Schema(description = "Mandatory when target completion date > 30 days from today — justification narrative")
+    private String tcdJustification;
+
     @Schema(description = "Set at the 2nd QA Review pass — routes through PENDING_SITE_HEAD when true")
     private Boolean siteHeadRequired;
 

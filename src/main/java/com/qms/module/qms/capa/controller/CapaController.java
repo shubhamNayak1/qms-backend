@@ -48,7 +48,10 @@ public class CapaController {
         extras.put("CAPA Origin", capa.getCapaOrigin());
         extras.put("Parent Record", capa.getParentRecordNumber());
         extras.put("Site Head Required", capa.getSiteHeadRequired() == null ? "No" : (Boolean.TRUE.equals(capa.getSiteHeadRequired()) ? "Yes" : "No"));
+        extras.put("Corrective Action", capa.getCorrectiveAction());
         extras.put("Preventive Action", capa.getPreventiveAction());
+        extras.put("Interim Controls", capa.getInterimControls());
+        extras.put("TCD Justification", capa.getTcdJustification());
         byte[] pdf = pdfReportService.render(capa, "CAPA", QmsRecordType.CAPA, extras);
         String filename = "CAPA-" + (capa.getRecordNumber() != null
                 ? capa.getRecordNumber().replaceAll("[^A-Za-z0-9_-]", "_")

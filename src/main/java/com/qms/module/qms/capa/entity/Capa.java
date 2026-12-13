@@ -75,6 +75,31 @@ public class Capa extends QmsRecord {
     private String preventiveAction;
 
     /**
+     * Phase 4 Stage 7C — CAPA corrective/preventive split.
+     * Narrative of the corrective action (what fixes the symptom now).
+     * Paired with {@link #preventiveAction}; a CAPA of type Both carries
+     * both columns rather than overloading the preventive_action text.
+     */
+    @Column(name = "corrective_action", columnDefinition = "TEXT")
+    private String correctiveAction;
+
+    /**
+     * Phase 4 Stage 7C — containment before CAPA is executed.
+     * Immediate controls the Initiator / Assignee put in place to
+     * mitigate risk while the CAPA is pending approval.
+     */
+    @Column(name = "interim_controls", columnDefinition = "TEXT")
+    private String interimControls;
+
+    /**
+     * Phase 4 Stage 7C — free-text justification required when the
+     * Target Completion Date is set > 30 days out from today.
+     * The service applyCapaFields layer gates writes on this.
+     */
+    @Column(name = "tcd_justification", columnDefinition = "TEXT")
+    private String tcdJustification;
+
+    /**
      * Set at the 2nd PENDING_QA_REVIEW pass — drives the optional
      * PENDING_SITE_HEAD branch.
      */
