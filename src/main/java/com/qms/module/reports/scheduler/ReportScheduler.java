@@ -35,7 +35,7 @@ public class ReportScheduler {
 
     // ── Weekly summary (Monday 06:00) ─────────────────────────
 
-    @Scheduled(cron = "${reports.scheduled.weekly-cron:0 0 6 * * MON}")
+    @Scheduled(cron = "${reports.scheduled.weekly-cron:0 0 6 * * MON}", zone = "${app.timezone:Asia/Kolkata}")
     public void weeklyQmsSummary() {
         log.info("Scheduled: Weekly QMS summary report started");
         ReportFilter filter = new ReportFilter();
@@ -63,7 +63,7 @@ public class ReportScheduler {
 
     // ── Monthly full dashboard (1st of month 05:00) ───────────
 
-    @Scheduled(cron = "${reports.scheduled.monthly-cron:0 0 5 1 * *}")
+    @Scheduled(cron = "${reports.scheduled.monthly-cron:0 0 5 1 * *}", zone = "${app.timezone:Asia/Kolkata}")
     public void monthlyDashboardReport() {
         String month = MONTH_FMT.format(LocalDate.now().minusDays(1));
         log.info("Scheduled: Monthly QMS dashboard report — {}", month);

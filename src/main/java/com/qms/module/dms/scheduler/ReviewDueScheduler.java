@@ -32,16 +32,16 @@ public class ReviewDueScheduler {
 
     private final DocumentRepository documentRepository;
 
-    @Scheduled(cron = "${dms.review.scheduler.cron:0 40 7 * * *}")
+    @Scheduled(cron = "${dms.review.scheduler.cron:0 40 7 * * *}", zone = "${app.timezone:Asia/Kolkata}")
     @Transactional
     public void flagOverdueReviews() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(com.qms.common.util.ZoneIds.app());
         List<Document> due = documentRepository.findReviewDueUnnotified(today);
         if (due.isEmpty()) {
             log.debug("Review-due scheduler: no documents past their review date.");
             return;
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = com.qms.common.util.ZoneIds.nowApp();
         for (Document d : due) {
             d.setReviewDueNotifiedAt(now);
             log.warn("DOC REVIEW DUE: {} ({}) — reviewDate={} (owner={})",

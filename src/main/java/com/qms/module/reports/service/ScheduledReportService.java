@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.qms.common.util.ZoneIds;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -49,7 +50,7 @@ public class ScheduledReportService {
         row.setRecipients(req.getRecipients());
         row.setParamsJson(req.getParamsJson());
         row.setEnabled(req.isEnabled());
-        row.setNextRunAt(nextFireAfter(req.getCronExpression(), LocalDateTime.now()));
+        row.setNextRunAt(nextFireAfter(req.getCronExpression(), ZoneIds.nowApp()));
         return reportRepo.save(row);
     }
 
@@ -63,14 +64,15 @@ public class ScheduledReportService {
     /** Called by the runner once a fire is picked up; advances next_run_at. */
     @Transactional
     public ScheduledReportRun recordFire(ScheduledReport r) {
+        LocalDateTime now = ZoneIds.nowApp();
         ScheduledReportRun run = ScheduledReportRun.builder()
                 .scheduledReportId(r.getId())
-                .startedAt(LocalDateTime.now())
+                .startedAt(now)
                 .status(ScheduledReportRun.Status.RUNNING)
                 .build();
         run = runRepo.save(run);
-        r.setLastRunAt(LocalDateTime.now());
-        r.setNextRunAt(nextFireAfter(r.getCronExpression(), LocalDateTime.now()));
+        r.setLastRunAt(now);
+        r.setNextRunAt(nextFireAfter(r.getCronExpression(), now));
         reportRepo.save(r);
         return run;
     }
@@ -79,7 +81,7 @@ public class ScheduledReportService {
     public void completeFire(Long runId, String fileRef, String error) {
         ScheduledReportRun run = runRepo.findById(runId)
                 .orElseThrow(() -> AppException.notFound("ScheduledReportRun", runId));
-        run.setFinishedAt(LocalDateTime.now());
+        run.setFinishedAt(ZoneIds.nowApp());
         run.setFileRef(fileRef);
         run.setErrorMessage(error);
         run.setStatus(error == null
@@ -99,7 +101,7 @@ public class ScheduledReportService {
     }
 
     private static LocalDateTime nextFireAfter(String expr, LocalDateTime from) {
-        return CronExpression.parse(expr).next(from.atZone(ZoneId.systemDefault()))
+        return CronExpression.parse(expr).next(from.atZone(ZoneIds.app()))
                 .toLocalDateTime();
     }
 }

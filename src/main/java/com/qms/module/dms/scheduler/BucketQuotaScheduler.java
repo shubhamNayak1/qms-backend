@@ -38,7 +38,7 @@ public class BucketQuotaScheduler {
     @Value("${dms.storage.s3.quota-warn-gib:0}")
     private long quotaWarnGib;
 
-    @Scheduled(cron = "${dms.storage.s3.quota-check-cron:0 15 2 * * *}")
+    @Scheduled(cron = "${dms.storage.s3.quota-check-cron:0 15 2 * * *}", zone = "${app.timezone:Asia/Kolkata}")
     public void checkBucketQuota() {
         if (quotaWarnGib <= 0) {
             log.debug("Bucket quota check skipped — quota-warn-gib is 0.");

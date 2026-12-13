@@ -37,10 +37,10 @@ public class EffectivenessCheckScheduler {
     private final QmsCapaAssessmentRepository assessmentRepository;
     private final CapaRepository              capaRepository;
 
-    @Scheduled(cron = "${qms.ec.scheduler.cron:0 30 7 * * *}")
+    @Scheduled(cron = "${qms.ec.scheduler.cron:0 30 7 * * *}", zone = "${app.timezone:Asia/Kolkata}")
     @Transactional
     public void detectOverdueEffectivenessChecks() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(com.qms.common.util.ZoneIds.app());
         List<QmsCapaAssessment> dueRows = assessmentRepository.findDueOrOverdueUnflagged(today);
 
         if (dueRows.isEmpty()) {
@@ -48,7 +48,7 @@ public class EffectivenessCheckScheduler {
             return;
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = com.qms.common.util.ZoneIds.nowApp();
         for (QmsCapaAssessment row : dueRows) {
             row.setOverdueFlaggedAt(now);
             // Prefer the CAPA record number in the log so the operator can

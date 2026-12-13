@@ -31,11 +31,12 @@ public class ScheduledReportRunner {
     private final ScheduledReportRepository reportRepo;
     private final ScheduledReportService    service;
 
-    @Scheduled(cron = "${reports.scheduled.runner-cron:0 * * * * *}")
+    @Scheduled(cron = "${reports.scheduled.runner-cron:0 * * * * *}", zone = "${app.timezone:Asia/Kolkata}")
     public void tick() {
-        List<ScheduledReport> due = reportRepo.findDue(LocalDateTime.now());
+        LocalDateTime now = com.qms.common.util.ZoneIds.nowApp();
+        List<ScheduledReport> due = reportRepo.findDue(now);
         if (due.isEmpty()) return;
-        log.info("Scheduled-report runner: {} due at {}", due.size(), LocalDateTime.now());
+        log.info("Scheduled-report runner: {} due at {}", due.size(), now);
         for (ScheduledReport r : due) {
             ScheduledReportRun run = service.recordFire(r);
             try {

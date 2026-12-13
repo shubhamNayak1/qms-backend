@@ -44,9 +44,9 @@ public class AuditRetentionScheduler {
      * Main archival job.
      * Cron default: every Sunday at 02:00 — low-traffic period.
      */
-    @Scheduled(cron = "${audit.retention.cron:0 0 2 * * SUN}")
+    @Scheduled(cron = "${audit.retention.cron:0 0 2 * * SUN}", zone = "${app.timezone:Asia/Kolkata}")
     public void archiveOldLogs() {
-        LocalDateTime threshold = LocalDateTime.now().minusDays(retentionDays);
+        LocalDateTime threshold = com.qms.common.util.ZoneIds.nowApp().minusDays(retentionDays);
         log.info("Audit retention job started — archiving logs before {}", threshold);
 
         long totalDeleted = 0;

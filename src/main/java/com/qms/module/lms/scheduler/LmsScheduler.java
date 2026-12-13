@@ -35,10 +35,10 @@ public class LmsScheduler {
     // 1. Overdue enrollment detection
     // ─────────────────────────────────────────────────────────
 
-    @Scheduled(cron = "${lms.scheduler.overdue-cron:0 0 7 * * *}")
+    @Scheduled(cron = "${lms.scheduler.overdue-cron:0 0 7 * * *}", zone = "${app.timezone:Asia/Kolkata}")
     @Transactional
     public void detectOverdueEnrollments() {
-        LocalDate today       = LocalDate.now();
+        LocalDate today       = LocalDate.now(com.qms.common.util.ZoneIds.app());
         LocalDate warningDate = today.plusDays(warningDays);
 
         List<Enrollment> overdue = enrollmentRepository.findOverdue(today);
@@ -69,7 +69,7 @@ public class LmsScheduler {
     // 2. Certificate & enrollment expiry
     // ─────────────────────────────────────────────────────────
 
-    @Scheduled(cron = "${lms.scheduler.expiry-cron:0 0 8 * * *}")
+    @Scheduled(cron = "${lms.scheduler.expiry-cron:0 0 8 * * *}", zone = "${app.timezone:Asia/Kolkata}")
     public void expireLapsedCertificates() {
         certificateService.expireLapsed();
     }

@@ -85,6 +85,14 @@ springdoc:
     version: v1
     description: Enterprise Quality Management System REST API
 
+# Block #23 — one place to declare the application's business timezone.
+# Every @Scheduled annotation reads ${app.timezone} and every scheduler
+# that compares "now" to a stored LocalDateTime reads it via ZoneIds.app().
+# Default is Asia/Kolkata because that is the operating site for Baseras;
+# multi-tenant work (Phase 3) will override per tenant.
+app:
+  timezone: ${APP_TIMEZONE:Asia/Kolkata}
+
 dms:
   storage:
     # LOCAL = filesystem (dev default). S3 = AWS (set via DMS_STORAGE_STRATEGY env var in prod).

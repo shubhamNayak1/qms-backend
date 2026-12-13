@@ -35,10 +35,10 @@ public class DocumentExpiryScheduler {
     @Value("${dms.expiry.warning-days:30}")
     private int warningDays;
 
-    @Scheduled(cron = "${dms.expiry.check-cron:0 0 8 * * *}")
+    @Scheduled(cron = "${dms.expiry.check-cron:0 0 8 * * *}", zone = "${app.timezone:Asia/Kolkata}")
     @Transactional
     public void checkDocumentExpiry() {
-        LocalDate today       = LocalDate.now();
+        LocalDate today       = LocalDate.now(com.qms.common.util.ZoneIds.app());
         LocalDate warningDate = today.plusDays(warningDays);
 
         // ── 1. Expiring-soon warnings ──────────────────────────
@@ -63,7 +63,7 @@ public class DocumentExpiryScheduler {
                         doc.getDocNumber(), doc.getVersion(),
                         doc.getTitle(), doc.getExpiryDate());
                 doc.setStatus(DocumentStatus.OBSOLETE);
-                doc.setObsoletedAt(java.time.LocalDateTime.now());
+                doc.setObsoletedAt(com.qms.common.util.ZoneIds.nowApp());
                 doc.setApprovalComments("Auto-obsoleted by system: expiry date reached");
             });
             documentRepository.saveAll(expired);
