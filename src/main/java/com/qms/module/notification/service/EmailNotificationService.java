@@ -47,6 +47,9 @@ public class EmailNotificationService {
     private final EmailDeliveryLogRepository   deliveryLog;
     private final UserNotifyPrefRepository     prefs;
     private final EmailSender                  sender;
+    // Phase 4 Stage 8M — per-user digest cadence. Immediate (default) sends
+    // now; daily / weekly queue instead and the scheduler flushes.
+    private final EmailDigestService           digest;
 
     @Value("${qms.email.app-name:Baseras QMS}")
     private String appName;
@@ -78,6 +81,17 @@ public class EmailNotificationService {
             log.warn("Template render failed for {}: {}", templateCode, ex.getMessage());
             return logRow(templateCode, recipient, null,
                     Outcome.FAILED, "template: " + ex.getMessage(), sender.transport());
+        }
+
+        // Phase 4 Stage 8M — if the user is on a DAILY/WEEKLY digest,
+        // buffer this rendered message instead of sending now. The audit
+        // row still reflects the decision so the admin log shows one
+        // SKIPPED_DIGEST per deferred event + one SENT per flush.
+        var cadence = digest.frequencyFor(recipient.getId());
+        if (cadence != com.qms.module.notification.entity.UserDigestPref.Frequency.IMMEDIATE) {
+            digest.queue(recipient, templateCode, r.subject(), r.html(), r.plain());
+            return logRow(templateCode, recipient, r.subject(),
+                    Outcome.SKIPPED_DIGEST, null, sender.transport());
         }
 
         try {

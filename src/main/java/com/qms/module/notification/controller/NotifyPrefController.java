@@ -2,9 +2,12 @@ package com.qms.module.notification.controller;
 
 import com.qms.common.response.ApiResponse;
 import com.qms.module.notification.entity.EmailDeliveryLog;
+import com.qms.module.notification.entity.UserDigestPref;
+import com.qms.module.notification.entity.UserDigestPref.Frequency;
 import com.qms.module.notification.entity.UserNotifyPref;
 import com.qms.module.notification.repository.EmailDeliveryLogRepository;
 import com.qms.module.notification.repository.UserNotifyPrefRepository;
+import com.qms.module.notification.service.EmailDigestService;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.user.entity.User;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -27,6 +30,7 @@ public class NotifyPrefController {
     private final UserNotifyPrefRepository   prefs;
     private final EmailDeliveryLogRepository deliveryLog;
     private final OrgSecurityService         orgSecurity;
+    private final EmailDigestService         digest;
 
     @GetMapping("/prefs/mine")
     public ResponseEntity<ApiResponse<List<UserNotifyPref>>> myPrefs() {
@@ -57,5 +61,23 @@ public class NotifyPrefController {
     public ResponseEntity<ApiResponse<List<EmailDeliveryLog>>> mine() {
         Long me = orgSecurity.currentUser().map(User::getId).orElseThrow();
         return ApiResponse.ok(deliveryLog.findAllByRecipientUserIdOrderByDispatchedAtDesc(me));
+    }
+
+    // Phase 4 Stage 8M — digest cadence (IMMEDIATE / DAILY / WEEKLY).
+
+    @GetMapping("/digest/mine")
+    public ResponseEntity<ApiResponse<Map<String, String>>> myDigest() {
+        Long me = orgSecurity.currentUser().map(User::getId).orElseThrow();
+        Frequency f = digest.frequencyFor(me);
+        return ApiResponse.ok(Map.of("frequency", f.name()));
+    }
+
+    @PostMapping("/digest/mine")
+    public ResponseEntity<ApiResponse<UserDigestPref>> setMyDigest(@RequestBody Map<String, Object> body) {
+        Long me = orgSecurity.currentUser().map(User::getId).orElseThrow();
+        Frequency f;
+        try { f = Frequency.valueOf(String.valueOf(body.getOrDefault("frequency", "IMMEDIATE")).toUpperCase()); }
+        catch (Exception e) { f = Frequency.IMMEDIATE; }
+        return ApiResponse.ok("Saved", digest.setFrequency(me, f));
     }
 }

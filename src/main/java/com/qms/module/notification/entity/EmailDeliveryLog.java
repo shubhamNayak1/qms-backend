@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class EmailDeliveryLog {
 
-    public enum Outcome { SENT, FAILED, SKIPPED_DISABLED, SKIPPED_NO_RECIPIENT }
+    public enum Outcome { SENT, FAILED, SKIPPED_DISABLED, SKIPPED_NO_RECIPIENT, SKIPPED_DIGEST }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
