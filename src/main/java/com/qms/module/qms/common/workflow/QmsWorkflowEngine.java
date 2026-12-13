@@ -56,6 +56,9 @@ public class QmsWorkflowEngine {
     // Phase 4 Stage 2 — consults the Phase 3 #16 workflow-designer store
     // first, falls back to the hard-coded WorkflowTransition graph.
     private final WorkflowRuleResolver              workflowRules;
+    // Phase 4 Stage 6B — fires RECORD_STATUS_CHANGED email after every
+    // successful transition. Best-effort; never breaks the transition.
+    private final com.qms.module.notification.service.QmsRecordNotifier notifier;
 
     private static final TypeReference<List<StatusHistoryEntry>> HISTORY_TYPE =
             new TypeReference<>() {};
@@ -249,6 +252,14 @@ public class QmsWorkflowEngine {
         // The interceptor prefers ctx.getDescription() over the annotation
         // default, so this takes over cleanly with no service-side changes.
         publishAuditDescription(record, current, newStatus, comment);
+
+        // Phase 4 Stage 6B — fire the status-change email to the (new) assignee.
+        // Best-effort: QmsRecordNotifier swallows its own exceptions so a mail
+        // failure can never break the workflow transition that just succeeded.
+        Authentication authForNotify = SecurityContextHolder.getContext().getAuthentication();
+        String actor = (authForNotify != null && authForNotify.isAuthenticated())
+                ? authForNotify.getName() : "SYSTEM";
+        notifier.fireStatusChange(record, current, actor);
     }
 
     /**

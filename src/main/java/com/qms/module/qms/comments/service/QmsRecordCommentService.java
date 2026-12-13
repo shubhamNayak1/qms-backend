@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qms.common.exception.AppException;
 import com.qms.common.util.ZoneIds;
+import com.qms.module.notification.service.QmsRecordNotifier;
 import com.qms.module.qms.comments.entity.QmsRecordComment;
 import com.qms.module.qms.comments.repository.QmsRecordCommentRepository;
 import com.qms.module.org.service.OrgSecurityService;
@@ -46,6 +47,8 @@ public class QmsRecordCommentService {
     private final QmsRecordCommentRepository repo;
     private final OrgSecurityService         orgSecurity;
     private final ObjectMapper               mapper;
+    // Phase 4 Stage 6B — mention emails. Best-effort; never breaks the post.
+    private final QmsRecordNotifier          notifier;
 
     @Transactional(readOnly = true)
     public List<QmsRecordComment> list(String recordType, Long recordId) {
@@ -72,7 +75,16 @@ public class QmsRecordCommentService {
                 .mentionsJson(toJson(ids))
                 .postedAt(ZoneIds.nowApp())
                 .build();
-        return repo.save(c);
+        QmsRecordComment saved = repo.save(c);
+
+        // Phase 4 Stage 6B — fire COMMENT_MENTION email for every @mention.
+        // Self-mentions are a no-op; record-number lookup stays on the
+        // notifier so this service is free of QMS-module imports.
+        for (Long uid : ids) {
+            if (uid == null || uid.equals(me.getId())) continue;
+            notifier.fireMention(uid, recordType, recordId, null, plain, me.getFullName());
+        }
+        return saved;
     }
 
     @Transactional
