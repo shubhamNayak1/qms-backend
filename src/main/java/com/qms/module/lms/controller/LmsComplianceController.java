@@ -10,7 +10,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -42,5 +44,26 @@ public class LmsComplianceController {
     )
     public ResponseEntity<ApiResponse<ComplianceDashboardResponse>> getDashboard() {
         return ApiResponse.ok(complianceService.getDashboard());
+    }
+
+    @GetMapping(value = "/export.csv", produces = "text/csv")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @Operation(summary = "CSV export of every enrollment with current compliance status; optional dept filter")
+    public ResponseEntity<byte[]> exportCsv(@RequestParam(required = false) String dept) {
+        byte[] body = complianceService.exportCsv(dept);
+        String name = "lms-compliance-" + java.time.LocalDate.now() + ".csv";
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"" + name + "\"")
+                .header("Content-Type", "text/csv; charset=UTF-8")
+                .body(body);
+    }
+
+    @GetMapping("/user/{userId}/score")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Per-user compliance score (0-100) for the Profile page")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> userScore(
+            @PathVariable Long userId) {
+        double score = complianceService.getUserComplianceScore(userId);
+        return ApiResponse.ok(java.util.Map.of("userId", userId, "complianceScore", score));
     }
 }

@@ -31,6 +31,55 @@ public class LmsComplianceService {
     @Value("${lms.training.overdue-warning-days:7}")
     private int overdueWarningDays;
 
+    /**
+     * Block #15 — CSV export of every enrollment with its current compliance
+     * status. Used by Audit → LMS and the Admin dashboard's "Export" button.
+     */
+    public byte[] exportCsv(String deptFilter) {
+        var all = enrollmentRepository.findAll().stream()
+                .filter(e -> !Boolean.TRUE.equals(e.getIsDeleted()))
+                .filter(e -> deptFilter == null || deptFilter.isBlank()
+                             || deptFilter.equalsIgnoreCase(e.getUserDepartment()))
+                .toList();
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append("id,userId,userName,userDepartment,programTitle,status,dueDate,completedAt\n");
+        for (Enrollment e : all) {
+            sb.append(e.getId()).append(',')
+              .append(csv(e.getUserId())).append(',')
+              .append(csv(e.getUserName())).append(',')
+              .append(csv(e.getUserDepartment())).append(',')
+              .append(csv(e.getProgram() == null ? "" : e.getProgram().getTitle())).append(',')
+              .append(csv(e.getStatus())).append(',')
+              .append(csv(e.getDueDate())).append(',')
+              .append(csv(e.getCompletedAt()))
+              .append('\n');
+        }
+        return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String csv(Object v) {
+        if (v == null) return "";
+        String s = v.toString();
+        if (s.indexOf(',') < 0 && s.indexOf('"') < 0 && s.indexOf('\n') < 0) return s;
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    /**
+     * Block #15 — per-user compliance score for the Profile page.
+     * Returns (completed + waived) / non-cancelled on the given user's
+     * enrollments. 0.0 when the user has no enrollments.
+     */
+    public double getUserComplianceScore(Long userId) {
+        var mine = enrollmentRepository.findByUserIdAndIsDeletedFalse(userId);
+        if (mine.isEmpty()) return 0.0;
+        long nonCancelled = mine.stream().filter(e -> e.getStatus() != EnrollmentStatus.CANCELLED).count();
+        if (nonCancelled == 0) return 0.0;
+        long done = mine.stream().filter(e ->
+                e.getStatus() == EnrollmentStatus.COMPLETED
+             || e.getStatus() == EnrollmentStatus.WAIVED).count();
+        return Math.round(done * 10000.0 / nonCancelled) / 100.0;
+    }
+
     public ComplianceDashboardResponse getDashboard() {
         LocalDate today       = LocalDate.now();
         LocalDate warningDate = today.plusDays(overdueWarningDays);
