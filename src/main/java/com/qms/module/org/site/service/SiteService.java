@@ -21,8 +21,14 @@ import java.util.stream.Collectors;
  *   - the user's primary_site_id (resolved by the caller + passed in)
  *   - plus every site in user_sites, regardless of scope
  * This is what the cross-site reporting filters consume.
+ *
+ * Explicit bean name — the earlier {@code com.qms.module.org.service.SiteService}
+ * from commit 69a1a60 would otherwise register under the same default
+ * name ("siteService") and Spring fails context refresh with a
+ * ConflictingBeanDefinitionException. Each service has its own
+ * controller + tests that wire by type, so renaming the bean is safe.
  */
-@Service
+@Service("multiSiteService")
 @RequiredArgsConstructor
 public class SiteService {
 
