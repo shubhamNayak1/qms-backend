@@ -34,6 +34,10 @@ public class UserResponse {
     private Set<RoleResponse> roles;
     private Set<String> permissions;  // flat set of all permission names
     private LocalDateTime lastLoginAt;
+    // Phase 4 Stage 9A — surface account-lock state so the Users list
+    // can show a Locked chip and the Unlock action knows when to render.
+    private LocalDateTime lockedUntil;
+    private Integer failedLoginAttempts;
     private LocalDateTime passwordChangedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

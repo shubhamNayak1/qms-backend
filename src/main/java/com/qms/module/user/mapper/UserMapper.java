@@ -74,6 +74,8 @@ public interface UserMapper {
     @Mapping(target = "isEmailVerified",   source = "isEmailVerified")
     @Mapping(target = "roles",             source = "roles")
     @Mapping(target = "lastLoginAt",       source = "lastLoginAt")
+    @Mapping(target = "lockedUntil",       source = "lockedUntil")
+    @Mapping(target = "failedLoginAttempts", source = "failedLoginAttempts")
     @Mapping(target = "passwordChangedAt", source = "passwordChangedAt")
     @Mapping(target = "createdAt",         source = "createdAt")
     @Mapping(target = "updatedAt",         source = "updatedAt")

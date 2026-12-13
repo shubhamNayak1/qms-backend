@@ -178,6 +178,21 @@ public class UserController {
     }
 
     // ─────────────────────────────────────────────────────────
+    // PATCH /api/v1/users/{id}/unlock — Phase 4 Stage 9A
+    // ─────────────────────────────────────────────────────────
+    @PatchMapping("/{id}/unlock")
+    @PreAuthorize("hasAuthority('USER_MANAGE_ROLES') or hasAuthority('USER_UPDATE') or hasRole('SUPER_ADMIN')")
+    @Operation(summary = "Clear a login-failure lockout",
+               description = "Captured as an ADMIN_UNLOCK e-signature; requires the admin's password and a reason.")
+    public ResponseEntity<ApiResponse<Void>> unlock(
+            @PathVariable Long id,
+            @RequestParam String signaturePassword,
+            @RequestParam String reason) {
+        userService.unlockUser(id, signaturePassword, reason);
+        return ApiResponse.noContent("Account unlocked");
+    }
+
+    // ─────────────────────────────────────────────────────────
     // DELETE /api/v1/users/{id}
     // ─────────────────────────────────────────────────────────
     @DeleteMapping("/{id}")

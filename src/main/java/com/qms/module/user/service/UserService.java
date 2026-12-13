@@ -62,6 +62,8 @@ public class UserService {
     // Phase 4 Stage 7K — auto-resolve designation string to designation_id so
     // new rows never end up with the string-only split state the backfill fixes.
     private final com.qms.module.org.master.service.DesignationBackfillService designationBackfill;
+    // Phase 4 Stage 9A — dedicated Unlock Account action with Part-11 e-sign.
+    private final com.qms.module.qms.common.service.EsignatureService esignatureService;
 
     // ─── Queries ─────────────────────────────────────────────
 
@@ -338,6 +340,34 @@ public class UserService {
         passwordPolicyService.recordPasswordHistory(user.getId(), newHash);
 
         log.info("Password successfully reset for '{}'", user.getUsername());
+    }
+
+    /**
+     * Phase 4 Stage 9A — admin clears a lockout imposed by the login-
+     * failure guard. Captured as an ADMIN_UNLOCK e-signature so the
+     * audit trail names who cleared the lock and why. No-op (still
+     * requires the signature) if the user is not currently locked,
+     * so operators can't bypass the Part-11 capture by pre-emptively
+     * stamping a fresh account.
+     */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.USER,
+             entityType = "User", entityIdArgIndex = 0, captureNewValue = false,
+             description = "User account unlocked by admin")
+    @Transactional
+    public void unlockUser(Long id, String signaturePassword, String reason) {
+        User user = findById(id);
+        if (reason == null || reason.isBlank()) {
+            throw AppException.badRequest("A reason is required to unlock a user account.");
+        }
+        esignatureService.require(signaturePassword, "ADMIN_UNLOCK",
+                "USER", user.getId(), user.getUsername(),
+                "ACCOUNT_UNLOCK",
+                Boolean.TRUE.equals(user.getIsActive()) ? "ACTIVE" : "INACTIVE",
+                reason);
+        user.setLockedUntil(null);
+        user.setFailedLoginAttempts(0);
+        userRepository.save(user);
+        log.info("User id={} unlocked by admin (reason: {})", id, reason);
     }
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.USER,

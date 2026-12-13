@@ -87,6 +87,21 @@ public class RoleController {
     }
 
     // ─────────────────────────────────────────────────────────
+    // POST /api/v1/roles/{id}/clone — Phase 4 Stage 9A
+    // ─────────────────────────────────────────────────────────
+    @PostMapping("/{id}/clone")
+    @Operation(summary = "Clone an existing role",
+               description = "Creates a new non-system role with the source role's permissions. "
+                           + "Pass newName (required) and newDisplayName (optional).")
+    public ResponseEntity<ApiResponse<RoleResponse>> clone(
+            @PathVariable Long id,
+            @RequestParam String newName,
+            @RequestParam(required = false) String newDisplayName) {
+        return ApiResponse.created("Role cloned successfully",
+                roleService.clone(id, newName, newDisplayName));
+    }
+
+    // ─────────────────────────────────────────────────────────
     // PATCH /api/v1/roles/{id}/permissions
     // ─────────────────────────────────────────────────────────
     @PatchMapping("/{id}/permissions")

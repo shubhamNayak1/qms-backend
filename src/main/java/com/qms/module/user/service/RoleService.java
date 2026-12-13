@@ -131,6 +131,38 @@ public class RoleService {
         return enrichWithUserCount(userMapper.toRoleResponse(saved), saved.getId());
     }
 
+    /**
+     * Phase 4 Stage 9A — clone an existing role with a new name and
+     * display name, carrying the source role's permission set. The
+     * clone is never a system role (system roles are immutable
+     * anchors; clones live under admin control).
+     */
+    @Audited(action = AuditAction.CREATE, module = AuditModule.ROLE,
+             entityType = "Role", description = "Role cloned from existing role")
+    @Transactional
+    public RoleResponse clone(Long sourceId, String newName, String newDisplayName) {
+        if (newName == null || newName.isBlank()) {
+            throw AppException.badRequest("New role name is required.");
+        }
+        Role src = findById(sourceId);
+        if (roleRepository.existsByNameAndIsDeletedFalse(newName)) {
+            throw AppException.conflict("Role '" + newName + "' already exists");
+        }
+        Role clone = Role.builder()
+                .name(newName)
+                .displayName(newDisplayName != null && !newDisplayName.isBlank()
+                        ? newDisplayName : newName)
+                .description("Cloned from " + src.getName())
+                .isSystemRole(false)
+                .permissions(new java.util.HashSet<>(src.getPermissions()))
+                .build();
+        Role saved = roleRepository.save(clone);
+        log.info("Role cloned: '{}' (id={}) → '{}' (id={}) with {} permission(s)",
+                src.getName(), src.getId(), saved.getName(), saved.getId(),
+                clone.getPermissions().size());
+        return enrichWithUserCount(userMapper.toRoleResponse(saved), saved.getId());
+    }
+
     @Audited(action = AuditAction.DELETE, module = AuditModule.ROLE,
              entityType = "Role", entityIdArgIndex = 0, captureNewValue = false,
              description = "Role deleted")

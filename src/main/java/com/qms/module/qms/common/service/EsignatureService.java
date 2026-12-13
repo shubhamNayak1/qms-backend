@@ -41,7 +41,11 @@ public class EsignatureService {
             "RESPONSIBILITY", "VERIFICATION", "REJECTION",
             // Phase 4 Stage 8F — reopening a closed QMS record is a
             // Part-11 attestation of its own.
-            "REOPEN");
+            "REOPEN",
+            // Phase 4 Stage 9A — admin unlocking a user account.
+            // Captured as an e-sign so the audit trail names who
+            // cleared the lock and why.
+            "ADMIN_UNLOCK");
 
     private final QmsEsignatureRepository repo;
     private final OrgSecurityService      orgSecurity;
