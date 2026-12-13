@@ -1,0 +1,209 @@
+package com.qms.module.qms.oos.service;
+
+import com.qms.common.enums.Priority;
+import com.qms.common.enums.QmsStatus;
+import com.qms.common.exception.AppException;
+import com.qms.common.util.ZoneIds;
+import com.qms.module.org.service.OrgSecurityService;
+import com.qms.module.qms.oos.dto.OosPhaseAdvanceRequest;
+import com.qms.module.qms.oos.dto.OosRequest;
+import com.qms.module.qms.oos.dto.OosResponse;
+import com.qms.module.qms.oos.entity.Oos;
+import com.qms.module.qms.oos.repository.OosRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * Phase 3 Block #1 — Out-of-Specification module.
+ *
+ * Linear phase workflow per TRACKQS 5.19 / FDA OOS guidance:
+ *
+ *   DRAFT ─create──▶ PENDING_INVESTIGATION (phase = IA_PRELIMINARY)
+ *                        │
+ *                    advance / outcome
+ *                        │
+ *                    IA ─▶ IB ─▶ II ─▶ III
+ *                        │                 │
+ *                        └── outcome set ──┤
+ *                                          ▼
+ *                                   PENDING_HEAD_QA  (QA closes / rejects)
+ *                                          │
+ *                                        ┌─┴─┐
+ *                                      CLOSED  REJECTED
+ *
+ * Each advance records the narrative for the phase being left; setting an
+ * outcome short-circuits the phase chain and moves straight to
+ * PENDING_HEAD_QA regardless of which phase is currently active (an early
+ * assignable-cause finding at IA invalidates the result without running
+ * through II or III).
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class OosService {
+
+    private static final DateTimeFormatter RN_FMT = DateTimeFormatter.ofPattern("yyyyMM");
+
+    private final OosRepository     repo;
+    private final OrgSecurityService orgSecurity;
+
+    @Transactional(readOnly = true)
+    public List<OosResponse> list() {
+        return repo.findAll().stream()
+                .filter(o -> !Boolean.TRUE.equals(o.getIsDeleted()))
+                .map(OosResponse::from)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public OosResponse get(Long id) {
+        return OosResponse.from(load(id));
+    }
+
+    @Transactional
+    public OosResponse create(OosRequest req) {
+        if (req.getProductName() == null || req.getBatchNumber() == null || req.getTestName() == null) {
+            throw AppException.badRequest("productName, batchNumber and testName are required.");
+        }
+        var me = orgSecurity.currentUser()
+                .orElseThrow(() -> AppException.forbidden("Authentication required."));
+        LocalDate today = LocalDate.now(ZoneIds.app());
+
+        Oos o = Oos.builder()
+                .recordNumber(nextRecordNumber(today))
+                .title(nonBlank(req.getTitle(), "OOS: " + req.getProductName() + " / " + req.getBatchNumber()))
+                .description(req.getDescription())
+                .status(QmsStatus.DRAFT)
+                .priority(req.getPriority() == null ? Priority.MEDIUM : req.getPriority())
+                .productName(req.getProductName())
+                .batchNumber(req.getBatchNumber())
+                .testName(req.getTestName())
+                .testMethod(req.getTestMethod())
+                .specification(req.getSpecification())
+                .observedResult(req.getObservedResult())
+                .sampleReference(req.getSampleReference())
+                .analystId(req.getAnalystId())
+                .analystName(req.getAnalystName())
+                .limsReference(req.getLimsReference())
+                .departmentId(req.getDepartmentId())
+                .departmentName(req.getDepartmentName())
+                .raisedById(me.getId())
+                .raisedByName(me.getFullName())
+                .raisedDate(today)
+                .dueDate(req.getDueDate())
+                .oosPhase(Oos.OosPhase.IA_PRELIMINARY)
+                .build();
+        return OosResponse.from(repo.save(o));
+    }
+
+    @Transactional
+    public OosResponse submit(Long id) {
+        Oos o = load(id);
+        if (o.getStatus() != QmsStatus.DRAFT) {
+            throw AppException.badRequest("Only a DRAFT OOS can be submitted; current status: " + o.getStatus());
+        }
+        o.setStatus(QmsStatus.PENDING_INVESTIGATION);
+        return OosResponse.from(repo.save(o));
+    }
+
+    @Transactional
+    public OosResponse advancePhase(Long id, OosPhaseAdvanceRequest req) {
+        Oos o = load(id);
+        if (o.getStatus() != QmsStatus.PENDING_INVESTIGATION) {
+            throw AppException.badRequest(
+                    "Phase advance only allowed while status = PENDING_INVESTIGATION (now " + o.getStatus() + ").");
+        }
+        // Stamp the narrative onto the CURRENT phase.
+        switch (o.getOosPhase()) {
+            case IA_PRELIMINARY       -> o.setPhaseIaNarrative(req.getNarrative());
+            case IB_LAB_INVESTIGATION -> o.setPhaseIbNarrative(req.getNarrative());
+            case II_FULL_INVESTIGATION -> o.setPhaseIiNarrative(req.getNarrative());
+            case III_RETESTING        -> o.setPhaseIiiNarrative(req.getNarrative());
+        }
+
+        if (req.getOutcome() != null && !req.getOutcome().isBlank()) {
+            // Outcome set → short-circuit to PENDING_HEAD_QA regardless of phase
+            Oos.OosOutcome outcome;
+            try { outcome = Oos.OosOutcome.valueOf(req.getOutcome()); }
+            catch (IllegalArgumentException e) {
+                throw AppException.badRequest("Unknown oosOutcome: " + req.getOutcome());
+            }
+            o.setOosOutcome(outcome);
+            o.setOutcomeJustification(req.getOutcomeJustification());
+            if (outcome == Oos.OosOutcome.CONFIRMED_OOS) {
+                o.setLinkedCapaId(req.getLinkedCapaId());
+            }
+            o.setStatus(QmsStatus.PENDING_HEAD_QA);
+            return OosResponse.from(repo.save(o));
+        }
+
+        // No outcome → walk to the next phase; refuse to advance past III.
+        Oos.OosPhase next = switch (o.getOosPhase()) {
+            case IA_PRELIMINARY       -> Oos.OosPhase.IB_LAB_INVESTIGATION;
+            case IB_LAB_INVESTIGATION -> Oos.OosPhase.II_FULL_INVESTIGATION;
+            case II_FULL_INVESTIGATION -> Oos.OosPhase.III_RETESTING;
+            case III_RETESTING        -> throw AppException.badRequest(
+                    "Already at Phase III — set an outcome to close the investigation.");
+        };
+        o.setOosPhase(next);
+        return OosResponse.from(repo.save(o));
+    }
+
+    @Transactional
+    public OosResponse close(Long id, String comment) {
+        Oos o = load(id);
+        if (o.getStatus() != QmsStatus.PENDING_HEAD_QA) {
+            throw AppException.badRequest(
+                    "OOS must be at PENDING_HEAD_QA to close (now " + o.getStatus() + ").");
+        }
+        if (o.getOosOutcome() == null) {
+            throw AppException.badRequest("Cannot close without an oosOutcome set.");
+        }
+        o.setStatus(QmsStatus.CLOSED);
+        o.setClosedAt(ZoneIds.nowApp());
+        if (comment != null && !comment.isBlank()) {
+            o.setDescription((o.getDescription() == null ? "" : o.getDescription() + "\n\n")
+                    + "[QA close] " + comment);
+        }
+        return OosResponse.from(repo.save(o));
+    }
+
+    @Transactional
+    public OosResponse reject(Long id, String comment) {
+        Oos o = load(id);
+        if (o.getStatus() != QmsStatus.PENDING_HEAD_QA) {
+            throw AppException.badRequest(
+                    "OOS must be at PENDING_HEAD_QA to reject (now " + o.getStatus() + ").");
+        }
+        o.setStatus(QmsStatus.REJECTED);
+        if (comment != null && !comment.isBlank()) {
+            o.setDescription((o.getDescription() == null ? "" : o.getDescription() + "\n\n")
+                    + "[QA reject] " + comment);
+        }
+        return OosResponse.from(repo.save(o));
+    }
+
+    // ── Helpers ───────────────────────────────────────────────
+
+    private Oos load(Long id) {
+        return repo.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> AppException.notFound("OOS", id));
+    }
+
+    private String nextRecordNumber(LocalDate today) {
+        String prefix = "OOS-" + RN_FMT.format(today) + "-";
+        long seq = repo.countByRecordNumberStartingWith(prefix) + 1;
+        return String.format("%s%04d", prefix, seq);
+    }
+
+    private static String nonBlank(String v, String fallback) {
+        return v == null || v.isBlank() ? fallback : v;
+    }
+}
