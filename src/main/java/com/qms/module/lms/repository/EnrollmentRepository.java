@@ -49,7 +49,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
 
     @Query("""
             SELECT e FROM Enrollment e
-            WHERE e.isDeleted = false
+            WHERE e.isDeleted  = false
+              AND e.isBackdated = false
               AND e.dueDate < :today
               AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')
             """)
@@ -57,7 +58,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
 
     @Query("""
             SELECT e FROM Enrollment e
-            WHERE e.isDeleted = false
+            WHERE e.isDeleted  = false
+              AND e.isBackdated = false
               AND e.dueDate BETWEEN :today AND :warningDate
               AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')
             """)
@@ -87,7 +89,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
     /** Overdue enrollments for a specific user. */
     @Query("""
             SELECT e FROM Enrollment e
-            WHERE e.isDeleted = false
+            WHERE e.isDeleted  = false
+              AND e.isBackdated = false
               AND e.userId = :userId
               AND e.dueDate < :today
               AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')
@@ -99,7 +102,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
     /** Enrollments due within the warning window for a specific user. */
     @Query("""
             SELECT e FROM Enrollment e
-            WHERE e.isDeleted = false
+            WHERE e.isDeleted  = false
+              AND e.isBackdated = false
               AND e.userId = :userId
               AND e.dueDate BETWEEN :today AND :warningDate
               AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')

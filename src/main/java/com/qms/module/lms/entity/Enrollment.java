@@ -116,6 +116,20 @@ public class Enrollment extends BaseEntity {
     @Column(name = "assignment_reason", length = 500)
     private String assignmentReason;
 
+    /**
+     * Phase 4 Stage 8E (TM-35) — true if this record was backdated
+     * from the user's DOJ training history. Backdated records are
+     * valid proof of past training but never fire schedulers or
+     * due-date logic.
+     */
+    @Column(name = "is_backdated", nullable = false)
+    @Builder.Default
+    private Boolean isBackdated = false;
+
+    /** Source label for the import batch (e.g. "DOJ-IMPORT-2025-10"). */
+    @Column(name = "imported_from", length = 120)
+    private String importedFrom;
+
     // ── Attendance ──────────────────────────────────────────
 
     @Column(name = "attendance_marked", nullable = false)

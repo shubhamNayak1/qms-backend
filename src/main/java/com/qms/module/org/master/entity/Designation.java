@@ -4,6 +4,8 @@ import com.qms.common.base.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.LocalDateTime;
+
 @Entity
 @Table(name = "qms_designation",
        uniqueConstraints = @UniqueConstraint(columnNames = "code"))
@@ -17,6 +19,18 @@ public class Designation extends BaseEntity {
     @Column(name = "rank_level") private Integer rankLevel;
 
     @Column(name = "description", columnDefinition = "TEXT") private String description;
+
+    /** Phase 4 Stage 8E (TM-8) — full Job Description body. */
+    @Column(name = "job_description", columnDefinition = "TEXT")
+    private String jobDescription;
+
+    /** Phase 4 Stage 8E (TM-8) — accountability list; free text / bullet list. */
+    @Column(name = "responsibilities", columnDefinition = "TEXT")
+    private String responsibilities;
+
+    /** Set automatically when jobDescription or responsibilities change. */
+    @Column(name = "jd_updated_at")
+    private LocalDateTime jdUpdatedAt;
 
     @Column(name = "is_active", nullable = false) @Builder.Default private boolean isActive = true;
     @Column(name = "is_deleted", nullable = false) @Builder.Default private boolean isDeleted = false;

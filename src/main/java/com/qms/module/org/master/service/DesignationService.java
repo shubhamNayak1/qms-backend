@@ -7,7 +7,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +45,16 @@ public class DesignationService {
         row.setTitle(req.getTitle());
         row.setRankLevel(req.getRankLevel());
         row.setDescription(req.getDescription());
+
+        // Phase 4 Stage 8E (TM-8) — stamp jd_updated_at when either
+        // the JD body or the responsibilities list actually changes.
+        boolean jdChanged =
+                !Objects.equals(row.getJobDescription(),  req.getJobDescription())
+             || !Objects.equals(row.getResponsibilities(), req.getResponsibilities());
+        row.setJobDescription(req.getJobDescription());
+        row.setResponsibilities(req.getResponsibilities());
+        if (jdChanged) row.setJdUpdatedAt(LocalDateTime.now());
+
         row.setActive(req.isActive());
         return repo.save(row);
     }
