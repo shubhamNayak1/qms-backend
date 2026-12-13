@@ -60,7 +60,13 @@ public class GenericQmsPdfReportService {
     @Value("${reports.export.company-name:QMS Organisation}")
     private String companyName;
 
+    /** Phase 4 Stage 5A — watermark toggle. Default on for regulatory posture. */
+    @Value("${qms.pdf.watermark-enabled:true}")
+    private boolean watermarkEnabled;
+
     private final TenantPdfBranding tenantBranding;
+
+    private final com.qms.module.org.service.OrgSecurityService orgSecurity;
 
     /**
      * Render a QMS record to PDF bytes.
@@ -84,6 +90,12 @@ public class GenericQmsPdfReportService {
             writer.setPageEvent(new QmsPdfReportSupport.PageHeader(tenantName, module));
             writer.setPageEvent(new PageFooter(
                     tenantName, rec.getRecordNumber(), rec.getRaisedByName()));
+            if (watermarkEnabled) {
+                String viewer = orgSecurity.currentUser()
+                        .map(com.qms.module.user.entity.User::getUsername)
+                        .orElse("SYSTEM");
+                writer.setPageEvent(new PdfWatermark(viewer));
+            }
             doc.open();
 
             renderCoverHeader(doc, rec, module);

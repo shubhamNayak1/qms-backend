@@ -1,7 +1,10 @@
 package com.qms.module.dms.service.storage;
 
 import com.qms.common.exception.AppException;
+import com.qms.module.security.filescan.VirusFoundException;
+import com.qms.module.security.filescan.VirusScanner;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -61,6 +64,13 @@ public class S3StorageService implements StorageService {
     @Value("${dms.storage.s3.quota-warn-gib:0}")
     private long quotaWarnGib;
 
+    /** Phase 4 Stage 5B — virus scanner, optional (NoopVirusScanner is the fallback). */
+    @Autowired(required = false)
+    private VirusScanner virusScanner;
+
+    @Value("${qms.filescan.fail-closed:true}")
+    private boolean scanFailClosed;
+
     private S3Client   s3Client;
     private S3Presigner presigner;
 
@@ -81,6 +91,8 @@ public class S3StorageService implements StorageService {
     @Override
     public String store(MultipartFile file, String docNumber, String version) {
         try {
+            scanOrReject(file);
+
             LocalDate today = LocalDate.now();
             String sanitized = sanitize(file.getOriginalFilename());
             String objectKey = String.join("/",
@@ -169,5 +181,25 @@ public class S3StorageService implements StorageService {
     private String sanitize(String filename) {
         if (filename == null || filename.isBlank()) return "unnamed";
         return filename.replaceAll("[^a-zA-Z0-9._\\-]", "_");
+    }
+
+    /**
+     * Phase 4 Stage 5B — virus-scan gate. Same contract as the local storage
+     * variant; see {@link com.qms.module.security.filescan.VirusScanner}.
+     */
+    private void scanOrReject(MultipartFile file) throws IOException {
+        if (virusScanner == null) return;
+        try (InputStream in = file.getInputStream()) {
+            virusScanner.scan(file.getOriginalFilename(), in, file.getSize());
+        } catch (VirusFoundException vfe) {
+            throw vfe;
+        } catch (IOException te) {
+            if (scanFailClosed) {
+                log.warn("virus scanner transport failed — rejecting upload (fail-closed): {}", te.getMessage());
+                throw AppException.internalError(
+                        "File scanner unavailable, upload rejected: " + te.getMessage());
+            }
+            log.warn("virus scanner transport failed — accepting upload (fail-open): {}", te.getMessage());
+        }
     }
 }

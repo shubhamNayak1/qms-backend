@@ -38,6 +38,13 @@ import java.util.List;
 @Component
 public class PdfExporter {
 
+    /** Phase 4 Stage 5A — watermark toggle; same flag as GenericQmsPdfReportService. */
+    @Value("${qms.pdf.watermark-enabled:true}")
+    private boolean watermarkEnabled;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.qms.module.org.service.OrgSecurityService orgSecurity;
+
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd-MMM-yyyy");
     private static final DateTimeFormatter DT_FMT   = DateTimeFormatter.ofPattern("dd-MMM-yyyy HH:mm");
 
@@ -79,6 +86,14 @@ public class PdfExporter {
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             String tenant = tenantName();
             writer.setPageEvent(new PageFooter(tenant, title));
+            if (watermarkEnabled) {
+                String viewer = orgSecurity == null
+                        ? "SYSTEM"
+                        : orgSecurity.currentUser()
+                                .map(com.qms.module.user.entity.User::getUsername)
+                                .orElse("SYSTEM");
+                writer.setPageEvent(new com.qms.module.qms.common.export.PdfWatermark(viewer));
+            }
             doc.open();
             doc.add(new Paragraph(tenant, FONT_SUBHEAD));
             doc.add(new Paragraph(title, FONT_TITLE));

@@ -1,8 +1,11 @@
 package com.qms.module.dms.service.storage;
 
 import com.qms.common.exception.AppException;
+import com.qms.module.security.filescan.VirusFoundException;
+import com.qms.module.security.filescan.VirusScanner;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -46,6 +49,14 @@ public class LocalStorageService implements StorageService {
     @Value("${dms.storage.local.base-path:./dms-storage}")
     private String basePath;
 
+    /** Phase 4 Stage 5B — virus scanner, optional (NoopVirusScanner is the fallback). */
+    @Autowired(required = false)
+    private VirusScanner virusScanner;
+
+    /** When scanner transport fails: TRUE rejects the upload, FALSE logs and accepts. */
+    @Value("${qms.filescan.fail-closed:true}")
+    private boolean scanFailClosed;
+
     private Path baseDir;
 
     @PostConstruct
@@ -68,6 +79,8 @@ public class LocalStorageService implements StorageService {
     @Override
     public String store(MultipartFile file, String docNumber, String version) {
         try {
+            scanOrReject(file);
+
             // Build the directory path: {year}/{month}/{docNumber}/
             LocalDate today = LocalDate.now();
             Path directory = baseDir
@@ -189,6 +202,29 @@ public class LocalStorageService implements StorageService {
             }
         } catch (IOException ignored) {
             // Directory pruning is best-effort — not critical
+        }
+    }
+
+    /**
+     * Phase 4 Stage 5B — virus-scan gate. Reads the multipart via its own
+     * stream (getInputStream returns a fresh stream each call, so this does
+     * not consume the stream that {@code store()} later writes to disk).
+     * VirusFoundException propagates; transport failures honour
+     * {@code qms.filescan.fail-closed}.
+     */
+    private void scanOrReject(MultipartFile file) throws IOException {
+        if (virusScanner == null) return;
+        try (InputStream in = file.getInputStream()) {
+            virusScanner.scan(file.getOriginalFilename(), in, file.getSize());
+        } catch (VirusFoundException vfe) {
+            throw vfe;
+        } catch (IOException te) {
+            if (scanFailClosed) {
+                log.warn("virus scanner transport failed — rejecting upload (fail-closed): {}", te.getMessage());
+                throw AppException.internalError(
+                        "File scanner unavailable, upload rejected: " + te.getMessage());
+            }
+            log.warn("virus scanner transport failed — accepting upload (fail-open): {}", te.getMessage());
         }
     }
 }
