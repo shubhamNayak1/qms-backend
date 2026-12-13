@@ -52,6 +52,8 @@ public class ChangeControlService {
     private final RecordNumberGenerator   recordNumberGenerator;
     private final QmsRecordMapper         recordMapper;
     private final AuditValueSerializer    auditSerializer;
+    // Phase 4 Stage 7A — CC Quality System × Subtype taxonomy.
+    private final com.qms.module.qms.changecontrol.taxonomy.service.CcTaxonomyService ccTaxonomy;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7 — row-level ACL.
     private final com.qms.module.org.service.OrgSecurityService orgSecurity;
     /**
@@ -290,6 +292,23 @@ public class ChangeControlService {
         if (req.getImpactOtherComment()            != null) cc.setImpactOtherComment(req.getImpactOtherComment());
         if (req.getInitialRiskAssessmentRequired() != null) cc.setInitialRiskAssessmentRequired(req.getInitialRiskAssessmentRequired());
         if (req.getInitialRiskAssessment()         != null) cc.setInitialRiskAssessment(req.getInitialRiskAssessment());
+
+        // Phase 4 Stage 7A — Quality System × Subtype taxonomy. If
+        // quality system changed and no new subtype was supplied,
+        // clear the old subtype (it belonged to a different quality
+        // system). Then validate the effective pair.
+        if (req.getQualitySystemCode() != null || req.getCcSubtypeCode() != null) {
+            String nextQs  = req.getQualitySystemCode() != null ? req.getQualitySystemCode() : cc.getQualitySystemCode();
+            String nextSt  = req.getCcSubtypeCode()     != null ? req.getCcSubtypeCode()     : cc.getCcSubtypeCode();
+            if (req.getQualitySystemCode() != null
+                    && !req.getQualitySystemCode().equals(cc.getQualitySystemCode())
+                    && req.getCcSubtypeCode() == null) {
+                nextSt = null;
+            }
+            ccTaxonomy.validatePair(nextQs, nextSt);
+            cc.setQualitySystemCode(nextQs);
+            cc.setCcSubtypeCode(nextSt);
+        }
     }
 
     private ChangeControlResponse toResponse(ChangeControl cc) {
@@ -367,6 +386,18 @@ public class ChangeControlService {
         r.setImpactOtherComment(cc.getImpactOtherComment());
         r.setInitialRiskAssessmentRequired(cc.getInitialRiskAssessmentRequired());
         r.setInitialRiskAssessment(cc.getInitialRiskAssessment());
+
+        // Phase 4 Stage 7A — resolve taxonomy display names. Both
+        // tables are tiny (6 + 17 rows) so the label-map fetch is
+        // negligible; we use it in the per-record toResponse path.
+        r.setQualitySystemCode(cc.getQualitySystemCode());
+        r.setCcSubtypeCode(cc.getCcSubtypeCode());
+        if (cc.getQualitySystemCode() != null) {
+            r.setQualitySystemName(ccTaxonomy.qsLabelMap().get(cc.getQualitySystemCode()));
+        }
+        if (cc.getCcSubtypeCode() != null) {
+            r.setCcSubtypeName(ccTaxonomy.subtypeLabelMap().get(cc.getCcSubtypeCode()));
+        }
         return r;
     }
 }

@@ -55,4 +55,10 @@ public class ChangeControlResponse extends QmsBaseResponse {
     private String  impactOtherComment;
     private Boolean initialRiskAssessmentRequired;
     private String  initialRiskAssessment;
+
+    // Phase 4 Stage 7A — CC taxonomy (TRackQS Quality System × Subtype).
+    private String qualitySystemCode;
+    private String qualitySystemName;
+    private String ccSubtypeCode;
+    private String ccSubtypeName;
 }

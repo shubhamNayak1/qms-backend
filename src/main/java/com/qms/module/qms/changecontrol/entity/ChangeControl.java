@@ -201,6 +201,17 @@ public class ChangeControl extends QmsRecord {
     @Column(name = "initial_risk_assessment", columnDefinition = "TEXT")
     private String initialRiskAssessment;
 
+    // ── Phase 4 Stage 7A — CC Quality System × Subtype taxonomy ────
+    // Codes only; no FK on the row so an old CC survives a code's
+    // later deactivation. Read side joins to qms_cc_quality_system /
+    // qms_cc_subtype to render display names.
+
+    @Column(name = "quality_system_code", length = 40)
+    private String qualitySystemCode;
+
+    @Column(name = "cc_subtype_code", length = 60)
+    private String ccSubtypeCode;
+
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.CHANGE_CONTROL); }
 }
