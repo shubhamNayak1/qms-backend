@@ -17,6 +17,7 @@ import com.qms.module.qms.common.dto.response.QmsDepartmentAttachmentResponse;
 import com.qms.module.qms.common.entity.QmsDepartmentActionItem;
 import com.qms.module.qms.common.entity.QmsDepartmentAttachment;
 import com.qms.module.qms.common.entity.QmsDepartmentComment;
+import com.qms.module.qms.common.repository.QmsAttachmentVersionRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentActionItemRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentAttachmentRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentCommentRepository;
@@ -62,6 +63,7 @@ import java.util.List;
 public class QmsDepartmentAttachmentService {
 
     private final QmsDepartmentAttachmentRepository  attachmentRepository;
+    private final QmsAttachmentVersionRepository     versionRepository;
     // Batch C RED-5 — action-item-linked attachments.
     private final QmsDepartmentActionItemRepository  actionItemRepository;
     private final QmsDepartmentCommentRepository     deptCommentRepository;
@@ -185,9 +187,42 @@ public class QmsDepartmentAttachmentService {
         target.setUploadedAt(LocalDateTime.now());
 
         QmsDepartmentAttachment saved = attachmentRepository.save(target);
+
+        // Phase 2 Block #8 — write a version row for this upload. Never
+        // mutates saved; failures are logged and swallowed so a late-landing
+        // versioning migration can't break the upload path.
+        try {
+            long existing = versionRepository.countByAttachmentRowIdAndIsDeletedFalse(saved.getId());
+            com.qms.module.qms.common.entity.QmsAttachmentVersion v =
+                    com.qms.module.qms.common.entity.QmsAttachmentVersion.builder()
+                    .attachmentRowId(saved.getId())
+                    .versionNo((int) existing + 1)
+                    .attachmentRef(saved.getAttachmentRef())
+                    .attachmentNote(saved.getAttachmentNote())
+                    .uploadedById(saved.getUploadedById())
+                    .uploadedByName(saved.getUploadedByName())
+                    .uploadedAt(saved.getUploadedAt() != null ? saved.getUploadedAt() : LocalDateTime.now())
+                    .build();
+            versionRepository.save(v);
+        } catch (Exception e) {
+            log.warn("Could not write attachment version row for {}: {}",
+                    saved.getId(), e.getMessage());
+        }
+
         log.info("Dept attachment row {} uploaded by {} (action item {})",
                 saved.getId(), saved.getDepartmentName(), actionItemId);
         return toResponse(saved);
+    }
+
+    /** All historical versions for one dept-attachment row, newest-first. */
+    public java.util.List<com.qms.module.qms.common.dto.response.QmsAttachmentVersionResponse>
+            versions(Long rowId) {
+        requireRow(rowId); // 404 if the parent row is gone
+        return versionRepository
+                .findAllByAttachmentRowIdAndIsDeletedFalseOrderByVersionNoDesc(rowId)
+                .stream()
+                .map(com.qms.module.qms.common.dto.response.QmsAttachmentVersionResponse::from)
+                .toList();
     }
 
     /**

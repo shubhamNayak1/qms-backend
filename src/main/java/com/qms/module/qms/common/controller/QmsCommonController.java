@@ -270,6 +270,16 @@ public class QmsCommonController {
         return ApiResponse.noContent("Attachment row removed");
     }
 
+    @GetMapping("/department-attachments/{rowId}/versions")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Upload history for a dept-attachment row — newest first")
+    public ResponseEntity<ApiResponse<java.util.List<com.qms.module.qms.common.dto.response.QmsAttachmentVersionResponse>>>
+            deptAttachmentVersions(@PathVariable String recordType,
+                                    @PathVariable Long   recordId,
+                                    @PathVariable Long   rowId) {
+        return ApiResponse.ok(deptAttachmentService.versions(rowId));
+    }
+
     // ── Batch C RED-5 (2026-07-19) ──────────────────────────
 
     @GetMapping("/department-attachments/action-items")
