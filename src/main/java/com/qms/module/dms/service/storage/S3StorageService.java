@@ -71,6 +71,18 @@ public class S3StorageService implements StorageService {
     @Value("${qms.filescan.fail-closed:true}")
     private boolean scanFailClosed;
 
+    /**
+     * Phase 4 Stage 5G — Encryption-at-rest upgrade.
+     *
+     * When {@code dms.storage.s3.kms-key-id} is configured (a KMS key ARN
+     * or alias), all uploads use SSE-KMS with that customer-managed key;
+     * otherwise the service falls back to SSE-S3 (AES256). SSE-KMS gives
+     * per-object key-usage audit entries in AWS CloudTrail, which is what
+     * regulated pharma environments require.
+     */
+    @Value("${dms.storage.s3.kms-key-id:}")
+    private String kmsKeyId;
+
     private S3Client   s3Client;
     private S3Presigner presigner;
 
@@ -102,15 +114,20 @@ public class S3StorageService implements StorageService {
                     sanitize(docNumber),
                     UUID.randomUUID() + "-" + sanitized);
 
-            PutObjectRequest request = PutObjectRequest.builder()
+            PutObjectRequest.Builder builder = PutObjectRequest.builder()
                     .bucket(bucket)
                     .key(objectKey)
                     .contentType(file.getContentType())
-                    .contentLength(file.getSize())
-                    // Server-side encryption — change to SSE-KMS for regulated environments
-                    .serverSideEncryption(ServerSideEncryption.AES256)
-                    // .taggingDirective(TaggingDirective.REPLACE)
-                    .build();
+                    .contentLength(file.getSize());
+
+            // Phase 4 Stage 5G — SSE-KMS when a CMK is configured, SSE-S3 otherwise.
+            if (kmsKeyId != null && !kmsKeyId.isBlank()) {
+                builder.serverSideEncryption(ServerSideEncryption.AWS_KMS)
+                       .ssekmsKeyId(kmsKeyId);
+            } else {
+                builder.serverSideEncryption(ServerSideEncryption.AES256);
+            }
+            PutObjectRequest request = builder.build();
 
             s3Client.putObject(request,
                     RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
