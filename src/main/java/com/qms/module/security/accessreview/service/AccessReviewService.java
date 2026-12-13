@@ -11,14 +11,18 @@ import com.qms.module.security.accessreview.repository.AccessReviewLineRepositor
 import com.qms.module.user.entity.Role;
 import com.qms.module.user.entity.User;
 import com.qms.module.user.repository.UserRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Phase 4 Stage 4 Block #5 — Periodic Access Review.
@@ -38,6 +42,10 @@ public class AccessReviewService {
     private final AccessReviewLineRepository  lines;
     private final UserRepository              users;
     private final OrgSecurityService          orgSecurity;
+    // Phase 4 Stage 7H — parses scope JSON for the line generator.
+    private final ObjectMapper                mapper;
+
+    private static final TypeReference<List<Long>> LONG_LIST = new TypeReference<>() {};
 
     // Cycle CRUD ────────────────────────────────────────────────
 
@@ -74,10 +82,28 @@ public class AccessReviewService {
             throw AppException.badRequest("Only DRAFT cycles can be opened.");
         }
 
+        // Phase 4 Stage 7H — honour the stored scope JSON.
+        //
+        // scope_site_ids_json  — restricts to users whose primary site is in
+        //                        the list. Empty / null → every site.
+        // scope_role_ids_json  — restricts to the listed role ids. Empty /
+        //                        null → every role the user holds.
+        // Both filters are inclusive AND: a user × role line is created only
+        // when the user's primary site is in the site set (or site set is
+        // empty) AND the role is in the role set (or role set is empty).
+        Set<Long> siteFilter = parseIdSet(c.getScopeSiteIdsJson());
+        Set<Long> roleFilter = parseIdSet(c.getScopeRoleIdsJson());
+
         int generated = 0;
         for (User u : users.findAll()) {
             if (!Boolean.TRUE.equals(u.getIsActive())) continue;
+            if (!siteFilter.isEmpty()
+                    && (u.getPrimarySiteId() == null
+                        || !siteFilter.contains(u.getPrimarySiteId()))) {
+                continue;
+            }
             for (Role r : u.getRoles()) {
+                if (!roleFilter.isEmpty() && !roleFilter.contains(r.getId())) continue;
                 AccessReviewLine line = AccessReviewLine.builder()
                         .cycleId(cycleId)
                         .userId(u.getId())
@@ -90,8 +116,27 @@ public class AccessReviewService {
         }
         c.setStatus(Status.OPEN);
         c.setOpenedAt(LocalDateTime.now());
-        log.info("access-review cycle#{} opened — {} lines generated", c.getId(), generated);
+        log.info("access-review cycle#{} opened — {} lines generated (siteFilter={}, roleFilter={})",
+                c.getId(), generated, siteFilter, roleFilter);
         return cycles.save(c);
+    }
+
+    /**
+     * Phase 4 Stage 7H — parse one of the scope JSON columns into a Set.
+     *
+     * Accepts a JSON array of numbers ({@code [1, 2, 3]}) or null/blank
+     * for "no filter". A malformed value logs a warning and returns an
+     * empty set — opening a cycle should not break on bad admin input.
+     */
+    private Set<Long> parseIdSet(String json) {
+        if (json == null || json.isBlank()) return java.util.Collections.emptySet();
+        try {
+            List<Long> ids = mapper.readValue(json, LONG_LIST);
+            return ids == null ? java.util.Collections.emptySet() : new HashSet<>(ids);
+        } catch (Exception e) {
+            log.warn("Could not parse access-review scope JSON [{}]: {}", json, e.getMessage());
+            return java.util.Collections.emptySet();
+        }
     }
 
     @Transactional

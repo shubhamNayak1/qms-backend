@@ -50,6 +50,8 @@ public class QmsCapaAssessmentService {
     private final QmsCapaAssessmentRepository assessmentRepository;
     private final CapaRepository              capaRepository;
     private final OrgSecurityService          orgSecurity;
+    // Phase 4 Stage 7H — EC 12-point questionnaire completeness gate.
+    private final com.qms.module.qms.capa.ec.service.CapaEcService ecService;
 
     public List<QmsCapaAssessmentResponse> list(Long capaId) {
         return assessmentRepository
@@ -173,6 +175,20 @@ public class QmsCapaAssessmentService {
         }
         if (req.getComment() == null || req.getComment().isBlank()) {
             throw AppException.badRequest("Review comment is required.");
+        }
+
+        // Phase 4 Stage 7H — EC questionnaire completeness gate.
+        // A cycle cannot be ACCEPTED until every active EC question
+        // (EC01..EC12 today) carries an answer. REJECTED paths skip
+        // the gate so a reviewer can bounce a cycle for other reasons
+        // without first answering every question. This closes the
+        // regulator-relevant loop between the 12-point form and the
+        // cycle's final verdict.
+        if (decision.equalsIgnoreCase("ACCEPTED") && !ecService.isComplete(rowId)) {
+            throw AppException.badRequest(
+                "Cannot ACCEPT this cycle — the 12-point Effectiveness Check questionnaire " +
+                "has unanswered questions. Complete every question (YES / NO / N_A) first, " +
+                "or REJECT the cycle with a reason.");
         }
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
