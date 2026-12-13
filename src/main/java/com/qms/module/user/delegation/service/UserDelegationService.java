@@ -53,7 +53,7 @@ public class UserDelegationService {
      */
     @Transactional(readOnly = true)
     public Optional<Long> activeDelegateFor(Long grantorId, Scope wanted) {
-        return repo.findActiveForGrantor(grantorId, LocalDateTime.now()).stream()
+        return repo.findActiveForGrantor(grantorId, Status.ACTIVE, LocalDateTime.now()).stream()
                 .filter(d -> d.getScope() == Scope.ALL || d.getScope() == wanted)
                 .map(UserDelegation::getDelegateId)
                 .findFirst();
@@ -75,7 +75,9 @@ public class UserDelegationService {
             throw AppException.badRequest("endAt must be after startAt.");
         }
         Scope scope = req.getScope() == null ? Scope.ALL : req.getScope();
-        if (repo.countOverlapping(grantor, scope, req.getStartAt(), req.getEndAt()) > 0) {
+        if (repo.countOverlapping(grantor, scope,
+                java.util.List.of(Status.SCHEDULED, Status.ACTIVE),
+                req.getStartAt(), req.getEndAt()) > 0) {
             throw AppException.badRequest(
                     "A live delegation already covers this window for the same scope.");
         }
@@ -124,7 +126,7 @@ public class UserDelegationService {
     public int runLifecycleSweep() {
         LocalDateTime now = LocalDateTime.now();
         int n = 0;
-        for (UserDelegation d : repo.findDueTransitions(now)) {
+        for (UserDelegation d : repo.findDueTransitions(Status.SCHEDULED, Status.ACTIVE, now)) {
             if (d.getStatus() == Status.SCHEDULED && !d.getStartAt().isAfter(now)) {
                 d.setStatus(Status.ACTIVE);
                 repo.save(d);
