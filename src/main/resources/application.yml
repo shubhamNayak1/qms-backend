@@ -85,6 +85,16 @@ springdoc:
     version: v1
     description: Enterprise Quality Management System REST API
 
+# Block #24 — IP-scoped rate limits on abuse-prone endpoints. Values are
+# tokens per minute per client IP. Override via env in Render when load
+# tests reveal a tighter or looser number is right for production.
+security:
+  rate-limit:
+    login-per-min:  ${RL_LOGIN_PM:10}
+    forgot-per-min: ${RL_FORGOT_PM:5}
+    reset-per-min:  ${RL_RESET_PM:10}
+    search-per-min: ${RL_SEARCH_PM:60}
+
 # Block #23 — one place to declare the application's business timezone.
 # Every @Scheduled annotation reads ${app.timezone} and every scheduler
 # that compares "now" to a stored LocalDateTime reads it via ZoneIds.app().
