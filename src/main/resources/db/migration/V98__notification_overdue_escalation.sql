@@ -3,10 +3,14 @@
 -- Complaint). The sweep fires once a day; both the assignee and
 -- their reporting manager receive the same template so the
 -- reporting line sees what the direct owner is failing to close.
+--
+-- Column names and table name follow the schema established in
+-- V47__email_templates.sql and seeded by V82__notification_plumbing.sql:
+-- the table is `email_templates`, the body columns are
+-- html_body / plain_body, and the on/off flag is `enabled`.
 
-INSERT INTO qms_email_templates (
-    code, name, subject_template, body_html_template, body_text_template,
-    variables, is_active, created_at, updated_at, is_deleted)
+INSERT INTO email_templates (code, display_name, subject, html_body, plain_body,
+                             variables, enabled, created_at, updated_at, is_deleted)
 VALUES
   ('RECORD_OVERDUE_ESCALATION',
    'Record overdue — escalation',
@@ -15,5 +19,4 @@ VALUES
    'Hi {{userName}},\n\nA {{recordType}} record is overdue by {{daysOverdue}} day(s):\n  Record:   {{recordNumber}} — {{recordTitle}}\n  Assignee: {{assigneeName}}\n  Category: {{category}}\n  Status:   {{status}}\n  Due:      {{dueDate}}\n\nYou are receiving this because you are {{recipientRole}}.\n\nOpen: {{deepLink}}\n\n— {{appName}}',
    'appName,userName,recordType,recordNumber,recordTitle,assigneeName,category,status,dueDate,daysOverdue,recipientRole,deepLink',
    TRUE, NOW(), NOW(), FALSE)
-
 ON CONFLICT (code) DO NOTHING;

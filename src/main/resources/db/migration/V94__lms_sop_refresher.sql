@@ -12,8 +12,8 @@
 -- before creating one, so running the job more than once in the same
 -- day is safe.
 
-ALTER TABLE lms_training_programs
+ALTER TABLE lms_programs
     ADD COLUMN IF NOT EXISTS refresher_interval_months INTEGER;
 
-COMMENT ON COLUMN lms_training_programs.refresher_interval_months IS
+COMMENT ON COLUMN lms_programs.refresher_interval_months IS
     'Phase 4 Stage 8C TM-33 — months between SOP refresher enrollments; NULL = no refresher';
