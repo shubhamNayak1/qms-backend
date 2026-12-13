@@ -94,6 +94,10 @@ security:
     forgot-per-min: ${RL_FORGOT_PM:5}
     reset-per-min:  ${RL_RESET_PM:10}
     search-per-min: ${RL_SEARCH_PM:60}
+  # Block #25 — concurrent session limit per user and session TTL.
+  session:
+    concurrent-limit: ${SESSION_CONCURRENT_LIMIT:5}
+    ttl-hours:        ${SESSION_TTL_HOURS:12}
 
 # Block #23 — one place to declare the application's business timezone.
 # Every @Scheduled annotation reads ${app.timezone} and every scheduler
