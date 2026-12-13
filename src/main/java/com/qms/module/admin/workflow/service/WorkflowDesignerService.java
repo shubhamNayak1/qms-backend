@@ -37,6 +37,8 @@ public class WorkflowDesignerService {
     private final WorkflowDefinitionRepository defRepo;
     private final WorkflowTransitionRepository txRepo;
     private final OrgSecurityService           orgSecurity;
+    // Phase 4 Stage 9D — activation is a Part-11 attestation.
+    private final com.qms.module.qms.common.service.EsignatureService esignatureService;
 
     // ── Definitions ──
 
@@ -89,9 +91,27 @@ public class WorkflowDesignerService {
     }
 
     @Transactional
-    public WorkflowDefinition activate(Long id) {
+    public WorkflowDefinition activate(Long id, String signaturePassword, String reason) {
         WorkflowDefinition def = get(id);
         if (def.isActive()) return def;
+
+        // Phase 4 Stage 9D — Part-11 attestation.
+        // A workflow activation re-routes every subsequent transition
+        // across every live record of this record_type. Reason + signed
+        // password are captured so the audit trail names who flipped
+        // the flow, from which version to which, and why.
+        if (reason == null || reason.isBlank()) {
+            throw AppException.badRequest("A reason is required to activate a workflow.");
+        }
+        Integer previousVersion = defRepo
+                .findFirstByRecordTypeAndActiveTrueAndIsDeletedFalse(def.getRecordType())
+                .map(WorkflowDefinition::getVersion).orElse(null);
+        esignatureService.require(signaturePassword, "WORKFLOW_ACTIVATE",
+                "WORKFLOW", def.getId(), def.getRecordType() + "·v" + def.getVersion(),
+                "WORKFLOW_ACTIVATE",
+                previousVersion == null ? "none" : ("v" + previousVersion),
+                reason);
+
         defRepo.findFirstByRecordTypeAndActiveTrueAndIsDeletedFalse(def.getRecordType())
                 .ifPresent(prev -> {
                     prev.setActive(false);

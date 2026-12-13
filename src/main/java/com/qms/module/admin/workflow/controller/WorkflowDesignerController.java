@@ -48,9 +48,13 @@ public class WorkflowDesignerController {
 
     @PostMapping("/{id}/activate")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Activate this version. Deactivates the previous active row for the same record type.")
-    public ResponseEntity<ApiResponse<WorkflowDefinition>> activate(@PathVariable Long id) {
-        return ApiResponse.ok(service.activate(id));
+    @Operation(summary = "Activate this version. Deactivates the previous active row for the same "
+                       + "record type. Requires signaturePassword + reason (Part-11 attestation).")
+    public ResponseEntity<ApiResponse<WorkflowDefinition>> activate(
+            @PathVariable Long id,
+            @RequestParam String signaturePassword,
+            @RequestParam String reason) {
+        return ApiResponse.ok(service.activate(id, signaturePassword, reason));
     }
 
     @GetMapping("/{id}/transitions")

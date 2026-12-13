@@ -45,7 +45,12 @@ public class EsignatureService {
             // Phase 4 Stage 9A — admin unlocking a user account.
             // Captured as an e-sign so the audit trail names who
             // cleared the lock and why.
-            "ADMIN_UNLOCK");
+            "ADMIN_UNLOCK",
+            // Phase 4 Stage 9D — activating a workflow definition
+            // changes which moves are allowed across every live record
+            // of that record type; captured as a Part-11 e-sign so the
+            // audit trail names who flipped the flow and when.
+            "WORKFLOW_ACTIVATE");
 
     private final QmsEsignatureRepository repo;
     private final OrgSecurityService      orgSecurity;
