@@ -8,7 +8,7 @@
 CREATE TABLE IF NOT EXISTS lms_role_requirement (
     id BIGSERIAL PRIMARY KEY,
     role_id      BIGINT NOT NULL REFERENCES roles(id),
-    program_id   BIGINT NOT NULL REFERENCES training_programs(id),
+    program_id   BIGINT NOT NULL REFERENCES lms_programs(id),
     mandatory    BOOLEAN NOT NULL DEFAULT TRUE,
     due_within_days INTEGER,            -- days after role assignment / SOP revision
     notes        TEXT,
@@ -28,7 +28,7 @@ CREATE INDEX IF NOT EXISTS idx_lrr_program ON lms_role_requirement (program_id) 
 CREATE TABLE IF NOT EXISTS lms_user_requirement (
     id BIGSERIAL PRIMARY KEY,
     user_id        BIGINT NOT NULL REFERENCES users(id),
-    program_id     BIGINT NOT NULL REFERENCES training_programs(id),
+    program_id     BIGINT NOT NULL REFERENCES lms_programs(id),
     source         VARCHAR(20) NOT NULL DEFAULT 'ROLE'
         CHECK (source IN ('ROLE','MANUAL','SOP_REVISION')),
     source_role_id BIGINT,
