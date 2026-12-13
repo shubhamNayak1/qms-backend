@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class ReportSubscription extends BaseEntity {
 
-    public enum ReportKind { QMS_LOG, QMS_SUMMARY, MGMT_REVIEW }
+    public enum ReportKind { QMS_LOG, QMS_SUMMARY, MGMT_REVIEW, SAVED_REPORT }
     public enum Format     { PDF, XLSX, CSV }
     public enum Cadence    { DAILY, WEEKLY, MONTHLY }
 
@@ -51,4 +51,8 @@ public class ReportSubscription extends BaseEntity {
 
     @Column(name = "last_run_at")              private LocalDateTime lastRunAt;
     @Column(name = "next_due_at", nullable=false) private LocalDateTime nextDueAt;
+
+    // Phase 4 Stage 11 — pointer to a qms_saved_report row when
+    // report_kind = SAVED_REPORT. Ignored for every other kind.
+    @Column(name = "saved_report_id")          private Long savedReportId;
 }

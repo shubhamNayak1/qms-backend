@@ -5,6 +5,7 @@ import com.qms.common.util.ZoneIds;
 import com.qms.module.notification.service.EmailNotificationService;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.common.export.QmsReportExportService;
+import com.qms.module.reports.custom.service.CustomReportService;
 import com.qms.module.reports.mgmtreview.entity.ManagementReview;
 import com.qms.module.reports.mgmtreview.service.ManagementReviewService;
 import com.qms.module.reports.subscription.entity.ReportSubscription;
@@ -52,6 +53,7 @@ public class ReportSubscriptionService {
     private final OrgSecurityService               orgSecurity;
     private final QmsReportExportService           qmsExport;
     private final ManagementReviewService          mgmtReview;
+    private final CustomReportService              customReports;
     private final EmailNotificationService         emails;
 
     @Value("${qms.email.base-url:https://qms.baserastech.com}")
@@ -98,6 +100,7 @@ public class ReportSubscriptionService {
         row.setDayOfWeek(req.getDayOfWeek());
         row.setDayOfMonth(req.getDayOfMonth());
         row.setWindowDays(req.getWindowDays());
+        row.setSavedReportId(req.getSavedReportId());
         row.setNextDueAt(computeNextDue(row, LocalDateTime.now(ZoneIds.app())));
 
         validate(row);
@@ -231,6 +234,17 @@ public class ReportSubscriptionService {
                 byte[] body = mgmtReview.downloadPdf(row.getId());
                 return new Generated(body, "application/pdf", row.getReportNumber() + ".pdf");
             }
+            case SAVED_REPORT -> {
+                if (sub.getSavedReportId() == null) {
+                    throw AppException.badRequest("SAVED_REPORT needs a savedReportId.");
+                }
+                // CSV is lighter for scheduled delivery; XLSX if explicitly chosen.
+                CustomReportService.Format fmt = sub.getFormat() == ReportSubscription.Format.XLSX
+                        ? CustomReportService.Format.XLSX
+                        : CustomReportService.Format.CSV;
+                CustomReportService.Rendered r = customReports.run(sub.getSavedReportId(), fmt);
+                return new Generated(r.bytes(), r.mime(), r.filename());
+            }
             default -> throw AppException.badRequest("Unsupported reportKind " + sub.getReportKind());
         }
     }
@@ -332,6 +346,11 @@ public class ReportSubscriptionService {
         // Mgmt review is monthly by definition; force MONTHLY cadence.
         if (row.getReportKind() == ReportSubscription.ReportKind.MGMT_REVIEW) {
             row.setCadence(ReportSubscription.Cadence.MONTHLY);
+        }
+        // Stage 11 — SAVED_REPORT needs a savedReportId pointer.
+        if (row.getReportKind() == ReportSubscription.ReportKind.SAVED_REPORT
+                && row.getSavedReportId() == null) {
+            throw AppException.badRequest("savedReportId is required for SAVED_REPORT subscriptions.");
         }
     }
 
