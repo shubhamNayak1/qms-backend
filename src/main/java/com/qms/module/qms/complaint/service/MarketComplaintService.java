@@ -11,6 +11,7 @@ import com.qms.module.qms.capa.repository.CapaSpecification;
 import com.qms.module.qms.common.dto.request.WorkflowRequest;
 import com.qms.module.qms.common.service.QmsRecordMapper;
 import com.qms.module.qms.common.service.RecordNumberGenerator;
+import com.qms.module.qms.common.service.EsignatureService;
 import com.qms.module.qms.common.workflow.QmsWorkflowEngine;
 import com.qms.module.qms.complaint.dto.request.MarketComplaintRequest;
 import com.qms.module.qms.complaint.dto.response.MarketComplaintResponse;
@@ -47,6 +48,7 @@ public class MarketComplaintService {
     private final MarketComplaintRepository complaintRepository;
     private final com.qms.module.qms.capa.service.CapaService capaService;
     private final QmsWorkflowEngine         workflowEngine;
+    private final EsignatureService         esignatureService;
     private final RecordNumberGenerator     recordNumberGenerator;
     private final QmsRecordMapper           recordMapper;
     private final AuditValueSerializer      auditSerializer;
@@ -113,6 +115,11 @@ public class MarketComplaintService {
     @Transactional
     public MarketComplaintResponse transition(Long id, WorkflowRequest req) {
         MarketComplaint mc = findById(id);
+        esignatureService.requireIfTerminal(
+                req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
+                req.getSignaturePassword(), req.getSignatureMeaning(),
+                com.qms.common.enums.QmsRecordType.MARKET_COMPLAINT.name(),
+                mc.getId(), mc.getRecordNumber(), req.getComment());
         workflowEngine.transition(mc, req.getTargetStatus(), req.getComment());
         return toResponse(complaintRepository.save(mc));
     }

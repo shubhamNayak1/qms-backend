@@ -22,6 +22,7 @@ import com.qms.module.qms.capa.repository.CapaRepository;
 import com.qms.module.qms.capa.repository.CapaSpecification;
 import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.common.dto.request.WorkflowRequest;
+import com.qms.module.qms.common.service.EsignatureService;
 import com.qms.module.qms.common.service.QmsCapaAssessmentService;
 import com.qms.module.qms.common.service.QmsRecordMapper;
 import com.qms.module.qms.common.service.RecordNumberGenerator;
@@ -55,6 +56,7 @@ public class CapaService {
     private final QmsRecordMapper          recordMapper;
     private final AuditValueSerializer     auditSerializer;
     private final QmsCapaAssessmentService assessmentService;
+    private final EsignatureService        esignatureService;
     private final QmsCapaAssessmentRepository assessmentRepository;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.org.service.OrgSecurityService orgSecurity;
@@ -133,6 +135,10 @@ public class CapaService {
     @Transactional
     public CapaResponse transition(Long id, WorkflowRequest req) {
         Capa capa = findById(id);
+        esignatureService.requireIfTerminal(
+                req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
+                req.getSignaturePassword(), req.getSignatureMeaning(),
+                QmsRecordType.CAPA.name(), capa.getId(), capa.getRecordNumber(), req.getComment());
         workflowEngine.transition(capa, req.getTargetStatus(), req.getComment());
         return toResponse(capaRepository.save(capa));
     }

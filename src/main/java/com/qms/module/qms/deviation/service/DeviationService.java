@@ -11,6 +11,7 @@ import com.qms.module.qms.capa.repository.CapaSpecification;
 import com.qms.module.qms.common.dto.request.WorkflowRequest;
 import com.qms.module.qms.common.service.QmsRecordMapper;
 import com.qms.module.qms.common.service.RecordNumberGenerator;
+import com.qms.module.qms.common.service.EsignatureService;
 import com.qms.module.qms.common.workflow.QmsWorkflowEngine;
 import com.qms.module.qms.capa.dto.response.CapaResponse;
 import com.qms.module.qms.capa.service.CapaService;
@@ -49,6 +50,7 @@ public class DeviationService {
     private final DeviationRepository    deviationRepository;
     private final CapaService            capaService;
     private final QmsWorkflowEngine      workflowEngine;
+    private final EsignatureService      esignatureService;
     private final RecordNumberGenerator  recordNumberGenerator;
     private final QmsRecordMapper        recordMapper;
     private final AuditValueSerializer   auditSerializer;
@@ -113,6 +115,11 @@ public class DeviationService {
     @Transactional
     public DeviationResponse transition(Long id, WorkflowRequest req) {
         Deviation d = findById(id);
+        esignatureService.requireIfTerminal(
+                req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
+                req.getSignaturePassword(), req.getSignatureMeaning(),
+                com.qms.common.enums.QmsRecordType.DEVIATION.name(),
+                d.getId(), d.getRecordNumber(), req.getComment());
         workflowEngine.transition(d, req.getTargetStatus(), req.getComment());
         return toResponse(deviationRepository.save(d));
     }

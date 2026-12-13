@@ -17,8 +17,10 @@ import com.qms.module.qms.common.dto.response.TargetDateExtensionResponse;
 import com.qms.module.qms.common.service.QmsDepartmentActionItemService;
 import com.qms.module.qms.common.service.QmsDepartmentAttachmentService;
 import com.qms.module.qms.common.service.QmsDepartmentCommentService;
+import com.qms.module.qms.common.service.EsignatureService;
 import com.qms.module.qms.common.service.QmsLineItemService;
 import com.qms.module.qms.common.service.TargetDateExtensionService;
+import com.qms.module.qms.common.dto.response.QmsEsignatureResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -56,6 +58,7 @@ public class QmsCommonController {
     private final QmsDepartmentAttachmentService deptAttachmentService;
     private final QmsDepartmentActionItemService deptActionItemService;
     private final TargetDateExtensionService     extensionService;
+    private final EsignatureService              esignatureService;
 
     // ─────────────────────────────────────────────────────────
     //  Line items — repeating "existing/proposed/justification" rows
@@ -340,6 +343,17 @@ public class QmsCommonController {
             @Valid @RequestBody  TargetDateExtensionDecision decision) {
         return ApiResponse.ok("Extension decision recorded",
                 extensionService.decide(parseType(recordType), recordId, decision));
+    }
+
+    @GetMapping("/esignatures")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "All e-signatures recorded for a record (newest first)")
+    public ResponseEntity<ApiResponse<List<QmsEsignatureResponse>>>
+            esignatures(@PathVariable String recordType,
+                         @PathVariable Long   recordId) {
+        var rows = esignatureService.history(parseType(recordType).name(), recordId)
+                .stream().map(QmsEsignatureResponse::from).toList();
+        return ApiResponse.ok(rows);
     }
 
     @GetMapping("/target-date-extension/history")

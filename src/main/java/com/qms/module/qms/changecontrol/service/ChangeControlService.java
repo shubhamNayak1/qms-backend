@@ -17,6 +17,7 @@ import com.qms.module.qms.capa.service.CapaService;
 import com.qms.module.qms.common.dto.request.WorkflowRequest;
 import com.qms.module.qms.common.service.QmsRecordMapper;
 import com.qms.module.qms.common.service.RecordNumberGenerator;
+import com.qms.module.qms.common.service.EsignatureService;
 import com.qms.module.qms.common.workflow.QmsWorkflowEngine;
 import com.qms.module.user.entity.Role;
 import com.qms.module.user.repository.RoleSpecification;
@@ -47,6 +48,7 @@ public class ChangeControlService {
     private final ChangeControlRepository changeControlRepository;
     private final CapaService             capaService;
     private final QmsWorkflowEngine       workflowEngine;
+    private final EsignatureService       esignatureService;
     private final RecordNumberGenerator   recordNumberGenerator;
     private final QmsRecordMapper         recordMapper;
     private final AuditValueSerializer    auditSerializer;
@@ -132,6 +134,11 @@ public class ChangeControlService {
     @Transactional
     public ChangeControlResponse transition(Long id, WorkflowRequest req) {
         ChangeControl cc = findById(id);
+        esignatureService.requireIfTerminal(
+                req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
+                req.getSignaturePassword(), req.getSignatureMeaning(),
+                com.qms.common.enums.QmsRecordType.CHANGE_CONTROL.name(),
+                cc.getId(), cc.getRecordNumber(), req.getComment());
         workflowEngine.transition(cc, req.getTargetStatus(), req.getComment());
         return toResponse(changeControlRepository.save(cc));
     }

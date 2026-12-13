@@ -11,6 +11,7 @@ import com.qms.module.qms.capa.repository.CapaSpecification;
 import com.qms.module.qms.common.dto.request.WorkflowRequest;
 import com.qms.module.qms.common.service.QmsRecordMapper;
 import com.qms.module.qms.common.service.RecordNumberGenerator;
+import com.qms.module.qms.common.service.EsignatureService;
 import com.qms.module.qms.common.workflow.QmsWorkflowEngine;
 import com.qms.module.qms.capa.dto.response.CapaResponse;
 import com.qms.module.qms.capa.service.CapaService;
@@ -49,6 +50,7 @@ public class IncidentService {
     private final DeviationRepository   deviationRepository;
     private final CapaService           capaService;
     private final QmsWorkflowEngine     workflowEngine;
+    private final EsignatureService     esignatureService;
     private final RecordNumberGenerator recordNumberGenerator;
     private final QmsRecordMapper       recordMapper;
     private final AuditValueSerializer  auditSerializer;
@@ -114,6 +116,11 @@ public class IncidentService {
     @Transactional
     public IncidentResponse transition(Long id, WorkflowRequest req) {
         Incident i = findById(id);
+        esignatureService.requireIfTerminal(
+                req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
+                req.getSignaturePassword(), req.getSignatureMeaning(),
+                com.qms.common.enums.QmsRecordType.INCIDENT.name(),
+                i.getId(), i.getRecordNumber(), req.getComment());
         workflowEngine.transition(i, req.getTargetStatus(), req.getComment());
         return toResponse(incidentRepository.save(i));
     }

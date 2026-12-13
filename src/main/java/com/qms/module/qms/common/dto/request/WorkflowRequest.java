@@ -19,4 +19,16 @@ public class WorkflowRequest {
     @Size(max = 1000, message = "Comment must not exceed 1000 characters")
     @Schema(description = "Mandatory comment explaining the transition reason — captured in the audit history with timestamp")
     private String comment;
+
+    /**
+     * 21 CFR Part 11 §11.200(a)(1)(ii) second-factor password challenge.
+     * Required when the target status demands an e-signature
+     * (APPROVED / CLOSED / REJECTED and similar terminal/decision states).
+     */
+    @Schema(description = "Current user's password — required for e-signed terminal transitions.")
+    private String signaturePassword;
+
+    @Schema(description = "Declared meaning of the signature: APPROVAL | REVIEW | AUTHORSHIP | RESPONSIBILITY | VERIFICATION | REJECTION.",
+            example = "APPROVAL")
+    private String signatureMeaning;
 }
