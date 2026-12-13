@@ -50,4 +50,21 @@ public class PasswordPolicyRequest {
     @NotNull(message = "effectiveDate is required")
     @Schema(description = "Date from which this policy becomes active (ISO-8601 date)", example = "2026-05-01")
     private LocalDate effectiveDate;
+
+    // ── Block #14 — depth additions. ───────────────────────────
+
+    @Schema(description = "Reject common passwords from the embedded list.", example = "true")
+    private Boolean dictionaryCheck;
+
+    @Min(value = 0, message = "gracePeriodDays cannot be negative")
+    @Schema(description = "After expiry, allow login for N more days with a warning banner.", example = "7")
+    private Integer gracePeriodDays;
+
+    @Min(value = 1, message = "lockoutMinutes must be at least 1")
+    @Schema(description = "Minutes an account stays locked after reaching numberOfLoginAttempts.", example = "15")
+    private Integer lockoutMinutes;
+
+    @Min(value = 0, message = "minStrengthScore cannot be negative")
+    @Schema(description = "Composition score band 0-4 required. 0 disables.", example = "3")
+    private Integer minStrengthScore;
 }

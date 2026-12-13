@@ -69,4 +69,26 @@ public class PasswordPolicy extends BaseEntity {
     /** The calendar date on which this policy becomes the active policy. */
     @Column(name = "effective_date", nullable = false)
     private LocalDate effectiveDate;
+
+    // ── Block #14 — depth additions. ────────────────────────────
+
+    /** Reject the embedded common-password list. */
+    @Column(name = "dictionary_check", nullable = false)
+    @Builder.Default
+    private boolean dictionaryCheck = true;
+
+    /** After expiry, allow login for N more days (banner shown in UI). */
+    @Column(name = "grace_period_days", nullable = false)
+    @Builder.Default
+    private int gracePeriodDays = 0;
+
+    /** Minutes to keep an account locked once numberOfLoginAttempts is hit. */
+    @Column(name = "lockout_minutes", nullable = false)
+    @Builder.Default
+    private int lockoutMinutes = 15;
+
+    /** Composition score band 0-4. 0 disables the check. */
+    @Column(name = "min_strength_score", nullable = false)
+    @Builder.Default
+    private int minStrengthScore = 0;
 }

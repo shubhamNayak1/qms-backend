@@ -21,6 +21,10 @@ public class PasswordPolicyResponse {
     private int       validPeriod;
     private int       previousPasswordAttemptTrack;
     private LocalDate effectiveDate;
+    private boolean   dictionaryCheck;
+    private int       gracePeriodDays;
+    private int       lockoutMinutes;
+    private int       minStrengthScore;
 
     /** True when this policy's effectiveDate is today or in the past */
     private boolean   isActive;

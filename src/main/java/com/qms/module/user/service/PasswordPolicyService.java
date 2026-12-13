@@ -73,6 +73,10 @@ public class PasswordPolicyService {
                 .validPeriod(req.getValidPeriod())
                 .previousPasswordAttemptTrack(req.getPreviousPasswordAttemptTrack())
                 .effectiveDate(req.getEffectiveDate())
+                .dictionaryCheck(req.getDictionaryCheck() == null ? true : req.getDictionaryCheck())
+                .gracePeriodDays(req.getGracePeriodDays() == null ? 0 : req.getGracePeriodDays())
+                .lockoutMinutes(req.getLockoutMinutes() == null ? 15 : req.getLockoutMinutes())
+                .minStrengthScore(req.getMinStrengthScore() == null ? 0 : req.getMinStrengthScore())
                 .build();
 
         PasswordPolicy saved = policyRepository.save(policy);
@@ -98,6 +102,10 @@ public class PasswordPolicyService {
         policy.setValidPeriod(req.getValidPeriod());
         policy.setPreviousPasswordAttemptTrack(req.getPreviousPasswordAttemptTrack());
         policy.setEffectiveDate(req.getEffectiveDate());
+        if (req.getDictionaryCheck()   != null) policy.setDictionaryCheck(req.getDictionaryCheck());
+        if (req.getGracePeriodDays()   != null) policy.setGracePeriodDays(req.getGracePeriodDays());
+        if (req.getLockoutMinutes()    != null) policy.setLockoutMinutes(req.getLockoutMinutes());
+        if (req.getMinStrengthScore()  != null) policy.setMinStrengthScore(req.getMinStrengthScore());
 
         PasswordPolicy saved = policyRepository.save(policy);
         log.info("Password policy updated: id={}", saved.getId());
@@ -234,6 +242,29 @@ public class PasswordPolicyService {
             throw AppException.badRequest(
                     "Password must contain at least " + policy.getSpecialCharMin() + " special character(s).");
         }
+
+        // Block #14 — dictionary check.
+        if (policy.isDictionaryCheck() && CommonPasswords.contains(password)) {
+            throw AppException.badRequest(
+                    "Password is too common — pick something less guessable.");
+        }
+
+        // Block #14 — composition score band (0=off, 1=has lower, 2=+upper,
+        // 3=+digit, 4=+special, +1 for length ≥ 12). Simple and fast; not a
+        // substitute for zxcvbn but catches "Password1!".
+        if (policy.getMinStrengthScore() > 0) {
+            int score = 0;
+            if (password.chars().anyMatch(Character::isLowerCase)) score++;
+            if (password.chars().anyMatch(Character::isUpperCase)) score++;
+            if (password.chars().anyMatch(Character::isDigit))     score++;
+            if (password.chars().anyMatch(c -> !Character.isLetterOrDigit(c))) score++;
+            if (len >= 12) score++;
+            if (score < policy.getMinStrengthScore()) {
+                throw AppException.badRequest(
+                        "Password strength " + score + " is below the configured minimum "
+                        + policy.getMinStrengthScore() + ".");
+            }
+        }
     }
 
     private PasswordPolicyResponse toResponse(PasswordPolicy p, boolean isActive) {
@@ -249,6 +280,10 @@ public class PasswordPolicyService {
                 .validPeriod(p.getValidPeriod())
                 .previousPasswordAttemptTrack(p.getPreviousPasswordAttemptTrack())
                 .effectiveDate(p.getEffectiveDate())
+                .dictionaryCheck(p.isDictionaryCheck())
+                .gracePeriodDays(p.getGracePeriodDays())
+                .lockoutMinutes(p.getLockoutMinutes())
+                .minStrengthScore(p.getMinStrengthScore())
                 .isActive(isActive)
                 .createdAt(p.getCreatedAt())
                 .updatedAt(p.getUpdatedAt())
@@ -270,6 +305,10 @@ public class PasswordPolicyService {
                 .validPeriod(0)
                 .previousPasswordAttemptTrack(0)
                 .effectiveDate(null)
+                .dictionaryCheck(true)
+                .gracePeriodDays(0)
+                .lockoutMinutes(15)
+                .minStrengthScore(0)
                 .isActive(true)
                 .build();
     }
