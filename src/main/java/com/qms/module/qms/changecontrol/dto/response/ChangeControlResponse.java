@@ -65,4 +65,20 @@ public class ChangeControlResponse extends QmsBaseResponse {
     // Phase 4 Stage 7B — CC# issued at QA review.
     private String                      issuedCcNumber;
     private java.time.LocalDateTime     issuedAt;
+
+    // Phase 4 Stage 7E — CFT selection.
+    private String                      cftMode;
+    private String                      cftGroupCode;
+    private String                      cftGroupName;
+    private String                      cftIndividualDeptIds;
+
+    // Phase 4 Stage 7E — Customer / regulatory notification.
+    private Boolean                     customerNotificationRequired;
+    private String                      customerNotificationEmail;
+    private Boolean                     customerNotificationSent;
+    private java.time.LocalDateTime     customerNotificationSentAt;
+    private Boolean                     regulatoryNotificationRequired;
+    private String                      regulatoryNotificationAuthority;
+    private Boolean                     regulatoryNotificationSent;
+    private java.time.LocalDateTime     regulatoryNotificationSentAt;
 }

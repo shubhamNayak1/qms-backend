@@ -144,4 +144,20 @@ public class ChangeControlController {
         changeControlService.delete(id);
         return ApiResponse.noContent("Change Control deleted");
     }
+
+    /**
+     * Phase 4 Stage 7E — mark customer / regulatory notification sent.
+     *
+     * {@code which} is CUSTOMER or REGULATORY. Flips required+sent=true
+     * and stamps sent-at = now. Idempotent — safe to re-call.
+     */
+    @PostMapping("/{id}/notifications/mark-sent")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Mark a CUSTOMER or REGULATORY notification as sent (stamps sent_at = now)")
+    public ResponseEntity<ApiResponse<ChangeControlResponse>> markNotificationSent(
+            @PathVariable Long id,
+            @RequestParam String which) {
+        return ApiResponse.ok("Notification marked sent",
+                changeControlService.markNotificationSent(id, which));
+    }
 }

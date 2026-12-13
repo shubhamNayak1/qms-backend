@@ -224,6 +224,58 @@ public class ChangeControl extends QmsRecord {
     @Column(name = "issued_at")
     private java.time.LocalDateTime issuedAt;
 
+    // ── Phase 4 Stage 7E — CFT selection ───────────────────────────
+    // GROUP = predefined roster (cft_group_code points at qms_cft_group);
+    // INDIVIDUAL = manual pick, ids land in cft_individual_dept_ids (CSV).
+    // The engine's existing dept-comment fan-out still keys off the
+    // QmsDepartmentComment rows the UI writes per selected dept; these
+    // columns just persist the selection so a reviewer re-opening the
+    // record sees what was picked.
+    @Column(name = "cft_mode", length = 20)
+    private String cftMode;
+
+    @Column(name = "cft_group_code", length = 40)
+    private String cftGroupCode;
+
+    @Column(name = "cft_individual_dept_ids", length = 1000)
+    private String cftIndividualDeptIds;
+
+    // ── Phase 4 Stage 7E — Customer notification ───────────────────
+    // Distinct from customer_comment_required (which routes the workflow
+    // through PENDING_CUSTOMER_COMMENT). This is the POST-approval
+    // obligation to notify downstream customers that the change is live.
+    @Column(name = "customer_notification_required")
+    @Builder.Default
+    private Boolean customerNotificationRequired = false;
+
+    @Column(name = "customer_notification_email", length = 255)
+    private String customerNotificationEmail;
+
+    @Column(name = "customer_notification_sent")
+    @Builder.Default
+    private Boolean customerNotificationSent = false;
+
+    @Column(name = "customer_notification_sent_at")
+    private java.time.LocalDateTime customerNotificationSentAt;
+
+    // ── Phase 4 Stage 7E — Regulatory notification ─────────────────
+    // Distinct from regulatory_submission_* (pre-approval dossier).
+    // This is the POST-approval notification to the regulator that the
+    // change has taken effect.
+    @Column(name = "regulatory_notification_required")
+    @Builder.Default
+    private Boolean regulatoryNotificationRequired = false;
+
+    @Column(name = "regulatory_notification_authority", length = 255)
+    private String regulatoryNotificationAuthority;
+
+    @Column(name = "regulatory_notification_sent")
+    @Builder.Default
+    private Boolean regulatoryNotificationSent = false;
+
+    @Column(name = "regulatory_notification_sent_at")
+    private java.time.LocalDateTime regulatoryNotificationSentAt;
+
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.CHANGE_CONTROL); }
 }

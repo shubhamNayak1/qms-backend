@@ -89,4 +89,22 @@ public class ChangeControlRequest extends QmsBaseRequest {
     // Phase 4 Stage 7A — CC taxonomy (TRackQS Quality System × Subtype).
     private String qualitySystemCode;
     private String ccSubtypeCode;
+
+    // Phase 4 Stage 7E — CFT selection.
+    @Schema(description = "CFT mode: GROUP (use cftGroupCode roster) or INDIVIDUAL (use cftIndividualDeptIds CSV)")
+    private String cftMode;
+    @Schema(description = "CFT group code when cftMode = GROUP (see qms_cft_group)")
+    private String cftGroupCode;
+    @Schema(description = "CSV of department ids when cftMode = INDIVIDUAL")
+    private String cftIndividualDeptIds;
+
+    // Phase 4 Stage 7E — Customer / regulatory notification toggles.
+    private Boolean customerNotificationRequired;
+    private String  customerNotificationEmail;
+    private Boolean customerNotificationSent;
+    private java.time.LocalDateTime customerNotificationSentAt;
+    private Boolean regulatoryNotificationRequired;
+    private String  regulatoryNotificationAuthority;
+    private Boolean regulatoryNotificationSent;
+    private java.time.LocalDateTime regulatoryNotificationSentAt;
 }
