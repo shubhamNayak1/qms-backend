@@ -130,6 +130,21 @@ public class DeviationController {
     }
 
     /**
+     * Phase 4 Stage 7G — complete one investigation phase.
+     * {@code phase} is PROBLEM / CONTAIN / ANALYSE / ACT.
+     */
+    @PostMapping("/{id}/investigation/complete")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Complete one investigation phase (PROBLEM/CONTAIN/ANALYSE/ACT); auto-advances invCurrentPhase")
+    public ResponseEntity<ApiResponse<DeviationResponse>> completeInvestigationPhase(
+            @PathVariable Long id,
+            @RequestParam String phase,
+            @RequestParam String narrative) {
+        return ApiResponse.ok("Investigation phase completed",
+                deviationService.completeInvestigationPhase(id, phase, narrative));
+    }
+
+    /**
      * Phase 4 Stage 7D — repeat-record candidate finder.
      *
      * Returns prior Deviations matching this one on either product batch

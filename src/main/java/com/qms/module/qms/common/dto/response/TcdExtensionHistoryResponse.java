@@ -21,6 +21,9 @@ public class TcdExtensionHistoryResponse {
     private Long          decidedById;
     private LocalDateTime decidedAt;
     private String        decisionRemark;
+    // Phase 4 Stage 7G — approval ladder.
+    private Integer       approvalLevel;
+    private String        requiredApproverTier;
 
     public static TcdExtensionHistoryResponse from(QmsTcdExtensionHistory h) {
         return TcdExtensionHistoryResponse.builder()
@@ -35,6 +38,8 @@ public class TcdExtensionHistoryResponse {
                 .decidedById(h.getDecidedById())
                 .decidedAt(h.getDecidedAt())
                 .decisionRemark(h.getDecisionRemark())
+                .approvalLevel(h.getApprovalLevel())
+                .requiredApproverTier(h.getRequiredApproverTier())
                 .build();
     }
 }

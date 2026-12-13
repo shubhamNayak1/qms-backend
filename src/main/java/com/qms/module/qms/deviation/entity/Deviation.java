@@ -153,6 +153,42 @@ public class Deviation extends QmsRecord {
     @Column(name = "qrm_completed_at")
     private LocalDateTime qrmCompletedAt;
 
+    // ── Phase 4 Stage 7G — Investigation 4-phase tracker ───────────
+    // Every Deviation walks through 4 phases per the reference deck:
+    //   PROBLEM → CONTAIN → ANALYSE → ACT
+    // Each phase carries a narrative + completion stamp. inv_current_phase
+    // tracks the active phase so the UI knows which card to open.
+    @Column(name = "inv_current_phase", length = 20)
+    private String invCurrentPhase;
+
+    @Column(name = "inv_problem_narrative", columnDefinition = "TEXT")
+    private String invProblemNarrative;
+    @Column(name = "inv_problem_completed_at")
+    private LocalDateTime invProblemCompletedAt;
+    @Column(name = "inv_problem_completed_by_name", length = 150)
+    private String invProblemCompletedByName;
+
+    @Column(name = "inv_contain_narrative", columnDefinition = "TEXT")
+    private String invContainNarrative;
+    @Column(name = "inv_contain_completed_at")
+    private LocalDateTime invContainCompletedAt;
+    @Column(name = "inv_contain_completed_by_name", length = 150)
+    private String invContainCompletedByName;
+
+    @Column(name = "inv_analyse_narrative", columnDefinition = "TEXT")
+    private String invAnalyseNarrative;
+    @Column(name = "inv_analyse_completed_at")
+    private LocalDateTime invAnalyseCompletedAt;
+    @Column(name = "inv_analyse_completed_by_name", length = 150)
+    private String invAnalyseCompletedByName;
+
+    @Column(name = "inv_act_narrative", columnDefinition = "TEXT")
+    private String invActNarrative;
+    @Column(name = "inv_act_completed_at")
+    private LocalDateTime invActCompletedAt;
+    @Column(name = "inv_act_completed_by_name", length = 150)
+    private String invActCompletedByName;
+
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.DEVIATION); }
 }

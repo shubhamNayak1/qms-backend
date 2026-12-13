@@ -52,6 +52,36 @@ public class TargetDateExtensionService {
             "INVESTIGATION_DEPTH", "DEPENDENCY", "OTHER"
     );
 
+    /**
+     * Phase 4 Stage 7G — hard cap on extension count. A 4th extension
+     * reads to the regulator as an unmanaged programme, so block it.
+     */
+    private static final int MAX_APPROVAL_LEVEL = 3;
+
+    /** Tier name for the {@code approval_level}-indexed ladder. */
+    private String tierForLevel(int level) {
+        return switch (level) {
+            case 1 -> "HOD";
+            case 2 -> "QA_HEAD";
+            case 3 -> "SITE_HEAD";
+            default -> "QA_HEAD";
+        };
+    }
+
+    /** True when the current user is in the tier required at this level. */
+    private boolean actorMatchesTier(String tier, QmsRecord r) {
+        if (orgSecurity.isSuperAdmin()) return true;
+        return switch (tier == null ? "" : tier) {
+            case "HOD"       -> orgSecurity.isCurrentUserHodOf(r.getDepartmentId())
+                                || orgSecurity.isCurrentUserQaReviewer();
+            case "QA_HEAD"   -> orgSecurity.isCurrentUserQaHead();
+            case "SITE_HEAD" -> orgSecurity.isCurrentUserSiteHead();
+            default          -> orgSecurity.isCurrentUserHodOf(r.getDepartmentId())
+                                || orgSecurity.isCurrentUserQaReviewer()
+                                || orgSecurity.isCurrentUserQaHead();
+        };
+    }
+
     private final QmsRecordLookupService           recordLookup;
     private final OrgSecurityService               orgSecurity;
     private final QmsTcdExtensionHistoryRepository historyRepo;
@@ -77,6 +107,19 @@ public class TargetDateExtensionService {
             throw AppException.conflict(
                     "An extension request is already pending review.");
         }
+
+        // Phase 4 Stage 7G — count prior APPROVED extensions to pick the
+        // next ladder rung. Level = prior approved + 1. Hard-cap at 3.
+        long priorApproved = historyRepo
+                .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByRequestedAtDesc(recordType, recordId)
+                .stream().filter(h -> STATUS_APPROVED.equals(h.getStatus())).count();
+        int nextLevel = (int) priorApproved + 1;
+        if (nextLevel > MAX_APPROVAL_LEVEL) {
+            throw AppException.badRequest(
+                "Extension limit reached — this record already has " + priorApproved +
+                " approved extensions. No further extensions are allowed; file a deviation instead.");
+        }
+        String tier = tierForLevel(nextLevel);
 
         User actor = orgSecurity.currentUser().orElse(null);
         LocalDate previousTarget = r.getTargetCompletionDate();
@@ -107,6 +150,9 @@ public class TargetDateExtensionService {
                     .status(STATUS_PENDING)
                     .requestedById(actor != null ? actor.getId() : -1L)
                     .requestedAt(now)
+                    // Phase 4 Stage 7G — approval ladder metadata.
+                    .approvalLevel(nextLevel)
+                    .requiredApproverTier(tier)
                     .build();
             historyRepo.save(h);
         } catch (Exception e) {
@@ -143,14 +189,29 @@ public class TargetDateExtensionService {
             throw AppException.badRequest("No pending extension request to decide on.");
         }
 
-        // Authoriser: HOD of the record's dept, QA Reviewer/Head, or SUPER_ADMIN.
-        boolean canDecide = orgSecurity.isSuperAdmin()
-                || orgSecurity.isCurrentUserHodOf(r.getDepartmentId())
-                || orgSecurity.isCurrentUserQaReviewer()
-                || orgSecurity.isCurrentUserQaHead();
+        // Phase 4 Stage 7G — approval ladder.
+        // The approver tier is set per level at request time. Fall back
+        // to the open QA-reviewer-OR-HOD rule for legacy rows that
+        // pre-date V91 (no approval_level stamped).
+        var pending = historyRepo
+                .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByRequestedAtDesc(recordType, recordId)
+                .stream().filter(h -> STATUS_PENDING.equals(h.getStatus())).findFirst();
+        String tier = pending.map(QmsTcdExtensionHistory::getRequiredApproverTier).orElse(null);
+        boolean canDecide;
+        if (tier != null && !tier.isBlank()) {
+            canDecide = actorMatchesTier(tier, r);
+        } else {
+            // Legacy / un-ladder-stamped path.
+            canDecide = orgSecurity.isSuperAdmin()
+                    || orgSecurity.isCurrentUserHodOf(r.getDepartmentId())
+                    || orgSecurity.isCurrentUserQaReviewer()
+                    || orgSecurity.isCurrentUserQaHead();
+        }
         if (!canDecide) {
+            Integer level = pending.map(QmsTcdExtensionHistory::getApprovalLevel).orElse(null);
             throw AppException.forbidden(
-                    "Only the HOD, QA Reviewer, or QA Head can decide on an extension request.");
+                    "Extension level " + (level == null ? "?" : level) +
+                    " needs a " + (tier == null ? "HOD/QA" : tier) + " decision.");
         }
 
         User actor = orgSecurity.currentUser().orElse(null);
@@ -176,9 +237,7 @@ public class TargetDateExtensionService {
 
         // Close out the matching PENDING history row for this record, if any.
         try {
-            var pending = historyRepo
-                    .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByRequestedAtDesc(recordType, recordId)
-                    .stream().filter(h -> STATUS_PENDING.equals(h.getStatus())).findFirst();
+            // Reuse the row we already fetched above when still PENDING.
             pending.ifPresent(h -> {
                 h.setStatus(r.getTargetDateExtensionStatus());
                 h.setDecidedById(actor != null ? actor.getId() : null);

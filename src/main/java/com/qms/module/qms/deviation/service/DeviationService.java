@@ -347,6 +347,85 @@ public class DeviationService {
         if (req.getQrmCompletedAt() != null) d.setQrmCompletedAt(req.getQrmCompletedAt());
     }
 
+    /**
+     * Phase 4 Stage 7G — complete one investigation phase.
+     *
+     * {@code phase} is PROBLEM / CONTAIN / ANALYSE / ACT. Stamps the
+     * narrative, completion timestamp, and actor name onto the right
+     * column pair, and advances {@code inv_current_phase} to the next
+     * phase (or CLOSED when ACT is done). Phases must be completed in
+     * order — the service rejects a jump-ahead unless SUPER_ADMIN.
+     */
+    @com.qms.module.audit.annotation.Audited(
+            action = AuditAction.UPDATE, module = AuditModule.DEVIATION,
+            entityType = "Deviation", entityIdArgIndex = 0,
+            description = "Deviation investigation phase completed")
+    @Transactional
+    public DeviationResponse completeInvestigationPhase(Long id, String phase, String narrative) {
+        Deviation d = findById(id);
+        if (d.isTerminal()) {
+            throw AppException.badRequest("Cannot edit investigation on a " + d.getStatus() + " Deviation");
+        }
+        String p = phase == null ? "" : phase.trim().toUpperCase();
+        if (narrative == null || narrative.isBlank()) {
+            throw AppException.badRequest("A phase narrative is required.");
+        }
+        // Order check — don't skip a phase.
+        java.util.List<String> order = java.util.List.of("PROBLEM", "CONTAIN", "ANALYSE", "ACT");
+        int idx = order.indexOf(p);
+        if (idx < 0) {
+            throw AppException.badRequest("phase must be one of PROBLEM / CONTAIN / ANALYSE / ACT");
+        }
+        boolean isSuper = orgSecurity.isSuperAdmin();
+        if (!isSuper) {
+            for (int i = 0; i < idx; i++) {
+                if (!phaseIsComplete(d, order.get(i))) {
+                    throw AppException.badRequest(
+                        "Complete the " + order.get(i) + " phase before advancing to " + p + ".");
+                }
+            }
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String actor = (auth != null && auth.isAuthenticated()) ? auth.getName() : "SYSTEM";
+        LocalDateTime now = LocalDateTime.now();
+        String clean = HtmlSanitizer.sanitize(narrative);
+        switch (p) {
+            case "PROBLEM" -> {
+                d.setInvProblemNarrative(clean);
+                d.setInvProblemCompletedAt(now);
+                d.setInvProblemCompletedByName(actor);
+            }
+            case "CONTAIN" -> {
+                d.setInvContainNarrative(clean);
+                d.setInvContainCompletedAt(now);
+                d.setInvContainCompletedByName(actor);
+            }
+            case "ANALYSE" -> {
+                d.setInvAnalyseNarrative(clean);
+                d.setInvAnalyseCompletedAt(now);
+                d.setInvAnalyseCompletedByName(actor);
+            }
+            case "ACT" -> {
+                d.setInvActNarrative(clean);
+                d.setInvActCompletedAt(now);
+                d.setInvActCompletedByName(actor);
+            }
+            default -> {}
+        }
+        d.setInvCurrentPhase(idx + 1 < order.size() ? order.get(idx + 1) : "COMPLETED");
+        return toResponse(deviationRepository.save(d));
+    }
+
+    private boolean phaseIsComplete(Deviation d, String phase) {
+        return switch (phase) {
+            case "PROBLEM" -> d.getInvProblemCompletedAt() != null;
+            case "CONTAIN" -> d.getInvContainCompletedAt() != null;
+            case "ANALYSE" -> d.getInvAnalyseCompletedAt() != null;
+            case "ACT"     -> d.getInvActCompletedAt() != null;
+            default        -> false;
+        };
+    }
+
     private DeviationResponse toResponse(Deviation d) {
         DeviationResponse r = new DeviationResponse();
         recordMapper.applyResponse(d, r);
@@ -384,6 +463,21 @@ public class DeviationService {
         r.setQrmReference(d.getQrmReference());
         r.setQrmOutcome(d.getQrmOutcome());
         r.setQrmCompletedAt(d.getQrmCompletedAt());
+
+        // Phase 4 Stage 7G — investigation 4-phase tracker.
+        r.setInvCurrentPhase(d.getInvCurrentPhase());
+        r.setInvProblemNarrative(d.getInvProblemNarrative());
+        r.setInvProblemCompletedAt(d.getInvProblemCompletedAt());
+        r.setInvProblemCompletedByName(d.getInvProblemCompletedByName());
+        r.setInvContainNarrative(d.getInvContainNarrative());
+        r.setInvContainCompletedAt(d.getInvContainCompletedAt());
+        r.setInvContainCompletedByName(d.getInvContainCompletedByName());
+        r.setInvAnalyseNarrative(d.getInvAnalyseNarrative());
+        r.setInvAnalyseCompletedAt(d.getInvAnalyseCompletedAt());
+        r.setInvAnalyseCompletedByName(d.getInvAnalyseCompletedByName());
+        r.setInvActNarrative(d.getInvActNarrative());
+        r.setInvActCompletedAt(d.getInvActCompletedAt());
+        r.setInvActCompletedByName(d.getInvActCompletedByName());
         return r;
     }
 }

@@ -41,4 +41,19 @@ public class DeviationResponse extends QmsBaseResponse {
     private String        qrmReference;
     private String        qrmOutcome;
     private LocalDateTime qrmCompletedAt;
+
+    // Phase 4 Stage 7G — Investigation 4-phase tracker.
+    private String        invCurrentPhase;
+    private String        invProblemNarrative;
+    private LocalDateTime invProblemCompletedAt;
+    private String        invProblemCompletedByName;
+    private String        invContainNarrative;
+    private LocalDateTime invContainCompletedAt;
+    private String        invContainCompletedByName;
+    private String        invAnalyseNarrative;
+    private LocalDateTime invAnalyseCompletedAt;
+    private String        invAnalyseCompletedByName;
+    private String        invActNarrative;
+    private LocalDateTime invActCompletedAt;
+    private String        invActCompletedByName;
 }

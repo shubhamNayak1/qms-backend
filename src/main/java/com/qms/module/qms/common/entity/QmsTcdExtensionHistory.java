@@ -64,4 +64,13 @@ public class QmsTcdExtensionHistory extends BaseEntity {
 
     @Column(name = "decision_remark", columnDefinition = "TEXT")
     private String decisionRemark;
+
+    // ── Phase 4 Stage 7G — approval ladder ────────────────────────
+    /** 1, 2 or 3 — which extension attempt on this record. */
+    @Column(name = "approval_level")
+    private Integer approvalLevel;
+
+    /** HOD / QA_HEAD / SITE_HEAD — the tier whose decision counts. */
+    @Column(name = "required_approver_tier", length = 30)
+    private String requiredApproverTier;
 }
