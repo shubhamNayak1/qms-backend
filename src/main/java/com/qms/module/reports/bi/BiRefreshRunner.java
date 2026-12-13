@@ -35,6 +35,7 @@ public class BiRefreshRunner {
             em.createNativeQuery("REFRESH MATERIALIZED VIEW bi_qms_records").executeUpdate();
             em.createNativeQuery("REFRESH MATERIALIZED VIEW bi_qms_monthly").executeUpdate();
             em.createNativeQuery("REFRESH MATERIALIZED VIEW bi_qms_dept_load").executeUpdate();
+            em.createNativeQuery("REFRESH MATERIALIZED VIEW bi_risk_trending").executeUpdate();
             log.info("BI views refreshed in {} ms", System.currentTimeMillis() - t0);
         } catch (Exception e) {
             log.warn("BI refresh failed: {}", e.getMessage());

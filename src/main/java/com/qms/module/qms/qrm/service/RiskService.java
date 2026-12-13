@@ -152,6 +152,66 @@ public class RiskService {
         return saved;
     }
 
+    // ── Closure status (Phase 4 Stage 10F) ──
+
+    /**
+     * Returns a derived closure state so the UI stops showing "pending from
+     * QA" for every MITIGATING risk. The real waiter depends on whether
+     * any mitigation is still open:
+     *
+     *   CLOSED           — status = CLOSED
+     *   ACCEPTED         — status = ACCEPTED (register entry, no action)
+     *   MITIGATION_OPEN  — one or more controls with completed_at IS NULL
+     *   PENDING_REVIEW   — all controls done but no CLOSED review yet
+     *   OPEN             — status = OPEN with no controls yet
+     *
+     * The ``pendingWith`` field names the owner so the FE can show
+     * "Waiting on: &lt;name&gt;". For PENDING_REVIEW it falls back to the
+     * risk's ownerName (QA by convention); for MITIGATION_OPEN it picks
+     * the oldest open control's owner_name.
+     */
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Object> closureStatus(Long riskId) {
+        Risk risk = get(riskId);
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("riskId", riskId);
+        out.put("storedStatus", risk.getStatus() == null ? null : risk.getStatus().name());
+        out.put("riskLevel", risk.getRiskLevel() == null ? null : risk.getRiskLevel().name());
+
+        if (risk.getStatus() == Risk.Status.CLOSED) {
+            out.put("derivedStatus", "CLOSED");
+            out.put("pendingWith", null);
+            return out;
+        }
+        if (risk.getStatus() == Risk.Status.ACCEPTED) {
+            out.put("derivedStatus", "ACCEPTED");
+            out.put("pendingWith", risk.getOwnerName());
+            return out;
+        }
+
+        List<RiskControl> ctrls = controlRepo.findAllByRiskIdAndIsDeletedFalseOrderByIdAsc(riskId);
+        RiskControl oldestOpen = ctrls.stream()
+                .filter(c -> c.getCompletedAt() == null)
+                .findFirst().orElse(null);
+
+        if (oldestOpen != null) {
+            out.put("derivedStatus", "MITIGATION_OPEN");
+            out.put("pendingWith", oldestOpen.getOwnerName());
+            out.put("pendingControlId", oldestOpen.getId());
+            return out;
+        }
+
+        if (!ctrls.isEmpty()) {
+            out.put("derivedStatus", "PENDING_REVIEW");
+            out.put("pendingWith", risk.getOwnerName()); // QA / risk owner
+            return out;
+        }
+
+        out.put("derivedStatus", "OPEN");
+        out.put("pendingWith", risk.getOwnerName());
+        return out;
+    }
+
     // ── Helpers ──
 
     private String nextRiskNumber(LocalDate today) {

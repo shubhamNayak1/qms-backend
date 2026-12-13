@@ -1,0 +1,23 @@
+package com.qms.module.reports.mgmtreview.repository;
+
+import com.qms.module.reports.mgmtreview.entity.ManagementReview;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+public interface ManagementReviewRepository extends JpaRepository<ManagementReview, Long> {
+
+    List<ManagementReview> findAllByIsDeletedFalseOrderByPeriodToDesc();
+
+    Optional<ManagementReview> findByIdAndIsDeletedFalse(Long id);
+
+    long countByReportNumberStartingWith(String prefix);
+
+    @Query("SELECT m FROM ManagementReview m " +
+           "WHERE m.isDeleted = FALSE AND m.kind = com.qms.module.reports.mgmtreview.entity.ManagementReview.Kind.MONTHLY " +
+           "AND m.periodFrom = :periodFrom AND m.periodTo = :periodTo")
+    Optional<ManagementReview> findMonthlyForPeriod(LocalDate periodFrom, LocalDate periodTo);
+}

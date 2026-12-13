@@ -61,6 +61,16 @@ public class RiskController {
         return ApiResponse.noContent("Risk removed");
     }
 
+    /**
+     * Phase 4 Stage 10F — derived closure status so the UI can show the
+     * real waiter instead of a blanket "pending from QA".
+     */
+    @GetMapping("/{id}/closure-status")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> closureStatus(@PathVariable Long id) {
+        return ApiResponse.ok(service.closureStatus(id));
+    }
+
     // ── Controls ──
 
     @GetMapping("/{id}/controls")

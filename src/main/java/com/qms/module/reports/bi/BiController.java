@@ -62,4 +62,24 @@ public class BiController {
                 "FROM bi_qms_dept_load ORDER BY department_id, record_type").getResultList();
         return ApiResponse.ok(rows);
     }
+
+    /**
+     * Phase 4 Stage 10C — longitudinal risk trending. One row per
+     * (month, risk_level) across open risks. The FE draws a stacked-area
+     * chart from this to show how the register's risk-level mix shifts
+     * over time (goal: shrinking HIGH/CRITICAL area month over month).
+     */
+    @GetMapping("/risk-trending")
+    @PreAuthorize("isAuthenticated()")
+    @Transactional(readOnly = true)
+    @SuppressWarnings("unchecked")
+    public ResponseEntity<ApiResponse<List<Object[]>>> riskTrending() {
+        List<Object[]> rows = em.createNativeQuery(
+                "SELECT month, risk_level, n, avg_rpn, max_rpn " +
+                "FROM bi_risk_trending ORDER BY month DESC, " +
+                "CASE risk_level WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 " +
+                "                WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END"
+        ).getResultList();
+        return ApiResponse.ok(rows);
+    }
 }
