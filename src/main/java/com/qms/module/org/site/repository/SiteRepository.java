@@ -7,7 +7,10 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
-@Repository
+// Explicit bean name — the earlier com.qms.module.org.repository.SiteRepository
+// would otherwise register under the same default name ("siteRepository") and
+// Spring Data refuses to override. Mirror of the service/controller renames.
+@Repository("multiSiteRepository")
 public interface SiteRepository extends JpaRepository<Site, Long> {
     List<Site> findAllByIsDeletedFalseOrderByNameAsc();
     Optional<Site> findByIdAndIsDeletedFalse(Long id);

@@ -4,7 +4,11 @@ import com.qms.common.base.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
 
-@Entity
+// Phase 3 #12 multi-site entity. Explicit JPA name — the original
+// com.qms.module.org.entity.Site (mapped to "sites" table) would
+// otherwise share the default entity name "Site" and Hibernate
+// refuses to register two entities with the same name.
+@Entity(name = "MultiSite")
 @Table(name = "qms_site")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Site extends BaseEntity {
