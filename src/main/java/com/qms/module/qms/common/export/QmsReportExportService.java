@@ -69,6 +69,8 @@ public class QmsReportExportService {
     private EntityManager em;
 
     private final OrgSecurityService orgSecurity;
+    // Phase 4 Stage 9G — admin-editable PDF template per module.
+    private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfTemplateService;
 
     @Value("${qms.pdf.watermark-enabled:true}")
     private boolean watermarkEnabled;
@@ -112,7 +114,7 @@ public class QmsReportExportService {
                 str(r[6]), trim(str(r[7]), 80)
         )).toList();
 
-        return writeTable(format,
+        return writeTable(format, recordType,
                 recordType + " · Change-log report (" + dFrom + " → " + dTo + ")",
                 cols, stringRows);
     }
@@ -136,7 +138,7 @@ public class QmsReportExportService {
                 List.of("Record #", "Status", "Assignee", "Days open"),
                 oldestOpen(table)));
 
-        return writeSummary(format, recordType + " · Summary report", sections);
+        return writeSummary(format, recordType, recordType + " · Summary report", sections);
     }
 
     public String filename(String recordType, Report report, Format format) {
@@ -177,11 +179,11 @@ public class QmsReportExportService {
 
     // ─── Writers ──────────────────────────────────────────────
 
-    private byte[] writeTable(Format format, String title,
+    private byte[] writeTable(Format format, String recordType, String title,
                               List<String> cols, List<List<String>> rows) {
         try {
             return switch (format) {
-                case PDF  -> toPdf(title, List.of(new Section(null, cols, rows)));
+                case PDF  -> toPdf(recordType, title, List.of(new Section(null, cols, rows)));
                 case XLSX -> toXlsx(title, List.of(new Section(null, cols, rows)));
                 case CSV  -> toCsv(cols, rows);
             };
@@ -190,10 +192,10 @@ public class QmsReportExportService {
         }
     }
 
-    private byte[] writeSummary(Format format, String title, List<Section> sections) {
+    private byte[] writeSummary(Format format, String recordType, String title, List<Section> sections) {
         try {
             return switch (format) {
-                case PDF  -> toPdf(title, sections);
+                case PDF  -> toPdf(recordType, title, sections);
                 case XLSX -> toXlsx(title, sections);
                 case CSV  -> toCsvSections(sections);
             };
@@ -202,7 +204,9 @@ public class QmsReportExportService {
         }
     }
 
-    private byte[] toPdf(String title, List<Section> sections) throws IOException {
+    private byte[] toPdf(String recordType, String title, List<Section> sections) throws IOException {
+        // Phase 4 Stage 9G — admin-editable PDF template for this module.
+        var tpl = pdfTemplateService.resolve(recordType);
         try (ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
             Document doc = new Document(PageSize.A4.rotate(), 36, 36, 56, 36);
             PdfWriter writer = PdfWriter.getInstance(doc, buf);
@@ -212,9 +216,35 @@ public class QmsReportExportService {
             }
             doc.open();
             Font titleFont   = new Font(Font.HELVETICA, 14, Font.BOLD, new Color(33, 33, 33));
+            Font subtitleFont = new Font(Font.HELVETICA, 10, Font.ITALIC, new Color(96, 96, 96));
             Font sectionFont = new Font(Font.HELVETICA, 11, Font.BOLD, new Color(63, 81, 181));
             Font headerFont  = new Font(Font.HELVETICA, 9,  Font.BOLD, Color.WHITE);
             Font cellFont    = new Font(Font.HELVETICA, 9,  Font.NORMAL, new Color(33, 33, 33));
+            Font footerFont  = new Font(Font.HELVETICA, 8,  Font.NORMAL, new Color(120, 120, 120));
+
+            // Cover page (optional, admin-controlled per module).
+            if (Boolean.TRUE.equals(tpl.getIncludeCover())
+                    && tpl.getCoverTitle() != null && !tpl.getCoverTitle().isBlank()) {
+                Paragraph cover = new Paragraph(tpl.getCoverTitle(),
+                        new Font(Font.HELVETICA, 22, Font.BOLD, new Color(33, 33, 33)));
+                cover.setAlignment(Element.ALIGN_CENTER);
+                cover.setSpacingBefore(80f);
+                cover.setSpacingAfter(16f);
+                doc.add(cover);
+                if (tpl.getCoverSubtitle() != null && !tpl.getCoverSubtitle().isBlank()) {
+                    Paragraph sub = new Paragraph(tpl.getCoverSubtitle(), subtitleFont);
+                    sub.setAlignment(Element.ALIGN_CENTER);
+                    doc.add(sub);
+                }
+                doc.newPage();
+            }
+
+            // Header line (admin-editable).
+            if (tpl.getHeaderLine() != null && !tpl.getHeaderLine().isBlank()) {
+                Paragraph h = new Paragraph(tpl.getHeaderLine(), subtitleFont);
+                h.setSpacingAfter(6f);
+                doc.add(h);
+            }
 
             Paragraph t = new Paragraph(title, titleFont);
             t.setSpacingAfter(10f);
@@ -255,6 +285,13 @@ public class QmsReportExportService {
                     tbl.addCell(empty);
                 }
                 doc.add(tbl);
+            }
+            // Footer line (admin-editable).
+            if (tpl.getFooterLine() != null && !tpl.getFooterLine().isBlank()) {
+                Paragraph f = new Paragraph(tpl.getFooterLine(), footerFont);
+                f.setAlignment(Element.ALIGN_CENTER);
+                f.setSpacingBefore(14f);
+                doc.add(f);
             }
             doc.close();
             return buf.toByteArray();
