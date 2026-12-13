@@ -53,6 +53,9 @@ public class QmsWorkflowEngine {
     // Batch C RED-5 — dept attachments now spawn per action-item.
     private final com.qms.module.qms.common.repository.QmsDepartmentActionItemRepository
             deptActionItemRepository;
+    // Phase 4 Stage 2 — consults the Phase 3 #16 workflow-designer store
+    // first, falls back to the hard-coded WorkflowTransition graph.
+    private final WorkflowRuleResolver              workflowRules;
 
     private static final TypeReference<List<StatusHistoryEntry>> HISTORY_TYPE =
             new TypeReference<>() {};
@@ -96,9 +99,9 @@ public class QmsWorkflowEngine {
         boolean isReturn = isReturnToPriorStage(record, newStatus)
                 && !isTerminalStatus(newStatus);
         if (!isReturn
-                && !WorkflowTransition.isAllowed(record.getRecordType(), current, newStatus)) {
+                && !workflowRules.isAllowed(record.getRecordType(), current, newStatus)) {
             throw AppException.badRequest(
-                    WorkflowTransition.transitionError(record.getRecordType(), current, newStatus));
+                    workflowRules.transitionError(record.getRecordType(), current, newStatus));
         }
         // ── Positional authorisation ─────────────────────────────
         // Beyond the graph rules, the actor must hold the structural role
@@ -117,6 +120,10 @@ public class QmsWorkflowEngine {
             requirePosition(record, current, QmsStatus.DRAFT);
         } else {
             requirePosition(record, current, newStatus);
+            // Phase 4 Stage 2 — if an active designer definition supplies a
+            // role_gate on this transition, enforce it alongside the position
+            // gate. No-op when no store row exists or role_gate is empty.
+            workflowRules.enforceStoreRoleGate(record.getRecordType(), current, newStatus);
         }
 
         // ── Cross-cutting state guards ───────────────────────────
@@ -375,7 +382,7 @@ public class QmsWorkflowEngine {
      * For optional branches, callers must use transition() with an explicit targetStatus.
      */
     public void approve(QmsRecord record, String comment) {
-        QmsStatus target = WorkflowTransition
+        QmsStatus target = workflowRules
                 .primaryApprovalTarget(record.getRecordType(), record.getStatus())
                 .orElseThrow(() -> AppException.badRequest(
                         "No primary approval path defined from " + record.getStatus() +
@@ -387,7 +394,7 @@ public class QmsWorkflowEngine {
      * Reject — moves to REJECTED from any pending state.
      */
     public void reject(QmsRecord record, String comment) {
-        if (!WorkflowTransition.isAllowed(record.getRecordType(), record.getStatus(), QmsStatus.REJECTED)) {
+        if (!workflowRules.isAllowed(record.getRecordType(), record.getStatus(), QmsStatus.REJECTED)) {
             throw AppException.badRequest(
                     "Cannot reject a record in status " + record.getStatus());
         }
@@ -405,10 +412,10 @@ public class QmsWorkflowEngine {
      * mandatory verification audit data.
      */
     public void close(QmsRecord record, String comment) {
-        if (!WorkflowTransition.isAllowed(record.getRecordType(), record.getStatus(), QmsStatus.CLOSED)) {
+        if (!workflowRules.isAllowed(record.getRecordType(), record.getStatus(), QmsStatus.CLOSED)) {
             throw AppException.badRequest(
                     "Cannot close a record in status " + record.getStatus() +
-                    ". Allowed transitions: " + WorkflowTransition.allowedFrom(record.getRecordType(), record.getStatus()));
+                    ". Allowed transitions: " + workflowRules.allowedFrom(record.getRecordType(), record.getStatus()));
         }
         requireVerificationFieldsFilled(record);
         transition(record, QmsStatus.CLOSED, comment);

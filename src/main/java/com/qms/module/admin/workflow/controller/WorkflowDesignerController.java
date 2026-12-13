@@ -4,6 +4,9 @@ import com.qms.common.response.ApiResponse;
 import com.qms.module.admin.workflow.entity.WorkflowDefinition;
 import com.qms.module.admin.workflow.entity.WorkflowTransition;
 import com.qms.module.admin.workflow.service.WorkflowDesignerService;
+import com.qms.common.enums.QmsRecordType;
+import com.qms.common.enums.QmsStatus;
+import com.qms.module.qms.common.workflow.WorkflowRuleResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,6 +25,7 @@ import java.util.List;
 public class WorkflowDesignerController {
 
     private final WorkflowDesignerService service;
+    private final WorkflowRuleResolver    rules;
 
     @GetMapping
     @PreAuthorize("hasRole('SUPER_ADMIN')")
@@ -74,5 +78,29 @@ public class WorkflowDesignerController {
     @Operation(summary = "Read-only: the active definition for a record type, if any")
     public ResponseEntity<ApiResponse<WorkflowDefinition>> active(@PathVariable String recordType) {
         return ApiResponse.ok(service.activeFor(recordType).orElse(null));
+    }
+
+    public record EffectiveRule(
+            String source,                      // STORE or HARDCODED
+            String recordType,
+            String fromStatus,
+            java.util.Set<String> allowedNext,
+            String primaryForward) {}
+
+    @GetMapping("/effective/{recordType}/{fromStatus}")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Shows which rule source (STORE vs HARDCODED) is live for a (recordType, fromStatus) and what it permits.")
+    public ResponseEntity<ApiResponse<EffectiveRule>> effective(@PathVariable String recordType,
+                                                                  @PathVariable String fromStatus) {
+        QmsRecordType type = QmsRecordType.valueOf(recordType);
+        QmsStatus     from = QmsStatus.valueOf(fromStatus);
+        return ApiResponse.ok(new EffectiveRule(
+                rules.effectiveSource(type, from).name(),
+                type.name(),
+                from.name(),
+                rules.allowedFrom(type, from).stream().map(Enum::name)
+                     .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new)),
+                rules.primaryApprovalTarget(type, from).map(Enum::name).orElse(null)
+        ));
     }
 }

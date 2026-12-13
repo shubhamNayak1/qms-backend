@@ -8,7 +8,8 @@ import com.qms.module.qms.common.dto.request.QmsBaseRequest;
 import com.qms.module.qms.common.dto.response.QmsBaseResponse;
 import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.common.workflow.StatusHistoryEntry;
-import com.qms.module.qms.common.workflow.WorkflowTransition;
+import com.qms.module.qms.common.workflow.WorkflowRuleResolver;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -19,7 +20,13 @@ import java.util.List;
  * the same field-mapping code in every mapper class.
  */
 @Component
+@RequiredArgsConstructor
 public class QmsRecordMapper {
+
+    // Phase 4 Stage 2 — same resolver the engine uses, so the UI's
+    // "Allowed next statuses" and the engine's own validation stay in
+    // lockstep when an admin-authored workflow is active.
+    private final WorkflowRuleResolver workflowRules;
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule());
@@ -110,7 +117,7 @@ public class QmsRecordMapper {
         response.setTargetDateExtensionDecidedById(record.getTargetDateExtensionDecidedById());
         response.setTargetDateExtensionDecidedAt(record.getTargetDateExtensionDecidedAt());
         response.setOverdue(record.isOverdue());
-        response.setAllowedTransitions(WorkflowTransition.allowedFrom(record.getRecordType(), record.getStatus()));
+        response.setAllowedTransitions(workflowRules.allowedFrom(record.getRecordType(), record.getStatus()));
         response.setResendCount(record.getResendCount());
         response.setStatusHistory(deserializeHistory(record.getStatusHistory()));
         response.setCreatedAt(record.getCreatedAt());
