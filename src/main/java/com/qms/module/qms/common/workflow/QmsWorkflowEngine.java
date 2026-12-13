@@ -807,6 +807,31 @@ public class QmsWorkflowEngine {
             || s == QmsStatus.EFFECTIVENESS_VERIFIED;
     }
 
+    /**
+     * Phase 4 Stage 8H — write a REASSIGN marker to status history.
+     * Status is unchanged; fromStatus == toStatus == current status,
+     * comment carries the "oldOwner → newOwner" trail plus the admin
+     * reason so the history UI shows the swap alongside other events.
+     */
+    public void appendReassignHistory(QmsRecord record,
+                                      String previousOwner,
+                                      String newOwner,
+                                      String reason) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String username = (auth != null && auth.isAuthenticated()) ? auth.getName() : "SYSTEM";
+
+        String label = "[REASSIGN] " + previousOwner + " → " + newOwner
+                + (reason != null ? " — " + reason : "");
+        List<StatusHistoryEntry> history = deserializeHistory(record.getStatusHistory());
+        history.add(StatusHistoryEntry.of(record.getStatus(), record.getStatus(),
+                username, null, label));
+        record.setStatusHistory(serializeHistory(history));
+
+        log.info("QMS reassign: {} {} {} → {} by {} (reason: {})",
+                record.getRecordType(), record.getRecordNumber(),
+                previousOwner, newOwner, username, reason);
+    }
+
     // ── Internals ─────────────────────────────────────────────
 
     private void applyTransition(QmsRecord record, QmsStatus from,

@@ -38,11 +38,14 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class QmsBulkActionService {
 
-    private final CapaRepository       capaRepo;
-    private final DeviationRepository  deviationRepo;
-    private final IncidentRepository   incidentRepo;
-    private final UserRepository       userRepo;
-    private final QmsWorkflowEngine    workflowEngine;
+    private final CapaRepository                                                 capaRepo;
+    private final DeviationRepository                                            deviationRepo;
+    private final IncidentRepository                                             incidentRepo;
+    // Phase 4 Stage 8H — per-record owner swap now covers CC + MC too.
+    private final com.qms.module.qms.changecontrol.repository.ChangeControlRepository changeControlRepo;
+    private final com.qms.module.qms.complaint.repository.MarketComplaintRepository  marketComplaintRepo;
+    private final UserRepository                                                 userRepo;
+    private final QmsWorkflowEngine                                              workflowEngine;
 
     public BulkActionResult run(String recordType, BulkActionRequest req) {
         BulkActionResult out = BulkActionResult.builder().build();
@@ -71,10 +74,24 @@ public class QmsBulkActionService {
             case "REASSIGN" -> {
                 Long newId = req.getReassignToUserId();
                 if (newId == null) throw new IllegalArgumentException("reassignToUserId is required.");
+                if (req.getComment() == null || req.getComment().isBlank()) {
+                    // Phase 4 Stage 8H — audit reason is mandatory for a
+                    // per-record owner swap so the trail explains WHY,
+                    // not just WHO.
+                    throw new IllegalArgumentException("A reassign reason (comment) is required.");
+                }
                 User u = userRepo.findById(newId)
                         .orElseThrow(() -> new IllegalArgumentException("Reassignee " + newId + " not found."));
+
+                String previousOwner = rec.getAssignedToName() == null ? "—" : rec.getAssignedToName();
                 rec.setAssignedToId(u.getId());
                 rec.setAssignedToName(u.getFullName());
+
+                // Write a status-history entry so the audit UI shows the
+                // reassignment next to other transitions. Status is
+                // unchanged; action is REASSIGN.
+                workflowEngine.appendReassignHistory(rec, previousOwner, u.getFullName(), req.getComment());
+
                 saveRecord(recordType, rec);
             }
             default -> throw new IllegalArgumentException("Unknown bulk action: " + req.getAction());
@@ -83,19 +100,23 @@ public class QmsBulkActionService {
 
     private QmsRecord loadRecord(String recordType, Long id) {
         return switch (recordType) {
-            case "CAPA"      -> capaRepo.findById(id).orElseThrow(() -> rowMissing(recordType, id));
-            case "DEVIATION" -> deviationRepo.findById(id).orElseThrow(() -> rowMissing(recordType, id));
-            case "INCIDENT"  -> incidentRepo.findById(id).orElseThrow(() -> rowMissing(recordType, id));
-            default          -> throw new IllegalArgumentException("Record type not supported: " + recordType);
+            case "CAPA"             -> capaRepo.findById(id).orElseThrow(() -> rowMissing(recordType, id));
+            case "DEVIATION"        -> deviationRepo.findById(id).orElseThrow(() -> rowMissing(recordType, id));
+            case "INCIDENT"         -> incidentRepo.findById(id).orElseThrow(() -> rowMissing(recordType, id));
+            case "CHANGE_CONTROL"   -> changeControlRepo.findById(id).orElseThrow(() -> rowMissing(recordType, id));
+            case "MARKET_COMPLAINT" -> marketComplaintRepo.findById(id).orElseThrow(() -> rowMissing(recordType, id));
+            default                 -> throw new IllegalArgumentException("Record type not supported: " + recordType);
         };
     }
 
     private void saveRecord(String recordType, QmsRecord r) {
         switch (recordType) {
-            case "CAPA"      -> capaRepo.save((Capa) r);
-            case "DEVIATION" -> deviationRepo.save((Deviation) r);
-            case "INCIDENT"  -> incidentRepo.save((Incident) r);
-            default          -> throw new IllegalArgumentException("Record type not supported: " + recordType);
+            case "CAPA"             -> capaRepo.save((Capa) r);
+            case "DEVIATION"        -> deviationRepo.save((Deviation) r);
+            case "INCIDENT"         -> incidentRepo.save((Incident) r);
+            case "CHANGE_CONTROL"   -> changeControlRepo.save((com.qms.module.qms.changecontrol.entity.ChangeControl) r);
+            case "MARKET_COMPLAINT" -> marketComplaintRepo.save((com.qms.module.qms.complaint.entity.MarketComplaint) r);
+            default                 -> throw new IllegalArgumentException("Record type not supported: " + recordType);
         }
     }
 
