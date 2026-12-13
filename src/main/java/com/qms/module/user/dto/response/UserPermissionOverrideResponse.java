@@ -17,4 +17,6 @@ public class UserPermissionOverrideResponse {
     private String        grantedBy;
     private LocalDateTime grantedAt;
     private String        reason;
+    private LocalDateTime expiresAt;
+    private Boolean       expired;    // computed server-side for display
 }

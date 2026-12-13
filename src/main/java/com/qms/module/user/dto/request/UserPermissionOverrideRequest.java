@@ -19,4 +19,7 @@ public class UserPermissionOverrideRequest {
 
     @Schema(description = "Audit reason captured on the row.")
     private String reason;
+
+    @Schema(description = "Optional expiry (ISO-8601). NULL = permanent. Overrides past this time are ignored at login.")
+    private java.time.LocalDateTime expiresAt;
 }

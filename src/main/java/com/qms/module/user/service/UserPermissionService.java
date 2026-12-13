@@ -101,6 +101,7 @@ public class UserPermissionService {
         row.setGrantedBy(actor);
         row.setGrantedAt(LocalDateTime.now());
         row.setReason(req.getReason());
+        row.setExpiresAt(req.getExpiresAt());
         return toResponse(userPermissionRepository.save(row), perm);
     }
 
@@ -130,6 +131,9 @@ public class UserPermissionService {
                 .grantedBy(row.getGrantedBy())
                 .grantedAt(row.getGrantedAt())
                 .reason(row.getReason())
+                .expiresAt(row.getExpiresAt())
+                .expired(row.getExpiresAt() != null
+                        && row.getExpiresAt().isBefore(LocalDateTime.now()))
                 .build();
     }
 }

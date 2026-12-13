@@ -50,6 +50,10 @@ public class UserPermission {
     @Column(name = "reason", length = 500)
     private String reason;
 
+    /** Optional expiry — NULL means the override is permanent (Block #13). */
+    @Column(name = "expires_at")
+    private LocalDateTime expiresAt;
+
     public enum GrantType { GRANT, REVOKE }
 
     @Data

@@ -59,9 +59,13 @@ public class CustomUserDetailsService implements UserDetailsService {
         Map<Long, String> idToName = new HashMap<>();
         permissionRepository.findAllById(ids).forEach(p -> idToName.put(p.getId(), p.getName()));
 
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
         for (UserPermission up : overrides) {
             String name = idToName.get(up.getPermissionId());
             if (name == null) continue;
+            // Block #13 — ignore expired overrides so time-boxed grants decay
+            // automatically on the user's next token refresh.
+            if (up.getExpiresAt() != null && up.getExpiresAt().isBefore(now)) continue;
             if (up.getGrantType() == UserPermission.GrantType.GRANT)  perms.add(name);
             if (up.getGrantType() == UserPermission.GrantType.REVOKE) perms.remove(name);
         }
