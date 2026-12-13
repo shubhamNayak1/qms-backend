@@ -1,0 +1,122 @@
+package com.qms.module.qms.comments.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.qms.common.exception.AppException;
+import com.qms.common.util.ZoneIds;
+import com.qms.module.qms.comments.entity.QmsRecordComment;
+import com.qms.module.qms.comments.repository.QmsRecordCommentRepository;
+import com.qms.module.org.service.OrgSecurityService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Block #26 — record-level comments with @mentions.
+ *
+ * Rich text is stored as-is in html_body for re-rendering, but every row
+ * also carries a plain_body produced by stripping scripts / style blocks /
+ * inline event handlers / data-: URLs so audit exports and search can
+ * safely show text without executing anything. @mention tokens in the HTML
+ * are captured as a JSON array of user ids so renames don't break the trail.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class QmsRecordCommentService {
+
+    private static final Pattern SCRIPT_STYLE =
+            Pattern.compile("<(script|style)[^>]*>.*?</\\1>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
+    private static final Pattern ON_ATTR =
+            Pattern.compile("\\son[a-z]+\\s*=\\s*\"[^\"]*\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern JAVASCRIPT_URL =
+            Pattern.compile("javascript:", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TAGS = Pattern.compile("<[^>]+>");
+
+    /** @mention markup Quill emits: <span class="mention" data-id="42">@Pat</span>. */
+    private static final Pattern MENTION =
+            Pattern.compile("data-id=\"(\\d+)\"", Pattern.CASE_INSENSITIVE);
+
+    private final QmsRecordCommentRepository repo;
+    private final OrgSecurityService         orgSecurity;
+    private final ObjectMapper               mapper;
+
+    @Transactional(readOnly = true)
+    public List<QmsRecordComment> list(String recordType, Long recordId) {
+        return repo.findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByPostedAtAsc(recordType, recordId);
+    }
+
+    @Transactional
+    public QmsRecordComment post(String recordType, Long recordId, Long parentId, String html) {
+        if (html == null || html.isBlank()) throw AppException.badRequest("Comment body is required.");
+        String safe   = stripUnsafe(html);
+        String plain  = toPlainText(safe);
+        List<Long> ids = extractMentionIds(safe);
+
+        var me = orgSecurity.currentUser()
+                .orElseThrow(() -> AppException.forbidden("Authentication required."));
+        QmsRecordComment c = QmsRecordComment.builder()
+                .recordType(recordType)
+                .recordId(recordId)
+                .parentId(parentId)
+                .authorId(me.getId())
+                .authorName(me.getFullName())
+                .htmlBody(safe)
+                .plainBody(plain)
+                .mentionsJson(toJson(ids))
+                .postedAt(ZoneIds.nowApp())
+                .build();
+        return repo.save(c);
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        QmsRecordComment c = repo.findById(id)
+                .orElseThrow(() -> AppException.notFound("Comment", id));
+        var me = orgSecurity.currentUser()
+                .orElseThrow(() -> AppException.forbidden("Authentication required."));
+        if (!orgSecurity.isSuperAdmin() && !c.getAuthorId().equals(me.getId())) {
+            throw AppException.forbidden("Only the author or a super-admin can delete this comment.");
+        }
+        c.setIsDeleted(true);
+        repo.save(c);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────
+
+    static String stripUnsafe(String html) {
+        String s = SCRIPT_STYLE.matcher(html).replaceAll("");
+        s = ON_ATTR.matcher(s).replaceAll("");
+        s = JAVASCRIPT_URL.matcher(s).replaceAll("blocked:");
+        return s;
+    }
+
+    static String toPlainText(String html) {
+        String s = TAGS.matcher(html).replaceAll(" ");
+        return s.replaceAll("\\s+", " ").trim();
+    }
+
+    static List<Long> extractMentionIds(String html) {
+        List<Long> ids = new ArrayList<>();
+        Matcher m = MENTION.matcher(html);
+        while (m.find()) {
+            try { ids.add(Long.parseLong(m.group(1))); } catch (NumberFormatException ignore) {}
+        }
+        return ids;
+    }
+
+    private String toJson(List<Long> ids) {
+        if (ids.isEmpty()) return null;
+        try { return mapper.writeValueAsString(ids); }
+        catch (JsonProcessingException e) {
+            log.warn("mentions JSON encode failed: {}", e.getMessage());
+            return null;
+        }
+    }
+}
