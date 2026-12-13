@@ -38,6 +38,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import com.qms.module.qms.common.repository.QmsCapaAssessmentRepository;
 
 @Slf4j
 @Service
@@ -53,6 +55,7 @@ public class CapaService {
     private final QmsRecordMapper          recordMapper;
     private final AuditValueSerializer     auditSerializer;
     private final QmsCapaAssessmentService assessmentService;
+    private final QmsCapaAssessmentRepository assessmentRepository;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.org.service.OrgSecurityService orgSecurity;
 
@@ -303,6 +306,24 @@ public class CapaService {
         return capaRepository
                 .findPendingEffectivenessChecks(LocalDate.now(), LocalDate.now().plusDays(30))
                 .stream().map(this::toResponse).toList();
+    }
+
+    /**
+     * Dashboard tile: returns per-cycle counts, drawn from the EC assessment
+     * rows rather than the CAPA-level effectivenessCheckDate (which is a
+     * single target date and misses the multi-cycle case).
+     *
+     *  - overdue:    PENDING cycles strictly past their due_date
+     *  - dueIn30d:   PENDING cycles due today through 30 days out
+     *  - dueIn7d:    sub-count of dueIn30d — the "coming up fast" bucket
+     */
+    public Map<String, Long> getEffectivenessCheckStats() {
+        LocalDate today = LocalDate.now();
+        Map<String, Long> out = new java.util.LinkedHashMap<>();
+        out.put("overdue",   assessmentRepository.countOverdue(today));
+        out.put("dueIn7d",   assessmentRepository.countDueBetween(today, today.plusDays(7)));
+        out.put("dueIn30d",  assessmentRepository.countDueBetween(today, today.plusDays(30)));
+        return out;
     }
 
     // ── Helpers ──────────────────────────────────────────────

@@ -20,6 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import com.qms.common.enums.QmsRecordType;
 import com.qms.module.qms.common.export.GenericQmsPdfReportService;
 import java.util.LinkedHashMap;
@@ -185,6 +186,13 @@ public class CapaController {
     @Operation(summary = "List CAPAs with effectiveness checks due in the next 30 days")
     public ResponseEntity<ApiResponse<List<CapaResponse>>> pendingEffectivenessChecks() {
         return ApiResponse.ok(capaService.getPendingEffectivenessChecks());
+    }
+
+    @GetMapping("/effectiveness/stats")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Dashboard tile: EC assessment-cycle counts (overdue + due in 30d)")
+    public ResponseEntity<ApiResponse<Map<String, Long>>> effectivenessStats() {
+        return ApiResponse.ok(capaService.getEffectivenessCheckStats());
     }
 
     @DeleteMapping("/{id}")

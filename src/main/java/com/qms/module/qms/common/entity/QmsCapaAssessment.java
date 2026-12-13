@@ -88,4 +88,12 @@ public class QmsCapaAssessment extends BaseEntity {
 
     @Column(name = "reviewed_at")
     private LocalDateTime reviewedAt;
+
+    /**
+     * Set by EffectivenessCheckScheduler the first time it notices this
+     * PENDING row has crossed its due date. NULL means not-yet-flagged.
+     * Also serves as idempotency key so the scheduler never double-notifies.
+     */
+    @Column(name = "overdue_flagged_at")
+    private LocalDateTime overdueFlaggedAt;
 }
