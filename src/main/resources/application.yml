@@ -50,6 +50,12 @@ app:
   pagination:
     default-page-size: 20
     max-page-size: 100
+  # Block #23 — one place to declare the application's business timezone.
+  # Every @Scheduled annotation reads ${app.timezone} and every scheduler
+  # that compares "now" to a stored LocalDateTime reads it via ZoneIds.app().
+  # Default is Asia/Kolkata because that is the operating site for Baseras;
+  # multi-tenant work (Phase 3) will override per tenant.
+  timezone: ${APP_TIMEZONE:Asia/Kolkata}
 
 # ===== ACTUATOR =====
 management:
@@ -98,14 +104,6 @@ security:
   session:
     concurrent-limit: ${SESSION_CONCURRENT_LIMIT:5}
     ttl-hours:        ${SESSION_TTL_HOURS:12}
-
-# Block #23 — one place to declare the application's business timezone.
-# Every @Scheduled annotation reads ${app.timezone} and every scheduler
-# that compares "now" to a stored LocalDateTime reads it via ZoneIds.app().
-# Default is Asia/Kolkata because that is the operating site for Baseras;
-# multi-tenant work (Phase 3) will override per tenant.
-app:
-  timezone: ${APP_TIMEZONE:Asia/Kolkata}
 
 dms:
   storage:

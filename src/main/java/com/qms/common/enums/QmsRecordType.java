@@ -10,7 +10,9 @@ public enum QmsRecordType {
     INCIDENT         ("INC"),
     CHANGE_CONTROL   ("CC"),
     MARKET_COMPLAINT ("MAC"),
-    AUDIT_SCHEDULE   ("AUD");
+    AUDIT_SCHEDULE   ("AUD"),
+    // Phase 3 Block #1 — Out-of-Specification lab investigation
+    OOS              ("OOS");
 
     private final String prefix;
 

@@ -280,6 +280,7 @@ public class QmsWorkflowEngine {
             case INCIDENT         -> "Incident";
             case MARKET_COMPLAINT -> "Market Complaint";
             case AUDIT_SCHEDULE   -> "Audit Schedule";
+            case OOS              -> "OOS";
         };
     }
 

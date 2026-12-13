@@ -51,6 +51,8 @@ public class QmsRecordLookupService {
                     .orElseThrow(() -> AppException.notFound("MarketComplaint", id));
             case AUDIT_SCHEDULE   -> throw AppException.badRequest(
                     "AUDIT_SCHEDULE records are not supported by the QMS common APIs.");
+            case OOS              -> throw AppException.badRequest(
+                    "OOS records are routed through their own module endpoints.");
         };
     }
 
@@ -69,6 +71,8 @@ public class QmsRecordLookupService {
                     (com.qms.module.qms.complaint.entity.MarketComplaint) record);
             case AUDIT_SCHEDULE   -> throw AppException.badRequest(
                     "AUDIT_SCHEDULE records are not supported by the QMS common APIs.");
+            case OOS              -> throw AppException.badRequest(
+                    "OOS records are routed through their own module endpoints.");
         };
     }
 }
