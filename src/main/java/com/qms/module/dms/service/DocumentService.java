@@ -60,7 +60,10 @@ public class DocumentService {
 
     private static final DateTimeFormatter DOC_NUM_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
-    @Value("${dms.download.signed-url-ttl-seconds:3600}")
+    // Default lowered from 3600s to 300s (Phase 2 Block #9) — short enough
+    // to keep a leaked URL from being useful past the morning. Override
+    // via DMS_SIGNED_URL_TTL on Render when a customer needs more.
+    @Value("${dms.download.signed-url-ttl-seconds:300}")
     private int signedUrlTtl;
 
     @Value("${dms.versioning.warning-days:30}")

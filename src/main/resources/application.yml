@@ -92,6 +92,13 @@ dms:
     s3:
       bucket-name: ${AWS_S3_BUCKET:baserass3}
       region: ${AWS_REGION:ap-south-2}
+      # Warn in logs when the bucket size crosses this GiB threshold (0 = disabled).
+      quota-warn-gib: ${AWS_S3_QUOTA_WARN_GIB:0}
   upload:
     allowed-mime-types: application/pdf,image/png,image/jpeg
     max-file-size-mb: 10
+  download:
+    # Pre-signed URL TTL. Short on purpose — long enough for a click-through
+    # but tight enough that a leaked URL is harmless within the morning.
+    # Override via DMS_SIGNED_URL_TTL on Render if a customer needs longer.
+    signed-url-ttl-seconds: ${DMS_SIGNED_URL_TTL:300}

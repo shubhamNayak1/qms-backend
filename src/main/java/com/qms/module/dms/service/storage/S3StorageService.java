@@ -57,6 +57,10 @@ public class S3StorageService implements StorageService {
     @Value("${dms.storage.s3.region}")
     private String region;
 
+    /** Warn when bucket size crosses this many GiB. 0 disables the check. */
+    @Value("${dms.storage.s3.quota-warn-gib:0}")
+    private long quotaWarnGib;
+
     private S3Client   s3Client;
     private S3Presigner presigner;
 
