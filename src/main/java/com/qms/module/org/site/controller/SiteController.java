@@ -15,7 +15,12 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
-@RestController
+// Explicit bean name — the earlier com.qms.module.org.controller.SiteController
+// (singleton site profile at /api/v1/org/site) would otherwise register under
+// the same default name ("siteController") and Spring fails context refresh.
+// Each controller owns a distinct URL base (/site vs /sites), so renaming the
+// bean is safe. Same pattern as multiSiteService below.
+@RestController("multiSiteController")
 @RequestMapping("/api/v1/org/sites")
 @RequiredArgsConstructor
 @Tag(name = "Org · Sites")
