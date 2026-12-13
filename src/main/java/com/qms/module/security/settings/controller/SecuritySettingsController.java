@@ -11,6 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin/security-settings")
@@ -31,5 +32,21 @@ public class SecuritySettingsController {
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<SecuritySetting>> save(@RequestBody SecuritySetting req) {
         return ApiResponse.ok(service.save(req));
+    }
+
+    /**
+     * Phase 4 Stage 9B — tiny public read of the handful of settings
+     * the UI needs *before* authentication (e.g. min username length
+     * on the Create-User form shown by the Users list, which is itself
+     * authenticated — but we also want the same help text on the
+     * forgot-password / first-login flows, where exposing only these
+     * two scalars is safe). Full settings list stays admin-gated.
+     */
+    @GetMapping("/public")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> publicSummary() {
+        return ApiResponse.ok(Map.of(
+                "minUsernameLength",
+                service.getInt(SecuritySettingsService.K_MIN_USERNAME_LENGTH)
+        ));
     }
 }

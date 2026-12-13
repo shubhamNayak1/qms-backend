@@ -37,6 +37,11 @@ public class SecurityConfig {
             "/api/v1/auth/logout",
             "/api/v1/auth/forgot-password",
             "/api/v1/auth/reset-password",
+            // Phase 4 Stage 9B — tiny pre-auth read of UI-shaped settings
+            // (min username length, …). Shape is admin-gated by the
+            // separate /api/v1/admin/security-settings GET; this is just
+            // the scalars the login + forgot-password forms need.
+            "/api/v1/admin/security-settings/public",
             // Swagger / OpenAPI docs
             "/api-docs/**",
             "/v3/api-docs/**",

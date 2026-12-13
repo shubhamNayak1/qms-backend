@@ -64,6 +64,8 @@ public class UserService {
     private final com.qms.module.org.master.service.DesignationBackfillService designationBackfill;
     // Phase 4 Stage 9A — dedicated Unlock Account action with Part-11 e-sign.
     private final com.qms.module.qms.common.service.EsignatureService esignatureService;
+    // Phase 4 Stage 9B — honour the min_username_length admin setting.
+    private final com.qms.module.security.settings.service.SecuritySettingsService securitySettings;
 
     // ─── Queries ─────────────────────────────────────────────
 
@@ -110,6 +112,18 @@ public class UserService {
              entityType = "User", description = "User account created")
     @Transactional
     public UserResponse create(CreateUserRequest req) {
+        // Phase 4 Stage 9B — enforce the admin-tunable min username length.
+        // The setting is seeded with 4 in Stage 3D and is admin-editable
+        // from the Security tab; reading it here (not a @Size on the DTO)
+        // means the limit tracks the live setting without a redeploy.
+        int minLen = securitySettings.getInt(
+                com.qms.module.security.settings.service.SecuritySettingsService.K_MIN_USERNAME_LENGTH);
+        String uname = req.getUsername() == null ? "" : req.getUsername().trim();
+        if (uname.length() < minLen) {
+            throw AppException.badRequest(
+                    "Username must be at least " + minLen + " characters.");
+        }
+
         // Uniqueness guards
         if (userRepository.existsByUsernameAndIsDeletedFalse(req.getUsername())) {
             throw AppException.conflict(
