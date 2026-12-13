@@ -60,6 +60,8 @@ public class GenericQmsPdfReportService {
     @Value("${reports.export.company-name:QMS Organisation}")
     private String companyName;
 
+    private final TenantPdfBranding tenantBranding;
+
     /**
      * Render a QMS record to PDF bytes.
      *
@@ -74,10 +76,14 @@ public class GenericQmsPdfReportService {
     public byte[] render(QmsBaseResponse rec, String module,
                          QmsRecordType recordType, Map<String, String> extras) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 30, 30, 40, 40);
+            // Block #20 — top margin bumped from 40 → 56 to clear the new
+            // branded header strip without it overlapping the cover block.
+            Document doc = new Document(PageSize.A4, 30, 30, 56, 40);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
+            String tenantName = tenantBranding.companyName();
+            writer.setPageEvent(new QmsPdfReportSupport.PageHeader(tenantName, module));
             writer.setPageEvent(new PageFooter(
-                    companyName, rec.getRecordNumber(), rec.getRaisedByName()));
+                    tenantName, rec.getRecordNumber(), rec.getRaisedByName()));
             doc.open();
 
             renderCoverHeader(doc, rec, module);

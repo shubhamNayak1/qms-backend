@@ -53,6 +53,7 @@ public final class QmsPdfReportSupport {
         PdfPTable t = new PdfPTable(new float[]{1.4f, 3f});
         t.setWidthPercentage(100);
         t.setSpacingBefore(2);
+        applySplitLate(t);
         return t;
     }
 
@@ -60,7 +61,24 @@ public final class QmsPdfReportSupport {
         PdfPTable t = new PdfPTable(1);
         t.setWidthPercentage(100);
         t.setSpacingBefore(2);
+        applySplitLate(t);
         return t;
+    }
+
+    /**
+     * Block #20 — page-break-safe defaults. splitLate=true keeps a row off
+     * the current page rather than cutting it in half when there's no room;
+     * splitRows=true falls back to splitting for rows taller than one page
+     * so a 400-line comment doesn't overflow silently.
+     */
+    public static void applySplitLate(PdfPTable t) {
+        t.setSplitLate(true);
+        t.setSplitRows(true);
+    }
+
+    /** Mark the first N rows as the table's repeating header across page breaks. */
+    public static void setRepeatingHeaderRows(PdfPTable t, int rows) {
+        t.setHeaderRows(rows);
     }
 
     public static void sectionBanner(Document doc, String text) throws DocumentException {
@@ -201,6 +219,53 @@ public final class QmsPdfReportSupport {
             cb.showTextAligned(Element.ALIGN_LEFT,  left,  30, 20, 0);
             cb.showTextAligned(Element.ALIGN_RIGHT, right, doc.getPageSize().getWidth() - 30, 20, 0);
             cb.endText();
+        }
+    }
+
+    // ── Page header ──────────────────────────────────────────
+
+    /**
+     * Block #20 — tenant-branded page header. Draws the company name at the
+     * left, the module name at the right, and a hairline rule beneath both.
+     * The record's cover block below renders as before.
+     */
+    public static class PageHeader extends PdfPageEventHelper {
+        private final String company;
+        private final String module;
+        private BaseFont font;
+
+        public PageHeader(String company, String module) {
+            this.company = company;
+            this.module  = module;
+        }
+
+        @Override
+        public void onOpenDocument(PdfWriter writer, Document doc) {
+            try {
+                font = BaseFont.createFont(BaseFont.HELVETICA_BOLD, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
+            } catch (Exception e) {
+                log.warn("Header BaseFont init failed: {}", e.getMessage());
+            }
+        }
+
+        @Override
+        public void onEndPage(PdfWriter writer, Document doc) {
+            if (font == null) return;
+            PdfContentByte cb = writer.getDirectContent();
+            float top = doc.getPageSize().getHeight() - 18;
+            cb.beginText();
+            cb.setFontAndSize(font, 8);
+            cb.setColorFill(Color.DARK_GRAY);
+            cb.showTextAligned(Element.ALIGN_LEFT,  safe(company), 30, top, 0);
+            cb.showTextAligned(Element.ALIGN_RIGHT, safe(module),
+                    doc.getPageSize().getWidth() - 30, top, 0);
+            cb.endText();
+            // Hairline rule
+            cb.setColorStroke(BORDER);
+            cb.setLineWidth(0.4f);
+            cb.moveTo(30, top - 4);
+            cb.lineTo(doc.getPageSize().getWidth() - 30, top - 4);
+            cb.stroke();
         }
     }
 }

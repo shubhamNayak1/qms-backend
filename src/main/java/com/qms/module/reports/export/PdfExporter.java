@@ -59,15 +59,28 @@ public class PdfExporter {
     @Value("${reports.export.max-rows-pdf:5000}")
     private int maxRowsPdf;
 
+    /**
+     * Block #20 — tenant branding (email_branding row). Injected via setter
+     * to keep this bean resolvable on startup even if the branding module
+     * is absent in a slimmed-down build.
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.qms.module.qms.common.export.TenantPdfBranding tenantBranding;
+
+    private String tenantName() {
+        return tenantBranding != null ? tenantBranding.companyName() : companyName;
+    }
+
     // ── Aggregation/Summary PDF ───────────────────────────────
 
     public byte[] exportAggregation(List<AggregationResult> data, String title) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Document doc = new Document(PageSize.A4, 40, 40, 60, 40);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
-            writer.setPageEvent(new PageFooter(companyName, title));
+            String tenant = tenantName();
+            writer.setPageEvent(new PageFooter(tenant, title));
             doc.open();
-            doc.add(new Paragraph(companyName, FONT_SUBHEAD));
+            doc.add(new Paragraph(tenant, FONT_SUBHEAD));
             doc.add(new Paragraph(title, FONT_TITLE));
             doc.add(new Paragraph("Generated: " + DT_FMT.format(LocalDateTime.now()), FONT_META));
             doc.add(Chunk.NEWLINE);
@@ -94,7 +107,7 @@ public class PdfExporter {
 
     private void addReportHeader(Document doc, String title, ReportSummary summary)
             throws DocumentException {
-        doc.add(new Paragraph(companyName, FONT_META));
+        doc.add(new Paragraph(tenantName(), FONT_META));
         Paragraph t = new Paragraph(title != null ? title : "QMS Report", FONT_TITLE);
         t.setSpacingAfter(4);
         doc.add(t);
