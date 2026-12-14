@@ -18,6 +18,15 @@ spring:
   main:
     lazy-initialization: true   # defer bean creation → faster startup on Render
 
+  # 2026-12-14 — Render was timing out on port scan (~4 min boot).
+  # bootstrap-mode: deferred lets Spring Data JPA finish repo init in the
+  # background AFTER the Servlet context (and port 8080) is ready, so
+  # Render sees a bound port within seconds.
+  data:
+    jpa:
+      repositories:
+        bootstrap-mode: deferred
+
   # Round-5 H7 — production multipart was using Spring Boot's 1 MB default
   # which silently rejected any QMS attachment over 1 MB ("cancelled" in
   # the browser network panel). Align with dev (50 MB) so uploads under
@@ -45,7 +54,14 @@ spring:
     show-sql: false
     properties:
       hibernate:
-        # dialect auto-detected — no need to specify (removes WARN + saves init time)
+        # 2026-12-14 — skip JDBC metadata probing on bootstrap. Hibernate
+        # otherwise issues ~10 DatabaseMetaData round-trips per entity to
+        # Neon on cold-boot; with 129 repos that alone was adding ~90s.
+        temp:
+          use_jdbc_metadata_defaults: false
+        boot:
+          allow_jdbc_metadata_access: false
+        dialect: org.hibernate.dialect.PostgreSQLDialect
     open-in-view: false
 
 management:
