@@ -165,6 +165,8 @@ public class QmsDepartmentActionItemService {
     private QmsDepartmentActionItemResponse toResponse(QmsDepartmentActionItem r) {
         return QmsDepartmentActionItemResponse.builder()
                 .id(r.getId())
+                // P1 · Batch-2 — harmonised AI-###### display number.
+                .recordNumber(r.getId() == null ? null : String.format("AI-%06d", r.getId()))
                 .deptCommentId(r.getDeptCommentId())
                 .description(r.getDescription())
                 .targetDate(r.getTargetDate())

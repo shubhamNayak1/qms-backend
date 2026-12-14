@@ -267,6 +267,9 @@ public class ChangeControlService {
         if (req.getProductMaterial()               != null) cc.setProductMaterial(req.getProductMaterial());
         if (req.getProductMaterialCode()           != null) cc.setProductMaterialCode(req.getProductMaterialCode());
         if (req.getMarketDetails()                 != null) cc.setMarketDetails(req.getMarketDetails());
+        // P1 · Batch-5 — applicable markets CSV when subtype is Product Components.
+        if (req.getApplicableMarkets()             != null)
+            cc.setApplicableMarkets(req.getApplicableMarkets().isBlank() ? null : req.getApplicableMarkets());
         if (req.getPreRemark()                     != null) cc.setPreRemark(HtmlSanitizer.sanitize(req.getPreRemark()));
         if (req.getInitialAttachmentRef()          != null) cc.setInitialAttachmentRef(req.getInitialAttachmentRef());
         if (req.getLinkedCapaNumber()              != null) cc.setLinkedCapaNumber(req.getLinkedCapaNumber());
@@ -366,6 +369,12 @@ public class ChangeControlService {
         if (req.getRegulatoryNotificationAuthority() != null) cc.setRegulatoryNotificationAuthority(req.getRegulatoryNotificationAuthority());
         if (req.getRegulatoryNotificationSent()      != null) cc.setRegulatoryNotificationSent(req.getRegulatoryNotificationSent());
         if (req.getRegulatoryNotificationSentAt()    != null) cc.setRegulatoryNotificationSentAt(req.getRegulatoryNotificationSentAt());
+
+        // Stage 15A (Batch-8) — QRM linkage.
+        if (req.getQrmRequired()    != null) cc.setQrmRequired(req.getQrmRequired());
+        if (req.getQrmReference()   != null) cc.setQrmReference(req.getQrmReference().isBlank() ? null : req.getQrmReference().trim());
+        if (req.getQrmOutcome()     != null) cc.setQrmOutcome(req.getQrmOutcome());
+        if (req.getQrmCompletedAt() != null) cc.setQrmCompletedAt(req.getQrmCompletedAt());
     }
 
     /**
@@ -412,6 +421,8 @@ public class ChangeControlService {
         r.setProductMaterial(cc.getProductMaterial());
         r.setProductMaterialCode(cc.getProductMaterialCode());
         r.setMarketDetails(cc.getMarketDetails());
+        // P1 · Batch-5 — applicable markets multi-select.
+        r.setApplicableMarkets(cc.getApplicableMarkets());
         r.setPreRemark(cc.getPreRemark());
         r.setInitialAttachmentRef(cc.getInitialAttachmentRef());
         // Round-2 A1: resolve attachment metadata for both stores.
@@ -509,6 +520,11 @@ public class ChangeControlService {
         r.setRegulatoryNotificationAuthority(cc.getRegulatoryNotificationAuthority());
         r.setRegulatoryNotificationSent(cc.getRegulatoryNotificationSent());
         r.setRegulatoryNotificationSentAt(cc.getRegulatoryNotificationSentAt());
+        // Stage 15A (Batch-8) — QRM linkage.
+        r.setQrmRequired(cc.getQrmRequired());
+        r.setQrmReference(cc.getQrmReference());
+        r.setQrmOutcome(cc.getQrmOutcome());
+        r.setQrmCompletedAt(cc.getQrmCompletedAt());
         return r;
     }
 }

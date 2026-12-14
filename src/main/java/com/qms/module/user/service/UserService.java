@@ -404,6 +404,51 @@ public class UserService {
         log.info("User id={} deactivated", id);
     }
 
+    /**
+     * P1 · Batch-10 — bulk user maintenance.
+     * Iterates the id list and applies the action, catching per-user
+     * errors so one bad id doesn't abort the whole run. The per-user
+     * change is routed through the existing single-user helpers so the
+     * audit trail and e-sign expectations stay consistent.
+     */
+    @Transactional
+    public java.util.Map<String, Object> bulkUpdate(
+            com.qms.module.user.dto.request.BulkUserUpdateRequest req) {
+        String action = req.getAction() == null ? "" : req.getAction().trim();
+        java.util.List<Long> ok = new java.util.ArrayList<>();
+        java.util.Map<Long, String> fail = new java.util.LinkedHashMap<>();
+        for (Long id : req.getUserIds()) {
+            try {
+                switch (action) {
+                    case "deactivate" -> deactivateUser(id);
+                    case "activate"   -> activateUser(id);
+                    case "assignDepartment" -> {
+                        if (req.getDepartment() == null || req.getDepartment().isBlank())
+                            throw new IllegalArgumentException("department is required");
+                        var u = findById(id);
+                        u.setDepartment(req.getDepartment());
+                        userRepository.save(u);
+                    }
+                    case "assignRole" -> {
+                        if (req.getRoleName() == null || req.getRoleName().isBlank())
+                            throw new IllegalArgumentException("roleName is required");
+                        var u = findById(id);
+                        var role = roleRepository.findByNameAndIsDeletedFalse(req.getRoleName())
+                                .orElseThrow(() -> new IllegalArgumentException("Unknown role: " + req.getRoleName()));
+                        u.getRoles().add(role);
+                        userRepository.save(u);
+                    }
+                    default -> throw new IllegalArgumentException("Unknown action: " + action);
+                }
+                ok.add(id);
+            } catch (Exception e) {
+                fail.put(id, e.getMessage());
+            }
+        }
+        log.info("Bulk user update action='{}' ok={} fail={}", action, ok.size(), fail.size());
+        return java.util.Map.of("action", action, "succeeded", ok, "failed", fail);
+    }
+
     @Audited(action = AuditAction.DELETE, module = AuditModule.USER,
              entityType = "User", entityIdArgIndex = 0, captureNewValue = false,
              description = "User account deleted")

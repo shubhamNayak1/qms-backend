@@ -55,16 +55,36 @@ public class TargetDateExtensionService {
     /**
      * Phase 4 Stage 7G — hard cap on extension count. A 4th extension
      * reads to the regulator as an unmanaged programme, so block it.
+     *
+     * Stage 15A (Batch-4) — per-TRACKQS spec the cap is per record type:
+     *   Deviation         → 3 extensions (1st HOD, 2nd Site Head, 3rd Site Head)
+     *   CC / CAPA / rest  → 2 extensions (1st HOD, 2nd Site Head)
+     * Investigation / Action Item / EC inherit the parent's cap since
+     * they are modelled as child records; at this layer we see the parent
+     * QmsRecordType directly and the cap drops to 2 by default.
      */
-    private static final int MAX_APPROVAL_LEVEL = 3;
+    private static final int MAX_LEVEL_DEFAULT   = 2;
+    private static final int MAX_LEVEL_DEVIATION = 3;
 
-    /** Tier name for the {@code approval_level}-indexed ladder. */
+    private int maxLevelFor(QmsRecordType recordType) {
+        return recordType == QmsRecordType.DEVIATION
+                ? MAX_LEVEL_DEVIATION
+                : MAX_LEVEL_DEFAULT;
+    }
+
+    /** Tier name for the {@code approval_level}-indexed ladder.
+     *
+     *  Stage 15A (Batch-4) — the TRACKQS spec routes the 2nd extension
+     *  (and the 3rd, Deviation-only) through <strong>Site Head</strong>
+     *  rather than Head QA, so the ladder is HOD → SITE_HEAD → SITE_HEAD.
+     *  Site Head alone can see the operational exposure of letting a
+     *  record slip twice; QA Head's role at closure doesn't change. */
     private String tierForLevel(int level) {
         return switch (level) {
             case 1 -> "HOD";
-            case 2 -> "QA_HEAD";
+            case 2 -> "SITE_HEAD";
             case 3 -> "SITE_HEAD";
-            default -> "QA_HEAD";
+            default -> "SITE_HEAD";
         };
     }
 
@@ -108,16 +128,20 @@ public class TargetDateExtensionService {
                     "An extension request is already pending review.");
         }
 
-        // Phase 4 Stage 7G — count prior APPROVED extensions to pick the
-        // next ladder rung. Level = prior approved + 1. Hard-cap at 3.
+        // Stage 15A (Batch-4) — per-record-type cap. CC/CAPA/Incident/MC
+        // cap at 2 approved extensions; Deviation gets a 3rd per TRACKQS.
+        // After the cap, the record stays Overdue and must be closed with
+        // the delay documented.
         long priorApproved = historyRepo
                 .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByRequestedAtDesc(recordType, recordId)
                 .stream().filter(h -> STATUS_APPROVED.equals(h.getStatus())).count();
         int nextLevel = (int) priorApproved + 1;
-        if (nextLevel > MAX_APPROVAL_LEVEL) {
+        int maxLevel  = maxLevelFor(recordType);
+        if (nextLevel > maxLevel) {
             throw AppException.badRequest(
-                "Extension limit reached — this record already has " + priorApproved +
-                " approved extensions. No further extensions are allowed; file a deviation instead.");
+                "Extension limit reached — " + recordType + " caps at " + maxLevel +
+                " approved extension" + (maxLevel == 1 ? "" : "s") +
+                ". No further extensions are allowed; close with delay and document the reason.");
         }
         String tier = tierForLevel(nextLevel);
 

@@ -348,6 +348,15 @@ public class AuthService {
              entityType = "User", captureNewValue = false,
              description = "E-signature verification")
     public boolean verifyESignature(String username, String password, String meaning) {
+        return verifyESignature(username, password, meaning, null);
+    }
+
+    /**
+     * P1 · Batch-1 — overload that accepts the signer's free-text comment.
+     * Appended to the audit-log line so the regulator sees the signer's
+     * own words alongside the system-supplied "meaning".
+     */
+    public boolean verifyESignature(String username, String password, String meaning, String comment) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated() ||
                 !(auth.getPrincipal() instanceof UserPrincipal principal)) {
@@ -370,7 +379,12 @@ public class AuthService {
             // can retry. Repeated abuse is caught by general rate limits.
             throw AppException.unauthorized("Incorrect password.");
         }
-        log.info("E-sign OK: user='{}' meaning='{}'", username, meaning);
+        if (comment != null && !comment.isBlank()) {
+            log.info("E-sign OK: user='{}' meaning='{}' comment='{}'",
+                    username, meaning, comment.length() > 120 ? comment.substring(0, 120) + "…" : comment);
+        } else {
+            log.info("E-sign OK: user='{}' meaning='{}'", username, meaning);
+        }
         return true;
     }
 

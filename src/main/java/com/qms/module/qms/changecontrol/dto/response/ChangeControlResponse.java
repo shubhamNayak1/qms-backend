@@ -17,6 +17,8 @@ public class ChangeControlResponse extends QmsBaseResponse {
     private String    productMaterial;
     private String    productMaterialCode;
     private String    marketDetails;
+    // P1 · Batch-5 — applicable markets multi-select CSV.
+    private String    applicableMarkets;
     private String    preRemark;
     private String    initialAttachmentRef;
     // DMS resolution for initialAttachmentRef when it parses as a doc id.
@@ -81,4 +83,10 @@ public class ChangeControlResponse extends QmsBaseResponse {
     private String                      regulatoryNotificationAuthority;
     private Boolean                     regulatoryNotificationSent;
     private java.time.LocalDateTime     regulatoryNotificationSentAt;
+
+    // Stage 15A (Batch-8) — QRM linkage.
+    private Boolean                     qrmRequired;
+    private String                      qrmReference;
+    private String                      qrmOutcome;
+    private java.time.LocalDateTime     qrmCompletedAt;
 }

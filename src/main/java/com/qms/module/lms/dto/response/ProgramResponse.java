@@ -19,6 +19,8 @@ public class ProgramResponse {
     private String         code;
     private String         title;
     private String         description;
+    // P1 · Batch-9 (TM-13) — qualification criteria.
+    private String         qualificationCriteria;
 
     // ── Training type ─────────────────────────────────────────
     private TrainingType    trainingType;

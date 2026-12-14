@@ -22,6 +22,10 @@ public class ProgramRequest {
 
     private String description;
 
+    // P1 · Batch-9 (TM-13) — free-text qualification criteria.
+    @Schema(description = "Free-text pass/qualification criteria per program (printed on certificate).")
+    private String qualificationCriteria;
+
     // ── Training type ────────────────────────────────────────
 
     @NotNull(message = "Training type is required")

@@ -407,6 +407,29 @@ public class CapaService {
         // Phase 4 Stage 7F — root cause narrative + suggested category.
         if (req.getRootCauseNarrative()      != null) capa.setRootCauseNarrative(HtmlSanitizer.sanitize(req.getRootCauseNarrative()));
         if (req.getRootCauseCategory()       != null) capa.setRootCauseCategory(req.getRootCauseCategory());
+
+        // Stage 15A (Batch-8) — QRM linkage.
+        if (req.getQrmRequired()    != null) capa.setQrmRequired(req.getQrmRequired());
+        if (req.getQrmReference()   != null) capa.setQrmReference(req.getQrmReference().isBlank() ? null : req.getQrmReference().trim());
+        if (req.getQrmOutcome()     != null) capa.setQrmOutcome(HtmlSanitizer.sanitize(req.getQrmOutcome()));
+        if (req.getQrmCompletedAt() != null) capa.setQrmCompletedAt(req.getQrmCompletedAt());
+
+        // Stage 15A (Batch-6) — multi-select root-cause catalogue codes.
+        // Normalise the CSV (trim, drop blanks, de-dupe, preserve order)
+        // and mirror the first code into the single-value column so
+        // existing BI aggregations keep working.
+        if (req.getRootCauseCategoryCodes() != null) {
+            String raw = req.getRootCauseCategoryCodes();
+            java.util.LinkedHashSet<String> uniq = new java.util.LinkedHashSet<>();
+            for (String tok : raw.split(",")) {
+                String t = tok.trim();
+                if (!t.isEmpty()) uniq.add(t);
+            }
+            String csv = String.join(",", uniq);
+            capa.setRootCauseCategoryCodes(csv.isEmpty() ? null : csv);
+            // Mirror the first picked code into the legacy column.
+            capa.setRootCauseCategory(uniq.isEmpty() ? null : uniq.iterator().next());
+        }
         if (req.getSiteHeadRequired()        != null) capa.setSiteHeadRequired(req.getSiteHeadRequired());
         if (req.getVerificationReviewComment()!= null) capa.setVerificationReviewComment(req.getVerificationReviewComment());
         if (req.getEffectivenessCheckDate()  != null) capa.setEffectivenessCheckDate(req.getEffectivenessCheckDate());
@@ -454,6 +477,14 @@ public class CapaService {
         // Phase 4 Stage 7F — root cause + re-categorisation audit trail.
         r.setRootCauseNarrative(capa.getRootCauseNarrative());
         r.setRootCauseCategory(capa.getRootCauseCategory());
+        // Stage 15A (Batch-6) — multi-select catalogue codes.
+        r.setRootCauseCategoryCodes(capa.getRootCauseCategoryCodes());
+
+        // Stage 15A (Batch-8) — QRM linkage.
+        r.setQrmRequired(capa.getQrmRequired());
+        r.setQrmReference(capa.getQrmReference());
+        r.setQrmOutcome(capa.getQrmOutcome());
+        r.setQrmCompletedAt(capa.getQrmCompletedAt());
         r.setOriginalCategory(capa.getOriginalCategory());
         r.setRecategorizedAt(capa.getRecategorizedAt());
         r.setRecategorizationReason(capa.getRecategorizationReason());

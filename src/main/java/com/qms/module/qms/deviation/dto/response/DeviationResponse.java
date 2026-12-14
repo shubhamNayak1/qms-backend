@@ -24,6 +24,20 @@ public class DeviationResponse extends QmsBaseResponse {
     private Boolean       siteHeadRequired;
     private Boolean       customerCommentRequired;
     private String        investigationSummary;
+    // Stage 15A (Batch-7) — surfaced for the detail drawer & reports.
+    private String        investigationTechniqueCode;
+    private String        investigationNumber;
+    // P1 · Batch-3 — impacted-batches multi-line block.
+    private String        impactedBatches;
+
+    // P1 · Batch-7 — explicit reference fields + Area-Incharge flag.
+    private String        batchNumber;
+    private String        arNumber;
+    private String        equipmentNo;
+    private String        documentNo;
+    private Boolean       investigationRequired;
+    // P1 · Batch-11 — Investigation phase.
+    private String        investigationPhase;
 
     // Phase 4 Stage 7B — Deviation Impact taxonomy (shared with CC).
     private String qualitySystemCode;

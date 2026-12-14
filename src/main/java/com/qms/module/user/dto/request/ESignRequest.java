@@ -31,4 +31,15 @@ public class ESignRequest {
     @Schema(description = "Plain-English description of what is being signed",
             example = "Approve Change Control CC-202401-0023 → Forward to QA Evaluation")
     private String meaning;
+
+    /**
+     * P1 · Batch-1 — optional free-text comment the signer types in the
+     * e-sign dialog. Appended to the audit-log entry so the regulator
+     * sees the signer's own words alongside the automated "meaning".
+     * Does NOT affect authorisation — only the audit record.
+     */
+    @Size(max = 500)
+    @Schema(description = "Optional signer comment; appended to the audit entry.",
+            example = "Verified the attached batch record before approving.")
+    private String comment;
 }

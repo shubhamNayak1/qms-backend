@@ -296,6 +296,43 @@ public class DeviationService {
         if (req.getCustomerCommentRequired() != null) d.setCustomerCommentRequired(req.getCustomerCommentRequired());
         if (req.getInvestigationSummary()    != null) d.setInvestigationSummary(HtmlSanitizer.sanitize(req.getInvestigationSummary()));
 
+        // Stage 15A (Batch-7) — investigation technique + INV-number
+        // stamping. The number is derived (INV-{deviationId zero-padded})
+        // and set once, the first time an investigation narrative or
+        // technique is captured. Reopen never re-stamps.
+        if (req.getInvestigationTechniqueCode() != null) {
+            d.setInvestigationTechniqueCode(req.getInvestigationTechniqueCode().isBlank()
+                    ? null : req.getInvestigationTechniqueCode());
+        }
+        // P1 · Batch-3 — impacted-batches free-form block.
+        if (req.getImpactedBatches() != null) {
+            d.setImpactedBatches(req.getImpactedBatches().isBlank()
+                    ? null : req.getImpactedBatches());
+        }
+        // P1 · Batch-7 — explicit reference fields + Area-Incharge flag.
+        if (req.getBatchNumber()   != null)
+            d.setBatchNumber(req.getBatchNumber().isBlank() ? null : req.getBatchNumber());
+        if (req.getArNumber()      != null)
+            d.setArNumber(req.getArNumber().isBlank() ? null : req.getArNumber());
+        if (req.getEquipmentNo()   != null)
+            d.setEquipmentNo(req.getEquipmentNo().isBlank() ? null : req.getEquipmentNo());
+        if (req.getDocumentNo()    != null)
+            d.setDocumentNo(req.getDocumentNo().isBlank() ? null : req.getDocumentNo());
+        if (req.getInvestigationRequired() != null)
+            d.setInvestigationRequired(req.getInvestigationRequired());
+        // P1 · Batch-11 — Investigation phase marker.
+        if (req.getInvestigationPhase() != null)
+            d.setInvestigationPhase(req.getInvestigationPhase().isBlank()
+                    ? null : req.getInvestigationPhase());
+        boolean hasInvestigationContent =
+                (d.getInvestigationSummary()        != null && !d.getInvestigationSummary().isBlank())
+             || (d.getInvestigationTechniqueCode() != null);
+        if (hasInvestigationContent
+                && (d.getInvestigationNumber() == null || d.getInvestigationNumber().isBlank())
+                && d.getId() != null) {
+            d.setInvestigationNumber(String.format("INV-%06d", d.getId()));
+        }
+
         // Phase 4 Stage 7B — Impact taxonomy (shared with CC). Mirror
         // the CC applyFields rule: if the quality system changes and
         // no new subtype is supplied, clear the old subtype (it
@@ -448,6 +485,19 @@ public class DeviationService {
         r.setSiteHeadRequired(d.getSiteHeadRequired());
         r.setCustomerCommentRequired(d.getCustomerCommentRequired());
         r.setInvestigationSummary(d.getInvestigationSummary());
+        // Stage 15A (Batch-7) — technique code + stamped INV-number.
+        r.setInvestigationTechniqueCode(d.getInvestigationTechniqueCode());
+        r.setInvestigationNumber(d.getInvestigationNumber());
+        // P1 · Batch-3 — impacted batches.
+        r.setImpactedBatches(d.getImpactedBatches());
+        // P1 · Batch-7 — explicit reference fields + Area-Incharge flag.
+        r.setBatchNumber(d.getBatchNumber());
+        r.setArNumber(d.getArNumber());
+        r.setEquipmentNo(d.getEquipmentNo());
+        r.setDocumentNo(d.getDocumentNo());
+        r.setInvestigationRequired(d.getInvestigationRequired());
+        // P1 · Batch-11 — Investigation phase marker.
+        r.setInvestigationPhase(d.getInvestigationPhase());
 
         // Phase 4 Stage 7B — decorate taxonomy codes with display names.
         r.setQualitySystemCode(d.getQualitySystemCode());

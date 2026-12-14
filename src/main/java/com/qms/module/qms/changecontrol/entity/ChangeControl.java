@@ -58,6 +58,15 @@ public class ChangeControl extends QmsRecord {
     private String marketDetails;
 
     /**
+     * P1 · Batch-5 — CSV of market codes (US, EU, JP, CN, BR, MX, ...).
+     * Rendered only when the CC subtype resolves to the "Product
+     * Components" family. {@code marketDetails} stays as free-text
+     * context (ex. "pilot batch — only Boston DC", "rolling cutover").
+     */
+    @Column(name = "applicable_markets", columnDefinition = "TEXT")
+    private String applicableMarkets;
+
+    /**
      * QA's pre-dept-comment narrative captured at QA Evaluation Phase 1.
      * Visible to every invited dept HOD while they fill their per-dept
      * comments — gives them a single QA context paragraph instead of
@@ -275,6 +284,23 @@ public class ChangeControl extends QmsRecord {
 
     @Column(name = "regulatory_notification_sent_at")
     private java.time.LocalDateTime regulatoryNotificationSentAt;
+
+    // ── Stage 15A (Batch-8) — QRM linkage (mirrors Deviation V88) ──────
+    // Free-text reference into the QRM document register. qrmOutcome and
+    // qrmCompletedAt are stamped by the QA Reviewer once the referenced
+    // QRM is signed off externally.
+    @Column(name = "qrm_required")
+    @Builder.Default
+    private Boolean qrmRequired = false;
+
+    @Column(name = "qrm_reference", length = 100)
+    private String qrmReference;
+
+    @Column(name = "qrm_outcome", columnDefinition = "TEXT")
+    private String qrmOutcome;
+
+    @Column(name = "qrm_completed_at")
+    private java.time.LocalDateTime qrmCompletedAt;
 
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.CHANGE_CONTROL); }

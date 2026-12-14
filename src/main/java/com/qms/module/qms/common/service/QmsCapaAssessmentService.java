@@ -277,6 +277,8 @@ public class QmsCapaAssessmentService {
     private QmsCapaAssessmentResponse toResponse(QmsCapaAssessment r) {
         return QmsCapaAssessmentResponse.builder()
                 .id(r.getId())
+                // P1 · Batch-2 — harmonised EC-###### display number.
+                .recordNumber(r.getId() == null ? null : String.format("EC-%06d", r.getId()))
                 .capaId(r.getCapaId())
                 .sequenceNo(r.getSequenceNo())
                 .dueDate(r.getDueDate())

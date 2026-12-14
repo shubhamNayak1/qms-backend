@@ -51,6 +51,21 @@ public class DeviationRequest extends QmsBaseRequest {
     @Schema(description = "Closure cover-sheet narrative captured at PENDING_VERIFICATION")
     private String  investigationSummary;
 
+    // Stage 15A (Batch-7) — investigator picks a technique from the V110 catalogue.
+    private String  investigationTechniqueCode;
+
+    // P1 · Batch-3 — all batches screened for the same excursion.
+    private String  impactedBatches;
+
+    // P1 · Batch-7 — explicit reference fields + Area-Incharge flag.
+    private String  batchNumber;
+    private String  arNumber;
+    private String  equipmentNo;
+    private String  documentNo;
+    private Boolean investigationRequired;
+    // P1 · Batch-11 — Investigation phase.
+    private String  investigationPhase;
+
     // Phase 4 Stage 7B — Deviation Impact taxonomy (shared with CC).
     private String qualitySystemCode;
     private String impactSubtypeCode;

@@ -48,6 +48,10 @@ public class TrainingProgram extends BaseEntity {
     @Column(name = "title", nullable = false, length = 255)
     private String title;
 
+    /** P1 · Batch-9 (TM-13) — free-text qualification criteria per program. */
+    @Column(name = "qualification_criteria", columnDefinition = "TEXT")
+    private String qualificationCriteria;
+
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 

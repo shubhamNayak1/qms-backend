@@ -81,6 +81,8 @@ public class TrainingProgramService {
                 .code(req.getCode().toUpperCase())
                 .title(req.getTitle())
                 .description(req.getDescription())
+                // P1 · Batch-9 (TM-13) — qualification criteria.
+                .qualificationCriteria(req.getQualificationCriteria())
                 .trainingType(req.getTrainingType())
                 .trainingSubType(req.getTrainingSubType())
                 .category(req.getCategory())
@@ -133,6 +135,8 @@ public class TrainingProgramService {
         if (req.getCode()                       != null) p.setCode(req.getCode().toUpperCase());
         if (req.getTitle()                      != null) p.setTitle(req.getTitle());
         if (req.getDescription()                != null) p.setDescription(req.getDescription());
+        // P1 · Batch-9 (TM-13) — qualification criteria.
+        if (req.getQualificationCriteria()      != null) p.setQualificationCriteria(req.getQualificationCriteria());
         if (req.getTrainingType()               != null) p.setTrainingType(req.getTrainingType());
         if (req.getTrainingSubType()            != null) p.setTrainingSubType(req.getTrainingSubType());
         if (req.getCategory()                   != null) p.setCategory(req.getCategory());
@@ -411,6 +415,8 @@ public class TrainingProgramService {
         return ProgramResponse.builder()
                 .id(p.getId()).code(p.getCode()).title(p.getTitle())
                 .description(p.getDescription())
+                // P1 · Batch-9 (TM-13).
+                .qualificationCriteria(p.getQualificationCriteria())
                 .trainingType(p.getTrainingType()).trainingSubType(p.getTrainingSubType())
                 .category(p.getCategory()).department(p.getDepartment())
                 .departments(p.getDepartments()).tags(p.getTags()).status(p.getStatus())

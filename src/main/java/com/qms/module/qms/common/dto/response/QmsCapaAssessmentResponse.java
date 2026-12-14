@@ -12,6 +12,8 @@ import java.time.LocalDateTime;
 @Builder
 public class QmsCapaAssessmentResponse {
     private Long      id;
+    /** P1 · Batch-2 — EC-###### display number derived from id. */
+    private String    recordNumber;
     private Long      capaId;
     private Integer   sequenceNo;
     private LocalDate dueDate;

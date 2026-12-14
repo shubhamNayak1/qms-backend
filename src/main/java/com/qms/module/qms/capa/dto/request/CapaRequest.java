@@ -58,6 +58,21 @@ public class CapaRequest extends QmsBaseRequest {
     @Schema(description = "Category suggested by root-cause analysis (Critical/Major/Minor)")
     private String rootCauseCategory;
 
+    @Schema(description = "Stage 15A (Batch-6) — comma-separated codes from qms_root_cause_category "
+                        + "(e.g. 'MAN_FOLLOW_SOP,MAT_SUPPLIER_QUALITY'). Service mirrors the first code "
+                        + "into rootCauseCategory for back-compat.")
+    private String rootCauseCategoryCodes;
+
+    // Stage 15A (Batch-8) — QRM linkage (mirrors Deviation).
+    @Schema(description = "True when a QRM is required as part of the CAPA justification.")
+    private Boolean qrmRequired;
+    @Schema(description = "Free-text reference to the QRM document (e.g. QRM-2026-042).")
+    private String  qrmReference;
+    @Schema(description = "QA Reviewer's note on the QRM outcome once the QRM is signed off.")
+    private String  qrmOutcome;
+    @Schema(description = "Timestamp when the referenced QRM completed externally.")
+    private java.time.LocalDateTime qrmCompletedAt;
+
     @Schema(description = "Set at the 2nd QA Review pass — routes through PENDING_SITE_HEAD when true")
     private Boolean siteHeadRequired;
 

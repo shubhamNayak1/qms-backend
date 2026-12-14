@@ -34,6 +34,8 @@ public class ChangeControlRequest extends QmsBaseRequest {
 
     @Schema(description = "Markets / regions impacted by the change (Initiator-supplied at Create)")
     private String marketDetails;
+    // P1 · Batch-5 — CSV of market codes when subtype = Product Components.
+    private String applicableMarkets;
 
     @Schema(description = "QA Phase-1 narrative — visible to invited depts during dept-comment fan-out")
     private String preRemark;
@@ -107,4 +109,10 @@ public class ChangeControlRequest extends QmsBaseRequest {
     private String  regulatoryNotificationAuthority;
     private Boolean regulatoryNotificationSent;
     private java.time.LocalDateTime regulatoryNotificationSentAt;
+
+    // Stage 15A (Batch-8) — QRM linkage (mirrors Deviation).
+    private Boolean qrmRequired;
+    private String  qrmReference;
+    private String  qrmOutcome;
+    private java.time.LocalDateTime qrmCompletedAt;
 }

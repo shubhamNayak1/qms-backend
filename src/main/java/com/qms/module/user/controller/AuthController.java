@@ -138,7 +138,8 @@ public class AuthController {
         authService.verifyESignature(
                 request.getUsername(),
                 request.getPassword(),
-                request.getMeaning());
+                request.getMeaning(),
+                request.getComment());
         return ApiResponse.noContent("Signature verified");
     }
 

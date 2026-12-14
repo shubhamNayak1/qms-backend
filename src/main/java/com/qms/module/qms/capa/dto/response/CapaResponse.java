@@ -27,6 +27,14 @@ public class CapaResponse extends QmsBaseResponse {
     // Phase 4 Stage 7F — root-cause fields + re-categorisation audit trail.
     private String    rootCauseNarrative;
     private String    rootCauseCategory;
+    // Stage 15A (Batch-6) — CSV of codes from the V109 catalogue.
+    private String    rootCauseCategoryCodes;
+
+    // Stage 15A (Batch-8) — QRM linkage.
+    private Boolean   qrmRequired;
+    private String    qrmReference;
+    private String    qrmOutcome;
+    private java.time.LocalDateTime qrmCompletedAt;
     private String    originalCategory;
     private java.time.LocalDateTime recategorizedAt;
     private String    recategorizationReason;

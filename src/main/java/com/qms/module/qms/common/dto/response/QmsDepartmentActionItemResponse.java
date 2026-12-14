@@ -9,6 +9,8 @@ import java.time.LocalDateTime;
 @Builder
 public class QmsDepartmentActionItemResponse {
     private Long          id;
+    /** P1 · Batch-2 — human-readable AI-###### number derived from id. */
+    private String        recordNumber;
     private Long          deptCommentId;
     private String        description;
     private LocalDate     targetDate;

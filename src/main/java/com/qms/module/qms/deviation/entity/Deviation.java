@@ -108,6 +108,30 @@ public class Deviation extends QmsRecord {
     @Column(name = "investigation_summary", columnDefinition = "TEXT")
     private String investigationSummary;
 
+    /**
+     * P1 · Batch-3 — list of every batch screened for the same excursion.
+     * Newline- or comma-separated; reader-friendly. {@code productBatch}
+     * stays authoritative for grids.
+     */
+    @Column(name = "impacted_batches", columnDefinition = "TEXT")
+    private String impactedBatches;
+
+    /**
+     * Stage 15A (Batch-7) — technique the investigator used (5-Why,
+     * Fishbone, FTA, …). FK-style code into {@code qms_investigation_technique}.
+     */
+    @Column(name = "investigation_technique_code", length = 40)
+    private String investigationTechniqueCode;
+
+    /**
+     * Stage 15A (Batch-7) — INV-#### stamped the first time the
+     * investigation narrative is persisted. Service layer owns the
+     * stamping; once set, the column never changes. Unique across
+     * all Deviations (partial unique index in V110).
+     */
+    @Column(name = "investigation_number", length = 40)
+    private String investigationNumber;
+
     // ── Phase 4 Stage 7B — Deviation Impact taxonomy ───────────────
     // Reuses the Phase 4 Stage 7A CC Quality System × Subtype tables
     // so the regulator sees one authoritative taxonomy across CC and
@@ -119,6 +143,24 @@ public class Deviation extends QmsRecord {
 
     @Column(name = "impact_subtype_code", length = 60)
     private String impactSubtypeCode;
+
+    // P1 · Batch-7 — explicit reference fields alongside product_batch.
+    @Column(name = "batch_number", length = 100)
+    private String batchNumber;
+    @Column(name = "ar_number", length = 100)
+    private String arNumber;
+    @Column(name = "equipment_no", length = 100)
+    private String equipmentNo;
+    @Column(name = "document_no", length = 100)
+    private String documentNo;
+
+    /** Area Incharge's call on whether a full investigation is needed. */
+    @Column(name = "investigation_required")
+    private Boolean investigationRequired;
+
+    /** P1 · Batch-11 — Investigation phase: PHASE_I / PHASE_II / PHASE_III. */
+    @Column(name = "investigation_phase", length = 10)
+    private String investigationPhase;
 
     // ── Phase 4 Stage 7D — repeat-record linking ───────────────────
     // When this Deviation recurs (same product_batch + process_area +

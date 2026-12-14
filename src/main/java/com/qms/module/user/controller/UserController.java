@@ -193,6 +193,25 @@ public class UserController {
     }
 
     // ─────────────────────────────────────────────────────────
+    // PATCH /api/v1/users/bulk — P1 · Batch-10
+    //
+    // Admin fan-out for simple tenant-wide user maintenance:
+    //   • action = "deactivate" / "activate" — toggle isActive
+    //   • action = "assignDepartment" with param department
+    //   • action = "assignRole"       with param roleName
+    // Each change writes an audit-trail entry per user. Partial
+    // failures return the per-id outcome so the admin sees who
+    // failed and why.
+    // ─────────────────────────────────────────────────────────
+    @PatchMapping("/bulk")
+    @PreAuthorize("hasAuthority('USER_MANAGE_ROLES') or hasAuthority('USER_UPDATE') or hasRole('SUPER_ADMIN')")
+    @Operation(summary = "Bulk user maintenance (deactivate / activate / assignDepartment / assignRole)")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> bulkUpdate(
+            @Valid @RequestBody com.qms.module.user.dto.request.BulkUserUpdateRequest req) {
+        return ApiResponse.ok(userService.bulkUpdate(req));
+    }
+
+    // ─────────────────────────────────────────────────────────
     // DELETE /api/v1/users/{id}
     // ─────────────────────────────────────────────────────────
     @DeleteMapping("/{id}")

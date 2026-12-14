@@ -111,9 +111,23 @@ public class Capa extends QmsRecord {
     /**
      * Category suggested by the root-cause analysis. May match the
      * initial category or justify a re-categorisation.
+     *
+     * <p>Back-compat: this single-value column was added in V90 before
+     * the multi-select catalogue existed. It now holds the FIRST code
+     * from {@link #rootCauseCategoryCodes}, kept in sync at the service
+     * layer so existing BI queries continue to work.
      */
     @Column(name = "root_cause_category", length = 20)
     private String rootCauseCategory;
+
+    /**
+     * Stage 15A (Batch-6) — comma-separated list of codes from the
+     * {@code qms_root_cause_category} catalogue (V109). TRackQS lets a
+     * CAPA pick one or more root causes; this column carries the full
+     * picklist while {@link #rootCauseCategory} mirrors the first.
+     */
+    @Column(name = "root_cause_category_codes", columnDefinition = "TEXT")
+    private String rootCauseCategoryCodes;
 
     /**
      * Captured the first time the category changes — the original
@@ -187,6 +201,19 @@ public class Capa extends QmsRecord {
      */
     @Column(name = "linked_deviation_number", length = 30)
     private String linkedDeviationNumber;
+
+        // ── Stage 15A (Batch-8) — QRM linkage (mirrors Deviation V88) ──────
+    @Column(name = "qrm_required")
+    private Boolean qrmRequired;
+
+    @Column(name = "qrm_reference", length = 100)
+    private String qrmReference;
+
+    @Column(name = "qrm_outcome", columnDefinition = "TEXT")
+    private String qrmOutcome;
+
+    @Column(name = "qrm_completed_at")
+    private java.time.LocalDateTime qrmCompletedAt;
 
     @PrePersist
     private void prePersist() {
