@@ -17,7 +17,13 @@ public interface ManagementReviewRepository extends JpaRepository<ManagementRevi
     long countByReportNumberStartingWith(String prefix);
 
     @Query("SELECT m FROM ManagementReview m " +
-           "WHERE m.isDeleted = FALSE AND m.kind = com.qms.module.reports.mgmtreview.entity.ManagementReview.Kind.MONTHLY " +
+           "WHERE m.isDeleted = FALSE AND m.kind = :kind " +
            "AND m.periodFrom = :periodFrom AND m.periodTo = :periodTo")
-    Optional<ManagementReview> findMonthlyForPeriod(LocalDate periodFrom, LocalDate periodTo);
+    Optional<ManagementReview> findByKindAndPeriod(ManagementReview.Kind kind,
+                                                   LocalDate periodFrom,
+                                                   LocalDate periodTo);
+
+    default Optional<ManagementReview> findMonthlyForPeriod(LocalDate periodFrom, LocalDate periodTo) {
+        return findByKindAndPeriod(ManagementReview.Kind.MONTHLY, periodFrom, periodTo);
+    }
 }
