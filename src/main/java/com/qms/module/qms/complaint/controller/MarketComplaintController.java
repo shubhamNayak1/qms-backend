@@ -1,5 +1,7 @@
 package com.qms.module.qms.complaint.controller;
 
+import com.qms.module.qms.common.dto.request.WorkflowActionRequest;
+import com.qms.module.qms.common.workflow.QmsSignatureContext;
 import com.qms.common.enums.Priority;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.response.ApiResponse;
@@ -95,42 +97,63 @@ public class MarketComplaintController {
 
     @PostMapping("/{id}/submit")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<MarketComplaintResponse>> submit(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Submitted for review", complaintService.submit(id, comment));
+    public ResponseEntity<ApiResponse<MarketComplaintResponse>> submit(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "SUBMIT", () -> ApiResponse.ok("Submitted for review", complaintService.submit(id, remark)));
     }
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<MarketComplaintResponse>> approve(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Complaint approved", complaintService.approve(id, comment));
+    public ResponseEntity<ApiResponse<MarketComplaintResponse>> approve(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "APPROVE", () -> ApiResponse.ok("Complaint approved", complaintService.approve(id, remark)));
     }
 
     @PostMapping("/{id}/reject")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<MarketComplaintResponse>> reject(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Complaint rejected", complaintService.reject(id, comment));
+    public ResponseEntity<ApiResponse<MarketComplaintResponse>> reject(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "REJECT", () -> ApiResponse.ok("Complaint rejected", complaintService.reject(id, remark)));
     }
 
     @PostMapping("/{id}/close")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<MarketComplaintResponse>> close(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Complaint closed", complaintService.close(id, comment));
+    public ResponseEntity<ApiResponse<MarketComplaintResponse>> close(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CLOSE", () -> ApiResponse.ok("Complaint closed", complaintService.close(id, remark)));
     }
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<MarketComplaintResponse>> cancel(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Complaint cancelled", complaintService.cancel(id, comment));
+    public ResponseEntity<ApiResponse<MarketComplaintResponse>> cancel(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CANCEL", () -> ApiResponse.ok("Complaint cancelled", complaintService.cancel(id, remark)));
     }
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<MarketComplaintResponse>> reopen(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment,
-            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+            @RequestParam(required = false) String comment,
+            @RequestParam(required = false, name = "signaturePassword") String signaturePassword,
+            @RequestBody(required = false) WorkflowActionRequest body) {
         return ApiResponse.ok("Complaint reopened",
-                complaintService.reopen(id, comment, signaturePassword));
+                complaintService.reopen(id, WorkflowActionRequest.commentOf(body, comment), WorkflowActionRequest.passwordOf(body, signaturePassword)));
     }
 
     /**

@@ -49,6 +49,11 @@ public class QmsWorkflowEngine {
 
     private final ObjectMapper                      mapper;
     private final OrgSecurityService                orgSecurity;
+    // UI-test round (2026-12-18): system-account block, self-approval block,
+    // per-step e-signature and per-record status audit.
+    private final com.qms.module.qms.common.service.QmsRecordGuard      recordGuard;
+    private final com.qms.module.qms.common.service.EsignatureService   esignatureService;
+    private final com.qms.module.audit.service.RecordChangeLogService   recordChangeLog;
     private final QmsDepartmentCommentRepository    deptCommentRepository;
     private final QmsDepartmentAttachmentRepository deptAttachmentRepository;
     // Batch C RED-5 — dept attachments now spawn per action-item.
@@ -75,6 +80,8 @@ public class QmsWorkflowEngine {
      * error and an audit trail entry is always meaningful.
      */
     public void transition(QmsRecord record, QmsStatus newStatus, String comment) {
+        // Store remarks as clean HTML everywhere (history, signature, audit).
+        comment = HtmlSanitizer.sanitize(comment);
         QmsStatus current = record.getStatus();
         // Round-N (2026-07-04) tester CC-Point-2 · Issue 4: the QA
         // Evaluation Phase-1 forward (PENDING_QA_REVIEW → PENDING_DEPT_COMMENT)
@@ -122,10 +129,16 @@ public class QmsWorkflowEngine {
         // (current) — same pattern as the existing Resend-to-DRAFT
         // override. We treat any prior-stage return like the DRAFT
         // resend for position purposes.
+        // The bootstrap system administrator administers the platform; it
+        // never acts on quality records (segregation of duties). Scheduled /
+        // system transitions run without an authenticated user and pass.
+        recordGuard.requireNotSystemAccount();
+
         if (isReturn) {
             requirePosition(record, current, QmsStatus.DRAFT);
         } else {
             requirePosition(record, current, newStatus);
+            requireNotOwnRecord(record, current, newStatus);
             // Phase 4 Stage 2 — if an active designer definition supplies a
             // role_gate on this transition, enforce it alongside the position
             // gate. No-op when no store row exists or role_gate is empty.
@@ -153,7 +166,28 @@ public class QmsWorkflowEngine {
         // an approved target-date extension when closure is late.
         requireExtensionForLateClose30(record, current, newStatus);
 
+        // Every named workflow action (submit / approve / reject / close /
+        // cancel) is e-signed. The signature is verified and stored here, in
+        // the same transaction and only after every guard above has passed.
+        StageRequiredFields.check(record, current, newStatus, isReturn);
+
+        QmsSignatureContext.Signature sig = QmsSignatureContext.consume();
+        if (sig != null) {
+            esignatureService.require(sig.password(), sig.meaning(),
+                    record.getRecordType().name(), record.getId(), record.getRecordNumber(),
+                    sig.action(), newStatus.name(), comment);
+        }
+
         applyTransition(record, current, newStatus, comment);
+
+        try {
+            recordChangeLog.logStatus(record.getRecordType().name(), record.getId(),
+                    record.getRecordNumber(), current.name(), newStatus.name(),
+                    HtmlSanitizer.sanitize(comment), null);
+        } catch (RuntimeException e) {
+            log.error("Record audit (status) failed for {} {}: {}",
+                    record.getRecordType(), record.getId(), e.getMessage());
+        }
 
         // Phase 4 Stage 7B — CC formal number issuance. In the TRackQS
         // pharma convention the CC# is issued only when QA accepts
@@ -586,7 +620,8 @@ public class QmsWorkflowEngine {
         WorkflowPosition required = WorkflowPosition.requiredFor(
                 record.getRecordType(), from, target);
         if (required == null) return;
-        if (orgSecurity.isSuperAdmin()) return;
+        // SUPER_ADMIN no longer bypasses positional checks: the system account
+        // is blocked from QMS transitions entirely (see requireNotSystemAccount).
 
         boolean ok = switch (required) {
             case ANY_INITIATOR          -> orgSecurity.currentUser().isPresent();
@@ -618,6 +653,27 @@ public class QmsWorkflowEngine {
             throw AppException.forbidden(
                     "Your role does not permit moving this record to " + target +
                     ". Required: " + required);
+        }
+    }
+
+    /**
+     * Independent review: the user who raised a record can't perform its
+     * review or approval steps (peer review, QA review, Head QA, Site Head,
+     * RA). HOD steps stay open to an HOD who raised a record in their own
+     * department, since there is only one HOD per department.
+     */
+    private void requireNotOwnRecord(QmsRecord record, QmsStatus from, QmsStatus target) {
+        WorkflowPosition required = WorkflowPosition.requiredFor(record.getRecordType(), from, target);
+        if (required == null) return;
+        boolean independent = switch (required) {
+            case DEPT_REVIEWER_OF_RECORD_DEPT, QA_REVIEWER, QA_HEAD, SITE_HEAD, RA -> true;
+            default -> false;
+        };
+        if (!independent || record.getRaisedById() == null) return;
+        Long me = orgSecurity.currentUser().map(u -> u.getId()).orElse(null);
+        if (record.getRaisedById().equals(me)) {
+            throw AppException.forbidden(
+                    "You raised this record, so a different user must complete this review or approval step.");
         }
     }
 

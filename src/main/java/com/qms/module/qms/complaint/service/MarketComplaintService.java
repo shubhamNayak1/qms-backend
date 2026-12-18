@@ -49,6 +49,7 @@ public class MarketComplaintService {
     private final com.qms.module.qms.capa.service.CapaService capaService;
     private final QmsWorkflowEngine         workflowEngine;
     private final EsignatureService         esignatureService;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final RecordNumberGenerator     recordNumberGenerator;
     private final QmsRecordMapper           recordMapper;
     private final AuditValueSerializer      auditSerializer;
@@ -82,6 +83,7 @@ public class MarketComplaintService {
     @Audited(action = AuditAction.CREATE, module = AuditModule.MARKET_COMPLAINT, entityType = "MarketComplaint", description = "MarketComplaint record created")
     @Transactional
     public MarketComplaintResponse create(MarketComplaintRequest req) {
+        recordGuard.requireNotSystemAccount();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = auth != null ? auth.getName() : "SYSTEM";
 
@@ -89,11 +91,14 @@ public class MarketComplaintService {
         mc.setRecordNumber(recordNumberGenerator.generate(QmsRecordType.MARKET_COMPLAINT, TABLE));
         mc.setStatus(QmsStatus.DRAFT);
         mc.setRaisedByName(username);
+        recordGuard.stampRaiser(mc);
         if (req.getReceivedDate() == null) mc.setReceivedDate(LocalDate.now());
         recordMapper.applyRequest(req, mc);
         applyFields(req, mc);
 
         MarketComplaint saved = complaintRepository.save(mc);
+
+        recordGuard.logCreate(QmsRecordType.MARKET_COMPLAINT, saved, toResponse(saved));
         log.info("Market Complaint created: {} by {}", saved.getRecordNumber(), username);
         return toResponse(saved);
     }
@@ -102,20 +107,23 @@ public class MarketComplaintService {
     @Transactional
     public MarketComplaintResponse update(Long id, MarketComplaintRequest req) {
         MarketComplaint mc = findById(id);
+        java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(mc));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(mc)))
                 .build());
         if (mc.isTerminal()) throw AppException.badRequest("Cannot update a " + mc.getStatus() + " Market Complaint");
         recordMapper.applyRequest(req, mc);
         applyFields(req, mc);
-        return toResponse(complaintRepository.save(mc));
+        MarketComplaintResponse auditAfter = toResponse(complaintRepository.save(mc));
+        recordGuard.logUpdate(QmsRecordType.MARKET_COMPLAINT, mc, auditBefore, auditAfter);
+        return auditAfter;
     }
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.MARKET_COMPLAINT, entityType = "MarketComplaint", entityIdArgIndex = 0)
     @Transactional
     public MarketComplaintResponse transition(Long id, WorkflowRequest req) {
         MarketComplaint mc = findById(id);
-        esignatureService.requireIfTerminal(
+        esignatureService.requireForTransition(
                 req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
                 req.getSignaturePassword(), req.getSignatureMeaning(),
                 com.qms.common.enums.QmsRecordType.MARKET_COMPLAINT.name(),

@@ -125,6 +125,39 @@ public class EsignatureService {
                 "TRANSITION_" + targetStatus, targetStatus, reason);
     }
 
+    /**
+     * Every QMS workflow move (forward, send-back, reject, close) is a
+     * signed act: the actor re-enters their password and the signature is
+     * stored with its meaning. Previously only terminal targets were signed,
+     * so review and approval steps in the middle of a workflow carried no
+     * signature at all.
+     */
+    @Transactional
+    public QmsEsignature requireForTransition(String targetStatus,
+                                              String plainPassword,
+                                              String meaning,
+                                              String recordType,
+                                              Long   recordId,
+                                              String recordNumber,
+                                              String reason) {
+        String m = meaning != null ? meaning
+                 : targetStatus != null ? defaultMeaning(targetStatus) : "APPROVAL";
+        return require(plainPassword, m, recordType, recordId, recordNumber,
+                "TRANSITION_" + (targetStatus == null ? "UNKNOWN" : targetStatus),
+                targetStatus, com.qms.common.util.HtmlSanitizer.sanitize(reason));
+    }
+
+    /** Signature meaning for a named workflow action (submit, approve, …). */
+    public static String meaningForAction(String action) {
+        if (action == null) return "APPROVAL";
+        return switch (action.toUpperCase()) {
+            case "SUBMIT"            -> "AUTHORSHIP";
+            case "REJECT", "CANCEL"  -> "REJECTION";
+            case "REOPEN"            -> "REOPEN";
+            default                  -> "APPROVAL";
+        };
+    }
+
     /** States that need Part-11 e-signature at the moment of action. */
     public static boolean isTerminal(String targetStatus) {
         if (targetStatus == null) return false;
@@ -136,7 +169,8 @@ public class EsignatureService {
 
     private static String defaultMeaning(String targetStatus) {
         String s = targetStatus.toUpperCase();
-        if (s.equals("REJECTED"))         return "REJECTION";
+        if (s.equals("REJECTED") || s.equals("CANCELLED")) return "REJECTION";
+        if (s.equals("DRAFT"))            return "REVIEW";
         if (s.equals("VERIFIED"))         return "VERIFICATION";
         if (s.equals("EFFECTIVE") || s.equals("NOT_EFFECTIVE")) return "VERIFICATION";
         return "APPROVAL";

@@ -69,7 +69,9 @@ public final class HtmlSanitizer {
         if ("<p><br></p>".equalsIgnoreCase(trimmed) || "<p><br/></p>".equalsIgnoreCase(trimmed)) {
             return "";
         }
-        return Jsoup.clean(html, ALLOW);
+        // The rich-text editor can emit &nbsp; between ordinary words; store
+        // plain spaces so remarks read cleanly in reports, exports and search.
+        return Jsoup.clean(html, ALLOW).replace("&nbsp;", " ");
     }
 
     /**

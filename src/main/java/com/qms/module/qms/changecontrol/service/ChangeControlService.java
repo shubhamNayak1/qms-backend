@@ -49,6 +49,7 @@ public class ChangeControlService {
     private final CapaService             capaService;
     private final QmsWorkflowEngine       workflowEngine;
     private final EsignatureService       esignatureService;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final RecordNumberGenerator   recordNumberGenerator;
     private final QmsRecordMapper         recordMapper;
     private final AuditValueSerializer    auditSerializer;
@@ -106,6 +107,7 @@ public class ChangeControlService {
     @Audited(action = AuditAction.CREATE, module = AuditModule.CHANGE_CONTROL, entityType = "ChangeControl", description = "ChangeControl record created")
     @Transactional
     public ChangeControlResponse create(ChangeControlRequest req) {
+        recordGuard.requireNotSystemAccount();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = auth != null ? auth.getName() : "SYSTEM";
 
@@ -113,10 +115,13 @@ public class ChangeControlService {
         cc.setRecordNumber(recordNumberGenerator.generate(QmsRecordType.CHANGE_CONTROL, TABLE));
         cc.setStatus(QmsStatus.DRAFT);
         cc.setRaisedByName(username);
+        recordGuard.stampRaiser(cc);
         recordMapper.applyRequest(req, cc);
         applyFields(req, cc);
 
         ChangeControl saved = changeControlRepository.save(cc);
+
+        recordGuard.logCreate(QmsRecordType.CHANGE_CONTROL, saved, toResponse(saved));
         log.info("Change Control created: {} by {}", saved.getRecordNumber(), username);
         return toResponse(saved);
     }
@@ -125,20 +130,23 @@ public class ChangeControlService {
     @Transactional
     public ChangeControlResponse update(Long id, ChangeControlRequest req) {
         ChangeControl cc = findById(id);
+        java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(cc));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(cc)))
                 .build());
         if (cc.isTerminal()) throw AppException.badRequest("Cannot update a " + cc.getStatus() + " Change Control");
         recordMapper.applyRequest(req, cc);
         applyFields(req, cc);
-        return toResponse(changeControlRepository.save(cc));
+        ChangeControlResponse auditAfter = toResponse(changeControlRepository.save(cc));
+        recordGuard.logUpdate(QmsRecordType.CHANGE_CONTROL, cc, auditBefore, auditAfter);
+        return auditAfter;
     }
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.CHANGE_CONTROL, entityType = "ChangeControl", entityIdArgIndex = 0)
     @Transactional
     public ChangeControlResponse transition(Long id, WorkflowRequest req) {
         ChangeControl cc = findById(id);
-        esignatureService.requireIfTerminal(
+        esignatureService.requireForTransition(
                 req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
                 req.getSignaturePassword(), req.getSignatureMeaning(),
                 com.qms.common.enums.QmsRecordType.CHANGE_CONTROL.name(),

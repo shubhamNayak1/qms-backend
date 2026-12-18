@@ -51,6 +51,7 @@ public class IncidentService {
     private final CapaService           capaService;
     private final QmsWorkflowEngine     workflowEngine;
     private final EsignatureService     esignatureService;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final RecordNumberGenerator recordNumberGenerator;
     private final QmsRecordMapper       recordMapper;
     private final AuditValueSerializer  auditSerializer;
@@ -84,6 +85,7 @@ public class IncidentService {
     @Audited(action = AuditAction.CREATE, module = AuditModule.INCIDENT, entityType = "Incident", description = "Incident record created")
     @Transactional
     public IncidentResponse create(IncidentRequest req) {
+        recordGuard.requireNotSystemAccount();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = auth != null ? auth.getName() : "SYSTEM";
 
@@ -91,10 +93,13 @@ public class IncidentService {
         i.setRecordNumber(recordNumberGenerator.generate(QmsRecordType.INCIDENT, TABLE));
         i.setStatus(QmsStatus.DRAFT);
         i.setRaisedByName(username);
+        recordGuard.stampRaiser(i);
         recordMapper.applyRequest(req, i);
         applyFields(req, i);
 
         Incident saved = incidentRepository.save(i);
+
+        recordGuard.logCreate(QmsRecordType.INCIDENT, saved, toResponse(saved));
         log.info("Incident created: {} by {}", saved.getRecordNumber(), username);
         return toResponse(saved);
     }
@@ -103,20 +108,23 @@ public class IncidentService {
     @Transactional
     public IncidentResponse update(Long id, IncidentRequest req) {
         Incident i = findById(id);
+        java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(i));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(i)))
                 .build());
         if (i.isTerminal()) throw AppException.badRequest("Cannot update a " + i.getStatus() + " Incident");
         recordMapper.applyRequest(req, i);
         applyFields(req, i);
-        return toResponse(incidentRepository.save(i));
+        IncidentResponse auditAfter = toResponse(incidentRepository.save(i));
+        recordGuard.logUpdate(QmsRecordType.INCIDENT, i, auditBefore, auditAfter);
+        return auditAfter;
     }
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.INCIDENT, entityType = "Incident", entityIdArgIndex = 0)
     @Transactional
     public IncidentResponse transition(Long id, WorkflowRequest req) {
         Incident i = findById(id);
-        esignatureService.requireIfTerminal(
+        esignatureService.requireForTransition(
                 req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
                 req.getSignaturePassword(), req.getSignatureMeaning(),
                 com.qms.common.enums.QmsRecordType.INCIDENT.name(),

@@ -1,5 +1,7 @@
 package com.qms.module.qms.changecontrol.controller;
 
+import com.qms.module.qms.common.dto.request.WorkflowActionRequest;
+import com.qms.module.qms.common.workflow.QmsSignatureContext;
 import com.qms.common.enums.Priority;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.response.ApiResponse;
@@ -91,42 +93,63 @@ public class ChangeControlController {
 
     @PostMapping("/{id}/submit")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<ChangeControlResponse>> submit(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Submitted for approval", changeControlService.submit(id, comment));
+    public ResponseEntity<ApiResponse<ChangeControlResponse>> submit(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "SUBMIT", () -> ApiResponse.ok("Submitted for approval", changeControlService.submit(id, remark)));
     }
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<ChangeControlResponse>> approve(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Change Control approved", changeControlService.approve(id, comment));
+    public ResponseEntity<ApiResponse<ChangeControlResponse>> approve(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "APPROVE", () -> ApiResponse.ok("Change Control approved", changeControlService.approve(id, remark)));
     }
 
     @PostMapping("/{id}/reject")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<ChangeControlResponse>> reject(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Change Control rejected", changeControlService.reject(id, comment));
+    public ResponseEntity<ApiResponse<ChangeControlResponse>> reject(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "REJECT", () -> ApiResponse.ok("Change Control rejected", changeControlService.reject(id, remark)));
     }
 
     @PostMapping("/{id}/close")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<ChangeControlResponse>> close(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Change Control closed", changeControlService.close(id, comment));
+    public ResponseEntity<ApiResponse<ChangeControlResponse>> close(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CLOSE", () -> ApiResponse.ok("Change Control closed", changeControlService.close(id, remark)));
     }
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<ChangeControlResponse>> cancel(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Change Control cancelled", changeControlService.cancel(id, comment));
+    public ResponseEntity<ApiResponse<ChangeControlResponse>> cancel(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CANCEL", () -> ApiResponse.ok("Change Control cancelled", changeControlService.cancel(id, remark)));
     }
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<ChangeControlResponse>> reopen(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment,
-            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+            @RequestParam(required = false) String comment,
+            @RequestParam(required = false, name = "signaturePassword") String signaturePassword,
+            @RequestBody(required = false) WorkflowActionRequest body) {
         return ApiResponse.ok("Change Control reopened",
-                changeControlService.reopen(id, comment, signaturePassword));
+                changeControlService.reopen(id, WorkflowActionRequest.commentOf(body, comment), WorkflowActionRequest.passwordOf(body, signaturePassword)));
     }
 
     /**
