@@ -8,7 +8,7 @@
                 "s3:ListBucket",
                 "s3:GetBucketLocation"
             ],
-            "Resource": "arn:aws:s3:::REPLACE_WITH_BUCKET_NAME"
+            "Resource": "arn:aws:s3:::baseras-qms-dms"
         },
         {
             "Sid": "AllowObjectReadWrite",
@@ -22,7 +22,7 @@
                 "s3:AbortMultipartUpload",
                 "s3:ListMultipartUploadParts"
             ],
-            "Resource": "arn:aws:s3:::REPLACE_WITH_BUCKET_NAME/*"
+            "Resource": "arn:aws:s3:::baseras-qms-dms/*"
         }
     ]
 }
