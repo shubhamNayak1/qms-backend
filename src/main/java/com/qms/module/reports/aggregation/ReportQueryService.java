@@ -158,14 +158,14 @@ public class ReportQueryService {
     public List<AggregationResult> userActivityTrend(ReportFilter f) {
         // Count logins per month from audit_logs
         String sql = """
-                SELECT DATE_FORMAT(timestamp, '%Y-%m') AS month,
+                SELECT TO_CHAR(timestamp, 'YYYY-MM') AS mon,
                        COUNT(*) AS cnt
                 FROM audit_logs
                 WHERE action = 'LOGIN'
                   AND outcome = 'SUCCESS'
                   """ + dateRangeClause(f, "timestamp") + """
-                GROUP BY month
-                ORDER BY month ASC
+                GROUP BY mon
+                ORDER BY mon ASC
                 """;
         return mapToAggregation(em.createNativeQuery(sql).getResultList());
     }
@@ -280,17 +280,17 @@ public class ReportQueryService {
 
     @SuppressWarnings("unchecked")
     private List<AggregationResult> monthlyTrend(String table, ReportFilter f) {
-        String sql = "SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, COUNT(*) AS cnt "
+        String sql = "SELECT TO_CHAR(created_at, 'YYYY-MM') AS mon, COUNT(*) AS cnt "
                 + "FROM " + table + " WHERE is_deleted = FALSE"
                 + dateRangeClause(f, "created_at")
-                + " GROUP BY month ORDER BY month ASC";
+                + " GROUP BY mon ORDER BY mon ASC";
         return mapToAggregation(em.createNativeQuery(sql).getResultList());
     }
 
     @SuppressWarnings("unchecked")
     private List<AggregationResult> avgResolutionDaysByGroup(String table, String groupCol, ReportFilter f) {
         String sql = "SELECT " + groupCol + ", "
-                + "AVG(DATEDIFF(COALESCE(closed_date, CURDATE()), DATE(created_at))) AS avg_days, "
+                + "AVG(COALESCE(closed_date, CURRENT_DATE) - DATE(created_at)) AS avg_days, "
                 + "COUNT(*) AS cnt "
                 + "FROM " + table + " WHERE is_deleted = FALSE"
                 + buildWhereClause(f, table)
@@ -314,7 +314,7 @@ public class ReportQueryService {
         long critical    = countByPriorityFiltered(table, "CRITICAL",  f);
 
         Number avgRes = (Number) em.createNativeQuery(
-                "SELECT AVG(DATEDIFF(COALESCE(closed_date, CURDATE()), DATE(created_at))) "
+                "SELECT AVG(COALESCE(closed_date, CURRENT_DATE) - DATE(created_at)) "
                 + "FROM " + table + baseWhere + " AND closed_date IS NOT NULL")
                 .getSingleResult();
         double avgDays = avgRes != null ? Math.round(avgRes.doubleValue() * 10) / 10.0 : 0.0;
@@ -388,7 +388,7 @@ public class ReportQueryService {
 
     private double avgResolutionDays(String table) {
         Number result = (Number) em.createNativeQuery(
-                "SELECT AVG(DATEDIFF(closed_date, DATE(created_at))) FROM " + table
+                "SELECT AVG(closed_date - DATE(created_at)) FROM " + table
                 + " WHERE is_deleted = FALSE AND closed_date IS NOT NULL").getSingleResult();
         return result != null ? Math.round(result.doubleValue() * 10) / 10.0 : 0.0;
     }
@@ -398,16 +398,16 @@ public class ReportQueryService {
     @SuppressWarnings("unchecked")
     private List<AggregationResult> combinedMonthlyTrend(String status) {
         String sql = """
-                SELECT month, SUM(cnt) AS total FROM (
-                  SELECT DATE_FORMAT(created_at,'%Y-%m') month, COUNT(*) cnt FROM qms_capa
-                    WHERE is_deleted=FALSE AND status=? GROUP BY month
+                SELECT mon, SUM(cnt) AS total FROM (
+                  SELECT TO_CHAR(created_at,'YYYY-MM') AS mon, COUNT(*) AS cnt FROM qms_capa
+                    WHERE is_deleted=FALSE AND status=? GROUP BY mon
                   UNION ALL
-                  SELECT DATE_FORMAT(created_at,'%Y-%m'), COUNT(*) FROM qms_deviation
+                  SELECT TO_CHAR(created_at,'YYYY-MM'), COUNT(*) FROM qms_deviation
                     WHERE is_deleted=FALSE AND status=? GROUP BY 1
                   UNION ALL
-                  SELECT DATE_FORMAT(created_at,'%Y-%m'), COUNT(*) FROM qms_incident
+                  SELECT TO_CHAR(created_at,'YYYY-MM'), COUNT(*) FROM qms_incident
                     WHERE is_deleted=FALSE AND status=? GROUP BY 1
-                ) t GROUP BY month ORDER BY month DESC LIMIT 6
+                ) t GROUP BY mon ORDER BY mon DESC LIMIT 6
                 """;
         List<Object[]> rows = em.createNativeQuery(sql)
                 .setParameter(1, status).setParameter(2, status).setParameter(3, status)
@@ -449,7 +449,7 @@ public class ReportQueryService {
         if (f.getAssignedToId() != null)
             sb.append(" AND assigned_to_id = ").append(f.getAssignedToId());
         if (Boolean.TRUE.equals(f.getOverdueOnly()))
-            sb.append(" AND due_date < CURDATE() AND status NOT IN ('CLOSED','CANCELLED')");
+            sb.append(" AND due_date < CURRENT_DATE AND status NOT IN ('CLOSED','CANCELLED')");
         if (f.getSearch() != null && !f.getSearch().isBlank()) {
             String s = escape(f.getSearch());
             sb.append(" AND (title LIKE '%").append(s).append("%'")
