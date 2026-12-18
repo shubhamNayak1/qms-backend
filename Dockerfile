@@ -10,36 +10,28 @@ WORKDIR /app
 COPY --from=build /app/target/qms-backend-1.0.0.jar app.jar
 EXPOSE 8080
 
-# Render Free tier: 512 MB RAM total, 0.1 CPU. Very tight for this
-# Spring Boot 3 stack. Budget on a 512 MB pod:
-#   Container + kernel:        ~50 MB  (non-JVM, non-negotiable)
-#   JVM native + GC + direct:  ~70 MB
-#   Code cache:                ~32 MB
-#   Thread stacks:             ~15 MB  (60 threads × 256k)
-#   Metaspace:                 ~220 MB (129 JPA repos + Hibernate +
-#                                       AWS SDK + Tika + PDF libs —
-#                                       class metadata footprint is
-#                                       largely fixed, not tunable down)
-#   Heap:                      ~120 MB (what's left; -Xmx128m)
-#   ─────────────────────────────
-#   Total:                     ~507 MB (5 MB slack)
+# JVM memory is sized relative to the container's cgroup memory limit, so
+# the same image runs on a 512 MB Render pod and a 2 GB EB t3.small:
 #
-# Known risks with this budget:
-#   - Large uploads or report exports may push heap into GC thrashing
-#   - A burst of concurrent requests may hit OutOfMemoryError
+#   Container     Heap (65%)   Metaspace   Rest (GC/stacks/code/direct/overhead)
+#   ─────────    ──────────   ─────────   ───────────────────────────────────
+#   512 MB       ~330 MB      256 MB*     ~fails — over-commits, see note
+#   2 GB         ~1.3 GB      256 MB      ~440 MB headroom
 #
-# The real fix is a larger instance. Render Starter at $7/mo still has
-# 512 MB but 5× CPU (= much faster cold boot + no auto-sleep); Render
-# Standard at $25/mo gives 2 GB and lifts both ceilings for good.
+# *512 MB is below the structural floor for this Spring Boot 3 stack
+#  (Hibernate + 129 JPA repos + AWS SDK + Tika = ~220 MB metaspace just
+#  to boot). If deploying to a 512 MB host, override at runtime with
+#  JAVA_TOOL_OPTIONS="-Xmx96m -XX:MaxMetaspaceSize=220m -XX:+UseSerialGC"
+#  — see the previous commit for why that's the only workable 512 MB
+#  profile. On ≥1 GB hosts the defaults below are correct.
 ENTRYPOINT ["java", \
-    "-Xmx128m", \
-    "-Xms96m", \
-    "-XX:MaxMetaspaceSize=220m", \
+    "-XX:MaxRAMPercentage=65.0", \
+    "-XX:InitialRAMPercentage=50.0", \
+    "-XX:MaxMetaspaceSize=256m", \
     "-XX:MetaspaceSize=128m", \
-    "-XX:ReservedCodeCacheSize=32m", \
-    "-XX:MaxDirectMemorySize=32m", \
+    "-XX:ReservedCodeCacheSize=48m", \
+    "-XX:MaxDirectMemorySize=64m", \
     "-Xss256k", \
-    "-XX:+UseSerialGC", \
     "-XX:+ExitOnOutOfMemoryError", \
     "-XX:+HeapDumpOnOutOfMemoryError", \
     "-XX:HeapDumpPath=/tmp/heapdump.hprof", \
