@@ -3,6 +3,10 @@ package com.qms.module.reports.custom.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qms.common.exception.AppException;
 import com.qms.module.reports.custom.dto.SavedReportSpec;
+import com.qms.module.reports.custom.service.ReportSources.Col;
+import com.qms.module.reports.custom.service.ReportSources.Scope;
+import com.qms.module.reports.custom.service.ReportSources.Source;
+import com.qms.module.reports.custom.service.ReportSources.Type;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -10,19 +14,18 @@ import org.springframework.stereotype.Component;
 import java.util.*;
 
 /**
- * Phase 4 Stage 11 — safe compiler + executor for a SavedReportSpec.
+ * Safe compiler + executor for a SavedReportSpec over one of the
+ * {@link ReportSources report sources} (quality records, users,
+ * permissions, documents, training, audit trail, …).
  *
  * Invariants (any violation → AppException.badRequest, never silent coerce):
- *   • Every referenced column is on {@link #COLUMNS}.
+ *   • The source is one of ReportSources; every referenced column is on
+ *     that source's allow-list (hidden "_" helper columns never are).
  *   • Every operator is on {@link #OPERATORS}.
- *   • Every user value is bound as a JDBC ? parameter.
- *   • The only literal strings in the final SQL are the column names
- *     and keywords from this class — nothing from the spec is ever
- *     concatenated into SQL.
+ *   • Every user value is bound as a JDBC ? parameter, cast to the
+ *     column's type (date / number) by a fixed string from this class.
+ *   • The caller's row rule (Scope) is always ANDed in.
  *   • Row cap is clamped to {@link #HARD_ROW_CAP}.
- *
- * Reads bi_qms_records (a materialised view, refreshed every 15 min
- * by {@code BiRefreshRunner}).
  */
 @Component
 @RequiredArgsConstructor
@@ -31,29 +34,7 @@ public class CustomReportCompiler {
     public static final int HARD_ROW_CAP = 100_000;
     public static final int DEFAULT_ROW_CAP = 5_000;
 
-    /** Allow-listed columns on bi_qms_records → human label. */
-    public static final Map<String, String> COLUMNS;
-    static {
-        LinkedHashMap<String, String> m = new LinkedHashMap<>();
-        m.put("record_type",      "Module");
-        m.put("record_number",    "Record #");
-        m.put("title",            "Title");
-        m.put("status",           "Status");
-        m.put("priority",         "Priority");
-        m.put("department",       "Department");
-        m.put("department_id",    "Department ID");
-        m.put("assigned_to_id",   "Assignee ID");
-        m.put("assigned_to_name", "Assigned to");
-        m.put("raised_by_id",     "Raised-by ID");
-        m.put("raised_by_name",   "Raised by");
-        m.put("site_id",          "Site ID");
-        m.put("created_at",       "Created");
-        m.put("closed_date",      "Closed");
-        m.put("days_open",        "Days open");
-        COLUMNS = Collections.unmodifiableMap(m);
-    }
-
-    private static final Set<String> OPERATORS = Set.of(
+    static final Set<String> OPERATORS = Set.of(
             "EQ", "NEQ", "IN", "NOT_IN", "LIKE",
             "GT", "GTE", "LT", "LTE", "BETWEEN",
             "IS_NULL", "IS_NOT_NULL"
@@ -82,65 +63,70 @@ public class CustomReportCompiler {
         }
     }
 
+    public Source source(SavedReportSpec spec) {
+        Source s = ReportSources.get(spec == null ? null : spec.getSource());
+        if (s == null) throw AppException.badRequest("Unknown report type: " + spec.getSource());
+        return s;
+    }
+
     public void validate(SavedReportSpec spec) {
         if (spec == null) throw AppException.badRequest("Report definition is required.");
+        Source src = source(spec);
+        Map<String, Col> cols = src.columns();
         if (spec.getColumns() == null || spec.getColumns().isEmpty()) {
             throw AppException.badRequest("At least one column is required.");
         }
         for (String c : spec.getColumns()) {
-            if (!COLUMNS.containsKey(c)) {
-                throw AppException.badRequest("Column not allowed: " + c);
-            }
+            if (!cols.containsKey(c)) throw AppException.badRequest("Column not allowed: " + c);
         }
         if (spec.getFilters() != null) {
             for (SavedReportSpec.Filter f : spec.getFilters()) {
-                if (f == null || f.getField() == null || !COLUMNS.containsKey(f.getField())) {
-                    throw AppException.badRequest("Filter field not allowed: "
-                            + (f == null ? "null" : f.getField()));
+                if (f == null || f.getField() == null || !cols.containsKey(f.getField())) {
+                    throw AppException.badRequest("Filter field not allowed: " + (f == null ? "null" : f.getField()));
                 }
                 if (f.getOp() == null || !OPERATORS.contains(f.getOp())) {
-                    throw AppException.badRequest("Operator not allowed: "
-                            + (f == null ? "null" : f.getOp()));
+                    throw AppException.badRequest("Operator not allowed: " + f.getOp());
                 }
             }
         }
         if (spec.getSort() != null) {
             for (SavedReportSpec.Sort s : spec.getSort()) {
-                if (s == null || s.getField() == null || !COLUMNS.containsKey(s.getField())) {
-                    throw AppException.badRequest("Sort field not allowed: "
-                            + (s == null ? "null" : s.getField()));
+                if (s == null || s.getField() == null || !cols.containsKey(s.getField())) {
+                    throw AppException.badRequest("Sort field not allowed: " + (s == null ? "null" : s.getField()));
                 }
             }
         }
     }
 
-    /**
-     * Compile the spec into a parameterised {@link CompiledQuery}.
-     * The caller runs it via {@link #execute(CompiledQuery)}.
-     */
-    public CompiledQuery compile(SavedReportSpec spec) {
+    /** Compile the spec, with the caller's row rule, into a parameterised query. */
+    public CompiledQuery compile(SavedReportSpec spec, Scope scope) {
         validate(spec);
+        Source src = source(spec);
 
         StringBuilder sql = new StringBuilder("SELECT ");
-        List<String> labels = new ArrayList<>(spec.getColumns().size());
-        for (int i = 0; i < spec.getColumns().size(); i++) {
+        List<String> keys = new ArrayList<>(spec.getColumns());
+        List<String> labels = new ArrayList<>(keys.size());
+        for (int i = 0; i < keys.size(); i++) {
             if (i > 0) sql.append(", ");
-            String col = spec.getColumns().get(i);  // validated against COLUMNS above
-            sql.append(col);
-            labels.add(COLUMNS.get(col));
+            sql.append(keys.get(i));                 // validated against the allow-list
+            labels.add(src.columns().get(keys.get(i)).label());
         }
-        sql.append(" FROM bi_qms_records");
+        sql.append(" FROM (").append(src.sql()).append(") t");
 
         List<Object> params = new ArrayList<>();
-        if (spec.getFilters() != null && !spec.getFilters().isEmpty()) {
-            sql.append(" WHERE ");
-            boolean first = true;
+        List<String> where = new ArrayList<>();
+        if (scope != null && scope.where() != null) {
+            where.add(scope.where());
+            params.addAll(scope.params());
+        }
+        if (spec.getFilters() != null) {
             for (SavedReportSpec.Filter f : spec.getFilters()) {
-                if (!first) sql.append(" AND ");
-                first = false;
-                appendFilter(sql, params, f);
+                StringBuilder one = new StringBuilder();
+                appendFilter(one, params, f, src.columns().get(f.getField()).type());
+                where.add(one.toString());
             }
         }
+        if (!where.isEmpty()) sql.append(" WHERE ").append(String.join(" AND ", where));
 
         if (spec.getSort() != null && !spec.getSort().isEmpty()) {
             sql.append(" ORDER BY ");
@@ -148,37 +134,58 @@ public class CustomReportCompiler {
                 SavedReportSpec.Sort s = spec.getSort().get(i);
                 if (i > 0) sql.append(", ");
                 sql.append(s.getField());  // validated
-                sql.append("DESC".equalsIgnoreCase(s.getDir()) ? " DESC" : " ASC");
+                sql.append("DESC".equalsIgnoreCase(s.getDir()) ? " DESC NULLS LAST" : " ASC NULLS LAST");
             }
         } else {
-            sql.append(" ORDER BY created_at DESC");
+            sql.append(" ORDER BY ").append(src.defaultSort());
         }
 
         int cap = spec.getLimit() == null ? DEFAULT_ROW_CAP : Math.min(HARD_ROW_CAP, Math.max(1, spec.getLimit()));
         sql.append(" LIMIT ").append(cap);  // integer literal — safe
 
-        return new CompiledQuery(sql.toString(), params, labels);
+        return new CompiledQuery(sql.toString(), params, keys, labels);
     }
 
-    private static void appendFilter(StringBuilder sql, List<Object> params, SavedReportSpec.Filter f) {
+    /**
+     * Values arrive as strings (JSON). Comparing them straight against a
+     * timestamp or numeric column made PostgreSQL reject the query, so the
+     * column side and the placeholder are cast to the column's type. The
+     * cast type is a fixed string; the value stays a bound parameter.
+     */
+    private static String lhs(String col, Type type) {
+        return type == Type.DATE ? "CAST(" + col + " AS date)" : col;
+    }
+
+    private static String ph(Type type) {
+        return switch (type) {
+            case DATE -> "CAST(? AS date)";
+            case NUMBER -> "CAST(? AS numeric)";
+            default -> "?";
+        };
+    }
+
+    private static void appendFilter(StringBuilder sql, List<Object> params, SavedReportSpec.Filter f, Type type) {
         String col = f.getField();  // allow-listed
+        String l = lhs(col, type), p = ph(type);
         switch (f.getOp()) {
-            case "EQ"   -> { sql.append(col).append(" = ?");      params.add(f.getValue()); }
-            case "NEQ"  -> { sql.append(col).append(" <> ?");     params.add(f.getValue()); }
-            case "LIKE" -> { sql.append(col).append(" ILIKE ?");  params.add("%" + nullSafe(f.getValue()) + "%"); }
-            case "GT"   -> { sql.append(col).append(" > ?");      params.add(f.getValue()); }
-            case "GTE"  -> { sql.append(col).append(" >= ?");     params.add(f.getValue()); }
-            case "LT"   -> { sql.append(col).append(" < ?");      params.add(f.getValue()); }
-            case "LTE"  -> { sql.append(col).append(" <= ?");     params.add(f.getValue()); }
+            case "EQ"   -> { sql.append(l).append(" = ").append(p);   params.add(f.getValue()); }
+            case "NEQ"  -> { sql.append("(").append(l).append(" <> ").append(p).append(" OR ").append(col).append(" IS NULL)");
+                             params.add(f.getValue()); }
+            case "LIKE" -> { sql.append("CAST(").append(col).append(" AS text) ILIKE ?");
+                             params.add("%" + nullSafe(f.getValue()) + "%"); }
+            case "GT"   -> { sql.append(l).append(" > ").append(p);   params.add(f.getValue()); }
+            case "GTE"  -> { sql.append(l).append(" >= ").append(p);  params.add(f.getValue()); }
+            case "LT"   -> { sql.append(l).append(" < ").append(p);   params.add(f.getValue()); }
+            case "LTE"  -> { sql.append(l).append(" <= ").append(p);  params.add(f.getValue()); }
             case "IN", "NOT_IN" -> {
                 List<Object> vs = f.getValues();
                 if (vs == null || vs.isEmpty()) {
                     throw AppException.badRequest("Operator " + f.getOp() + " needs non-empty values.");
                 }
-                sql.append(col).append("NOT_IN".equals(f.getOp()) ? " NOT IN (" : " IN (");
+                sql.append(l).append("NOT_IN".equals(f.getOp()) ? " NOT IN (" : " IN (");
                 for (int i = 0; i < vs.size(); i++) {
                     if (i > 0) sql.append(", ");
-                    sql.append("?");
+                    sql.append(p);
                     params.add(vs.get(i));
                 }
                 sql.append(")");
@@ -188,7 +195,7 @@ public class CustomReportCompiler {
                 if (vs == null || vs.size() != 2) {
                     throw AppException.badRequest("BETWEEN needs exactly 2 values.");
                 }
-                sql.append(col).append(" BETWEEN ? AND ?");
+                sql.append(l).append(" BETWEEN ").append(p).append(" AND ").append(p);
                 params.add(vs.get(0));
                 params.add(vs.get(1));
             }
@@ -202,25 +209,27 @@ public class CustomReportCompiler {
 
     public List<Map<String, Object>> execute(CompiledQuery q) {
         List<Map<String, Object>> raw = jdbc.queryForList(q.sql(), q.params().toArray());
-        // Re-label columns to human-friendly headers for the exporters.
-        List<String> cols = q.labels();
-        List<String> keys = new ArrayList<>(cols.size());
-        // Retrieve original column keys in the same order as labels.
-        for (String lbl : cols) {
-            for (var e : COLUMNS.entrySet()) {
-                if (e.getValue().equals(lbl)) { keys.add(e.getKey()); break; }
-            }
-        }
         List<Map<String, Object>> out = new ArrayList<>(raw.size());
         for (Map<String, Object> row : raw) {
             Map<String, Object> m = new LinkedHashMap<>();
-            for (int i = 0; i < cols.size(); i++) {
-                m.put(cols.get(i), row.get(keys.get(i)));
-            }
+            for (int i = 0; i < q.keys().size(); i++) m.put(q.labels().get(i), row.get(q.keys().get(i)));
             out.add(m);
         }
         return out;
     }
 
-    public record CompiledQuery(String sql, List<Object> params, List<String> labels) {}
+    /** Distinct values of a pick-list column, for the builder's quick filters. */
+    public List<String> distinctValues(Source src, Col col, Scope scope) {
+        StringBuilder sql = new StringBuilder("SELECT DISTINCT CAST(").append(col.key()).append(" AS text) AS v FROM (")
+                .append(src.sql()).append(") t WHERE ").append(col.key()).append(" IS NOT NULL");
+        List<Object> params = new ArrayList<>();
+        if (scope != null && scope.where() != null) {
+            sql.append(" AND ").append(scope.where());
+            params.addAll(scope.params());
+        }
+        sql.append(" ORDER BY 1 LIMIT 60");
+        return jdbc.queryForList(sql.toString(), String.class, params.toArray());
+    }
+
+    public record CompiledQuery(String sql, List<Object> params, List<String> keys, List<String> labels) {}
 }
