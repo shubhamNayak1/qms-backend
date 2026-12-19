@@ -55,6 +55,7 @@ public class DashboardInsightsService {
             u.add("""
                 SELECT '%1$s' AS record_type, r.id, r.record_number, r.title, r.status, r.priority,
                        r.department_id, r.department, r.raised_by_id, r.raised_by_name, r.created_at, r.closed_date,
+                       r.assigned_to_id, r.assigned_to_name,
                        COALESCE(CASE WHEN r.target_date_extension_status = 'APPROVED' THEN r.target_date_extension_date END,
                                 r.target_completion_date, r.due_date,
                                 CAST(r.created_at + COALESCE(
@@ -227,8 +228,15 @@ public class DashboardInsightsService {
     // ── Calendar ───────────────────────────────────────────────────────
 
     /**
-     * Open work with a date: the user's own items, and for a department
-     * HOD also the open work of their team (members of the department).
+     * Open work with a date, scoped by who is asking:
+     * <ul>
+     *   <li>Admin (SUPER_ADMIN / ADMIN), QA head and site head: every deadline on the site.</li>
+     *   <li>HOD: everything their department owes or owns, plus their own.</li>
+     *   <li>Everyone: what touches them — records waiting on them, raised by
+     *       or assigned to them, their training, audits they lead, documents
+     *       they own or wrote, and department comments they must answer.</li>
+     * </ul>
+     * {@code mine} marks items that are the caller's own to act on or own.
      */
     @Transactional(readOnly = true)
     public Map<String, Object> calendar() {
@@ -237,105 +245,138 @@ public class DashboardInsightsService {
         LocalDate today = LocalDate.now();
         boolean qaHead = orgSecurity.isUserQaHead(me);
         boolean qaReviewer = orgSecurity.isUserQaReviewer(me);
-        boolean ra = orgSecurity.isUserRa(me);
-        boolean siteHead = orgSecurity.isUserSiteHead(me);
         boolean deptReviewer = Boolean.TRUE.equals(me.getIsDeptReviewer());
+        // Site-wide view: admins, the QA head and the site head.
+        boolean viewAll = orgSecurity.isSuperAdmin() || qaHead || orgSecurity.isUserSiteHead(me)
+                || me.getRoles().stream().anyMatch(r -> Set.of("ADMIN", "SUPER_ADMIN", "QA_HEAD", "SITE_HEAD").contains(r.getName()));
         Set<Long> hodOf = s.hodOfDepts();
         Actor ctx = actor(s);
+        String calScope = viewAll ? "SITE" : !hodOf.isEmpty() ? "DEPARTMENT" : "PERSONAL";
+
+        // Department names the caller heads — documents carry a name, not an id.
+        Set<String> hodDeptNames = new HashSet<>();
+        if (!hodOf.isEmpty()) {
+            @SuppressWarnings("unchecked")
+            List<Object[]> dn = em.createNativeQuery(
+                    "SELECT name, code FROM departments WHERE id IN (:ids)").setParameter("ids", hodOf).getResultList();
+            for (Object[] d : dn) {
+                if (d[0] != null) hodDeptNames.add(((String) d[0]).trim().toLowerCase());
+                if (d[1] != null) hodDeptNames.add(((String) d[1]).trim().toLowerCase());
+            }
+        }
 
         List<Map<String, Object>> events = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
 
-        // 1 · Open records: "your action" now, records you raised, team records.
+        // 1 · Open records.
         @SuppressWarnings("unchecked")
         List<Object[]> recs = em.createNativeQuery(
                 "SELECT r.record_type, r.id, r.record_number, r.title, r.status, r.priority, r.department_id, "
-              + "r.department, r.raised_by_id, r.raised_by_name, r.deadline FROM " + recordsSql()
-              + " r WHERE r.status NOT IN " + NOT_OPEN).getResultList();
+              + "r.department, r.raised_by_id, r.raised_by_name, r.deadline, r.assigned_to_id, r.assigned_to_name FROM "
+              + recordsSql() + " r WHERE r.status NOT IN " + NOT_OPEN).getResultList();
         for (Object[] r : recs) {
             String type = (String) r[0];
             Long id = ((Number) r[1]).longValue();
             String status = (String) r[4];
             Long dept = r[6] == null ? null : ((Number) r[6]).longValue();
             Long raiser = r[8] == null ? null : ((Number) r[8]).longValue();
+            Long assignee = r[11] == null ? null : ((Number) r[11]).longValue();
             LocalDate deadline = toDate(r[10]);
             String waitingOn = waitingOn(type, status);
             boolean mineToAct = isMyAction(ctx, type, status, dept, raiser);
             boolean raisedByMe = me.getId().equals(raiser);
-            boolean team = !hodOf.isEmpty() && dept != null && hodOf.contains(dept);
-            if (!mineToAct && !raisedByMe && !team) continue;
+            boolean assignedToMe = me.getId().equals(assignee);
+            boolean team = dept != null && hodOf.contains(dept);
+            if (!mineToAct && !raisedByMe && !assignedToMe && !team && !viewAll) continue;
 
-            String kind = mineToAct ? "ACTION" : raisedByMe ? "RECORD_DUE" : "TEAM_RECORD";
+            boolean mine = mineToAct || raisedByMe || assignedToMe;
+            String kind = mineToAct ? "ACTION" : assignedToMe ? "ASSIGNED" : raisedByMe ? "RECORD_DUE"
+                        : team ? "TEAM_RECORD" : "SITE_RECORD";
+            String who = r[12] != null ? " · assigned to " + r[12] : " · raised by " + nz((String) r[9]);
+            String subtitle = mineToAct ? "Your action: " + waitingOn
+                            : assignedToMe ? "Assigned to you · waiting on " + waitingOn
+                            : "Waiting on " + waitingOn + (raisedByMe ? "" : who);
             Map<String, Object> e = event("REC-" + type + "-" + id, deadline, kind,
-                    (String) r[2] + " · " + nz((String) r[3]),
-                    mineToAct ? "Your action: " + waitingOn
-                              : "Waiting on " + waitingOn + (raisedByMe ? "" : " · raised by " + nz((String) r[9])),
-                    mineToAct || raisedByMe, today);
+                    (String) r[2] + " · " + nz((String) r[3]), subtitle, mine, today);
             e.put("recordType", type);
             e.put("recordId", id);
             e.put("recordNumber", r[2]);
             e.put("status", status);
             e.put("priority", r[5]);
-            e.put("ownerName", mineToAct ? fullName(me) : r[9]);
+            e.put("ownerName", mineToAct ? fullName(me) : r[12] != null ? r[12] : r[9]);
             e.put("department", r[7]);
             events.add(e);
-            seen.add((String) e.get("id"));
         }
 
-        // 2 · Department comments / action items owed by departments I head.
-        if (!hodOf.isEmpty()) {
-            @SuppressWarnings("unchecked")
-            List<Object[]> dc = em.createNativeQuery("""
-                SELECT c.id, c.record_type, c.record_id, c.department_name, c.target_date, c.status
+        // 2 · Department comments and action items owed by a department.
+        boolean myDeptComments = deptReviewer && me.getDepartmentId() != null;
+        if (viewAll || !hodOf.isEmpty() || myDeptComments) {
+            Set<Long> owed = new HashSet<>(hodOf);
+            if (myDeptComments) owed.add(me.getDepartmentId());
+            String where = viewAll ? "" : " AND c.department_id IN (:depts)";
+            jakarta.persistence.Query q = em.createNativeQuery("""
+                SELECT c.id, c.record_type, c.record_id, c.department_name, c.target_date, c.department_id
                   FROM qms_department_comments c
-                 WHERE c.is_deleted = FALSE AND c.status = 'PENDING' AND c.department_id IN (:depts)""")
-                    .setParameter("depts", hodOf).getResultList();
+                 WHERE c.is_deleted = FALSE AND c.status = 'PENDING'""" + where);
+            if (!viewAll) q.setParameter("depts", owed);
+            @SuppressWarnings("unchecked")
+            List<Object[]> dc = q.getResultList();
             for (Object[] c : dc) {
+                Long d = c[5] == null ? null : ((Number) c[5]).longValue();
+                boolean mine = d != null && (hodOf.contains(d) || (myDeptComments && d.equals(me.getDepartmentId())));
                 Map<String, Object> e = event("DC-" + c[0], toDate(c[4]), "DEPT_COMMENT",
                         "Department comment due · " + recordLabel((String) c[1], c[2]),
-                        nz((String) c[3]) + " must respond", true, today);
+                        nz((String) c[3]) + " must respond", mine, today);
                 e.put("recordType", c[1]);
                 e.put("recordId", ((Number) c[2]).longValue());
+                e.put("department", c[3]);
                 events.add(e);
             }
-            @SuppressWarnings("unchecked")
-            List<Object[]> ai = em.createNativeQuery("""
-                SELECT a.id, c.record_type, c.record_id, c.department_name, COALESCE(a.extension_date, a.target_date), a.description
-                  FROM qms_department_action_items a
-                  JOIN qms_department_comments c ON c.id = a.dept_comment_id
-                 WHERE a.is_deleted = FALSE AND a.status = 'PENDING' AND c.department_id IN (:depts)""")
-                    .setParameter("depts", hodOf).getResultList();
-            for (Object[] a : ai) {
-                Map<String, Object> e = event("AI-" + a[0], toDate(a[4]), "ACTION_ITEM",
-                        "Action item · " + recordLabel((String) a[1], a[2]),
-                        stripHtml(nz((String) a[5])), true, today);
-                e.put("recordType", a[1]);
-                e.put("recordId", ((Number) a[2]).longValue());
-                e.put("department", a[3]);
-                events.add(e);
+            if (viewAll || !hodOf.isEmpty()) {
+                String aiWhere = viewAll ? "" : " AND c.department_id IN (:depts)";
+                jakarta.persistence.Query aq = em.createNativeQuery("""
+                    SELECT a.id, c.record_type, c.record_id, c.department_name, COALESCE(a.extension_date, a.target_date),
+                           a.description, c.department_id
+                      FROM qms_department_action_items a
+                      JOIN qms_department_comments c ON c.id = a.dept_comment_id
+                     WHERE a.is_deleted = FALSE AND a.status = 'PENDING'""" + aiWhere);
+                if (!viewAll) aq.setParameter("depts", hodOf);
+                @SuppressWarnings("unchecked")
+                List<Object[]> ai = aq.getResultList();
+                for (Object[] a : ai) {
+                    Long d = a[6] == null ? null : ((Number) a[6]).longValue();
+                    Map<String, Object> e = event("AI-" + a[0], toDate(a[4]), "ACTION_ITEM",
+                            "Action item · " + recordLabel((String) a[1], a[2]),
+                            stripHtml(nz((String) a[5])), d != null && hodOf.contains(d), today);
+                    e.put("recordType", a[1]);
+                    e.put("recordId", ((Number) a[2]).longValue());
+                    e.put("department", a[3]);
+                    events.add(e);
+                }
             }
         }
 
-        // 3 · CAPA effectiveness checks (Head QA / QA, or the CAPA raiser).
+        // 3 · CAPA effectiveness checks (Head QA / QA, the CAPA raiser, or admin).
         @SuppressWarnings("unchecked")
         List<Object[]> eff = em.createNativeQuery("""
-            SELECT a.id, a.capa_id, c.record_number, a.sequence_no, a.due_date, c.raised_by_id
+            SELECT a.id, a.capa_id, c.record_number, a.sequence_no, a.due_date, c.raised_by_id, c.department, c.department_id
               FROM qms_capa_assessments a JOIN qms_capa c ON c.id = a.capa_id
              WHERE a.is_deleted = FALSE AND a.status = 'PENDING' AND c.is_deleted = FALSE""").getResultList();
         for (Object[] a : eff) {
+            Long d = a[7] == null ? null : ((Number) a[7]).longValue();
             boolean mine = qaHead || qaReviewer || me.getId().equals(a[5] == null ? null : ((Number) a[5]).longValue());
-            if (!mine) continue;
+            boolean team = d != null && hodOf.contains(d);
+            if (!mine && !team && !viewAll) continue;
             Map<String, Object> e = event("EC-" + a[0], toDate(a[4]), "EFFECTIVENESS",
-                    "Effectiveness check #" + a[3] + " · " + a[2], "CAPA effectiveness review", true, today);
+                    "Effectiveness check #" + a[3] + " · " + a[2], "CAPA effectiveness review", mine, today);
             e.put("recordType", "CAPA");
             e.put("recordId", ((Number) a[1]).longValue());
             e.put("recordNumber", a[2]);
+            e.put("department", a[6]);
             events.add(e);
         }
 
-        // 4 · Training due — mine, plus team members' for an HOD.
+        // 4 · Training due — mine; the team's for an HOD; everyone's for an admin.
         List<Map<String, Object>> teamMembers = new ArrayList<>();
-        Set<Long> people = new HashSet<>(List.of(me.getId()));
         if (!hodOf.isEmpty()) {
             @SuppressWarnings("unchecked")
             List<Object[]> members = em.createNativeQuery("""
@@ -344,33 +385,90 @@ public class DashboardInsightsService {
                    AND u.department_id IN (:depts) AND u.id <> :me ORDER BY u.first_name""")
                     .setParameter("depts", hodOf).setParameter("me", me.getId()).getResultList();
             for (Object[] m : members) {
-                people.add(((Number) m[0]).longValue());
                 String name = (nz((String) m[1]) + " " + nz((String) m[2])).trim();
                 teamMembers.add(Map.of("id", ((Number) m[0]).longValue(),
                         "name", name.isEmpty() ? m[3] : name, "designation", nz((String) m[4])));
             }
         }
-        @SuppressWarnings("unchecked")
-        List<Object[]> tr = em.createNativeQuery("""
-            SELECT e.id, e.user_id, e.user_name, e.due_date, p.title, e.status
+        String trWho = viewAll ? "" : !hodOf.isEmpty()
+                ? " AND (e.user_id = :me OR u.department_id IN (:depts))" : " AND e.user_id = :me";
+        jakarta.persistence.Query tq = em.createNativeQuery("""
+            SELECT e.id, e.user_id, e.user_name, e.due_date, p.title, e.status, u.department_id, u.department
               FROM lms_enrollments e JOIN lms_programs p ON p.id = e.program_id
-             WHERE e.is_deleted = FALSE AND e.due_date IS NOT NULL AND e.user_id IN (:people)
-               AND e.status IN ('ENROLLED','ALLOCATED','IN_PROGRESS','RETRAINING','FAILED')""")
-                .setParameter("people", people).getResultList();
+              LEFT JOIN users u ON u.id = e.user_id
+             WHERE e.is_deleted = FALSE AND e.due_date IS NOT NULL
+               AND e.status IN ('ENROLLED','ALLOCATED','IN_PROGRESS','RETRAINING','FAILED')""" + trWho);
+        if (!viewAll) tq.setParameter("me", me.getId());
+        if (!viewAll && !hodOf.isEmpty()) tq.setParameter("depts", hodOf);
+        @SuppressWarnings("unchecked")
+        List<Object[]> tr = tq.getResultList();
         for (Object[] t : tr) {
             boolean mine = me.getId().equals(((Number) t[1]).longValue());
             Map<String, Object> e = event("TR-" + t[0], toDate(t[3]), mine ? "TRAINING" : "TEAM_TRAINING",
                     "Training · " + nz((String) t[4]),
                     mine ? "Complete your training" : nz((String) t[2]) + " must complete", mine, today);
             e.put("ownerName", t[2]);
+            e.put("department", t[7]);
+            events.add(e);
+        }
+
+        // 5 · Audits on the programme — lead auditor; QA and admin see all.
+        @SuppressWarnings("unchecked")
+        List<Object[]> au = em.createNativeQuery("""
+            SELECT a.id, a.record_number, a.title, a.audit_type, a.scheduled_date, a.status, a.lead_auditor_id, a.lead_auditor_name
+              FROM qms_audit_schedule a
+             WHERE a.is_deleted = FALSE AND a.status IN ('PLANNED','IN_PROGRESS') AND a.scheduled_date IS NOT NULL""")
+                .getResultList();
+        for (Object[] a : au) {
+            boolean lead = a[6] != null && me.getId().equals(((Number) a[6]).longValue());
+            if (!lead && !viewAll && !qaHead && !qaReviewer) continue;
+            String type = a[3] == null ? "" : ((String) a[3]).replace('_', ' ').toLowerCase();
+            Map<String, Object> e = event("AU-" + a[0], toDate(a[4]), "AUDIT",
+                    "Audit · " + nz((String) a[2]),
+                    (lead ? "You lead this " : "Lead " + nz((String) a[7]) + " · ") + type + " audit"
+                            + ("IN_PROGRESS".equals(a[5]) ? " · in progress" : ""),
+                    lead, today);
+            e.put("recordNumber", a[1]);
+            e.put("ownerName", a[7]);
+            e.put("link", "AUDIT");
+            events.add(e);
+        }
+
+        // 6 · Document periodic reviews — owner / author; the department's
+        //     for an HOD; every effective document for an admin.
+        @SuppressWarnings("unchecked")
+        List<Object[]> docs = em.createNativeQuery("""
+            SELECT d.id, d.doc_number, d.title, d.review_date, d.owner_id, d.author_id, d.owner_name, d.department
+              FROM dms_documents d
+             WHERE d.is_deleted = FALSE AND d.status = 'EFFECTIVE' AND d.review_date IS NOT NULL
+               AND d.review_date <= :horizon""")
+                .setParameter("horizon", today.plusYears(1)).getResultList();
+        for (Object[] d : docs) {
+            Long owner = d[4] == null ? null : ((Number) d[4]).longValue();
+            Long author = d[5] == null ? null : ((Number) d[5]).longValue();
+            boolean mine = me.getId().equals(owner) || (owner == null && me.getId().equals(author));
+            boolean team = d[7] != null && hodDeptNames.contains(((String) d[7]).trim().toLowerCase());
+            if (!mine && !team && !viewAll) continue;
+            Map<String, Object> e = event("DOC-" + d[0], toDate(d[3]), "DOC_REVIEW",
+                    "Document review · " + d[1] + " " + nz((String) d[2]),
+                    mine ? "Periodic review of a document you own" : "Owner " + nz((String) d[6]), mine, today);
+            e.put("recordNumber", d[1]);
+            e.put("ownerName", d[6]);
+            e.put("department", d[7]);
+            e.put("link", "DOCUMENT");
+            e.put("documentId", ((Number) d[0]).longValue());
             events.add(e);
         }
 
         events.sort(Comparator.comparing((Map<String, Object> e) -> (String) e.getOrDefault("date", "9999-12-31")));
 
         Map<String, Object> out = new LinkedHashMap<>();
+        out.put("scope", calScope);
         out.put("isHod", !hodOf.isEmpty());
+        out.put("isAdmin", viewAll);
         out.put("teamMembers", teamMembers);
+        out.put("departments", events.stream().map(e -> (String) e.get("department"))
+                .filter(Objects::nonNull).filter(n -> !n.isBlank()).distinct().sorted().toList());
         out.put("events", events);
         return out;
     }
