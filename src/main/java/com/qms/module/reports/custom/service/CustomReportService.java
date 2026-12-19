@@ -42,6 +42,7 @@ public class CustomReportService {
     private final AuditLogService        audit;
     private final OrgSecurityService     orgSecurity;
     private final ReportSources          sources;
+    private final com.qms.module.user.repository.UserRepository userRepository;
 
     // ── Field catalog ──────────────────────────────────────────
 
@@ -89,10 +90,20 @@ public class CustomReportService {
     @Transactional(readOnly = true)
     public List<CustomReportDto> list() {
         Long uid = SecurityUtils.getCurrentUserId().orElseThrow(() -> AppException.forbidden("No session."));
-        List<CustomReport> rows = orgSecurity.isSuperAdmin()
-                ? repo.findAllVisible()
-                : repo.findVisibleTo(uid);
-        return rows.stream().map(r -> CustomReportDto.of(r, compiler.parse(r.getDefinition()))).toList();
+        boolean superAdmin = orgSecurity.isSuperAdmin();
+        List<CustomReport> rows = superAdmin ? repo.findAllVisible() : repo.findVisibleTo(uid);   // newest first
+        Map<Long, String> names = new HashMap<>();
+        Set<Long> owners = rows.stream().map(CustomReport::getOwnerId).filter(Objects::nonNull).collect(Collectors.toSet());
+        userRepository.findAllById(owners).forEach(u -> {
+            String n = ((u.getFirstName() == null ? "" : u.getFirstName()) + " " + (u.getLastName() == null ? "" : u.getLastName())).trim();
+            names.put(u.getId(), n.isEmpty() ? u.getUsername() : n);
+        });
+        return rows.stream().map(r -> {
+            CustomReportDto d = CustomReportDto.of(r, compiler.parse(r.getDefinition()));
+            d.setOwnerName(names.getOrDefault(r.getOwnerId(), r.getCreatedBy()));
+            d.setCanEdit(superAdmin || uid.equals(r.getOwnerId()));
+            return d;
+        }).toList();
     }
 
     @Transactional(readOnly = true)

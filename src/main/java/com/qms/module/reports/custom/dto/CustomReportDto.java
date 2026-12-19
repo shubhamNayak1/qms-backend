@@ -16,6 +16,10 @@ public class CustomReportDto {
     private String name;
     private String description;
     private Long ownerId;
+    /** Owner's display name (filled in by the list). */
+    private String ownerName;
+    /** True when the caller may change or delete the report. */
+    private Boolean canEdit;
     private Boolean shared;
     private SavedReportSpec definition;
     private LocalDateTime createdAt;
