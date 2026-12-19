@@ -40,10 +40,4 @@ public class LocationController {
         return ApiResponse.ok("Saved", service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.softDelete(id);
-        return ApiResponse.noContent("Deleted");
-    }
 }

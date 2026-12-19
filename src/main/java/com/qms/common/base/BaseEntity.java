@@ -39,6 +39,19 @@ public abstract class BaseEntity implements Serializable {
     @Column(name = "updated_by", length = 100)
     private String updatedBy;
 
+    /**
+     * Nothing in this system is removed. A row with this flag set is
+     * <em>disabled</em> (settings, master data) or <em>voided</em> (a row
+     * inside a QMS record): it stays in the database, is skipped by business
+     * logic, and can be shown again. The column keeps its historical name.
+     */
     @Column(name = "is_deleted", nullable = false)
     private Boolean isDeleted = false;
+
+    /** True when the row is switched off; exposed to the UI as "disabled". */
+    @com.fasterxml.jackson.annotation.JsonProperty(value = "disabled",
+            access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    public boolean isDisabled() {
+        return Boolean.TRUE.equals(isDeleted);
+    }
 }

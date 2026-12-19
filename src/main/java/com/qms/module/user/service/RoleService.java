@@ -47,14 +47,18 @@ public class RoleService {
         return PageResponse.of(pageResult.map(userMapper::toRoleResponse));
     }
 
-    public List<RoleResponse> getAllFlat() {
-        // Soft-deleted roles (e.g. the legacy QA_MANAGER / QA_OFFICER / AUDITOR
-        // / HOD that V18 deprecated) must not appear in the create-user
-        // dropdown — UserService.resolveRoles() rejects them with
-        // "One or more role IDs are invalid or do not exist."
+    public List<RoleResponse> getAllFlat() { return getAllFlat(false); }
+
+    /**
+     * Disabled roles (including the legacy QA_MANAGER / QA_OFFICER / AUDITOR /
+     * HOD that V18 deprecated) must not appear in role pickers —
+     * UserService.resolveRoles() rejects them. The roles admin page asks for
+     * them too, so they can be seen and enabled again.
+     */
+    public List<RoleResponse> getAllFlat(boolean includeDisabled) {
         return roleRepository.findAll()
                 .stream()
-                .filter(r -> !Boolean.TRUE.equals(r.getIsDeleted()))
+                .filter(r -> includeDisabled || !Boolean.TRUE.equals(r.getIsDeleted()))
                 .map(role -> enrichWithUserCount(userMapper.toRoleResponse(role), role.getId()))
                 .toList();
     }
@@ -163,29 +167,41 @@ public class RoleService {
         return enrichWithUserCount(userMapper.toRoleResponse(saved), saved.getId());
     }
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.ROLE,
+    /** Roles are never deleted: they are disabled (hidden from pickers) and can be enabled again. */
+    @Audited(action = AuditAction.DISABLE, module = AuditModule.ROLE,
              entityType = "Role", entityIdArgIndex = 0, captureNewValue = false,
-             description = "Role deleted")
+             description = "Role disabled")
     @Transactional
-    public void delete(Long id) {
+    public void disable(Long id) {
         Role role = findById(id);
 
         if (Boolean.TRUE.equals(role.getIsSystemRole())) {
             throw AppException.forbidden(
-                    "System role '" + role.getName() + "' cannot be deleted.");
+                    "System role '" + role.getName() + "' cannot be disabled.");
         }
 
         long userCount = roleRepository.countUsersByRoleId(id);
         if (userCount > 0) {
             throw AppException.conflict(
-                    "Cannot delete role '" + role.getName()
+                    "Cannot disable role '" + role.getName()
                     + "' — it is assigned to " + userCount + " user(s). "
-                    + "Reassign or remove those users first.");
+                    + "Reassign those users first.");
         }
 
         role.setIsDeleted(true);
         roleRepository.save(role);
-        log.info("Role soft-deleted: {} (id={})", role.getName(), id);
+        log.info("Role disabled: {} (id={})", role.getName(), id);
+    }
+
+    @Audited(action = AuditAction.ENABLE, module = AuditModule.ROLE,
+             entityType = "Role", entityIdArgIndex = 0, captureNewValue = false,
+             description = "Role enabled")
+    @Transactional
+    public void enable(Long id) {
+        Role role = findById(id);
+        role.setIsDeleted(false);
+        roleRepository.save(role);
+        log.info("Role enabled: {} (id={})", role.getName(), id);
     }
 
     // ─── Internal helpers ────────────────────────────────────

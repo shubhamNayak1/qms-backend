@@ -107,13 +107,6 @@ public class ReportSubscriptionService {
         return subs.save(row);
     }
 
-    @Transactional
-    public void delete(Long id) {
-        ReportSubscription row = get(id);
-        row.setIsDeleted(true);
-        subs.save(row);
-    }
-
     @Transactional(readOnly = true)
     public List<ReportSubscriptionRun> listRuns(Long subscriptionId) {
         ReportSubscription sub = get(subscriptionId);

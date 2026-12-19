@@ -66,13 +66,6 @@ public class ErpConnectorService {
     }
 
     @Transactional
-    public void softDelete(Long id) {
-        ErpConnector row = get(id);
-        row.setIsDeleted(true);
-        repo.save(row);
-    }
-
-    @Transactional
     public ErpConnector ping(Long id) {
         ErpConnector c = get(id);
         ErpAdapter a = adapterFor(c);

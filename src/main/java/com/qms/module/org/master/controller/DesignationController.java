@@ -49,13 +49,6 @@ public class DesignationController {
         return ApiResponse.ok("Saved", service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.softDelete(id);
-        return ApiResponse.noContent("Deleted");
-    }
-
     /**
      * Phase 4 Stage 7K — admin-triggered re-run of the designation
      * string → designation_id backfill. V93 runs it once at migration

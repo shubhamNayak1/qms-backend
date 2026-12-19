@@ -26,4 +26,10 @@ public class QmsLineItemResponse {
     private String        checkedByName;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    // Void (rows are never deleted): set on rows withdrawn with a reason.
+    private boolean       voided;
+    private String        voidReason;
+    private String        voidedBy;
+    private java.time.LocalDateTime voidedAt;
 }

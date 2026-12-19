@@ -31,7 +31,7 @@ public class MobileController {
                 req.appVersion(), req.osVersion(), req.locale()));
     }
 
-    @DeleteMapping("/devices/{deviceId}")
+    @PostMapping("/devices/{deviceId}/drop")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Void>> drop(@PathVariable String deviceId) {
         service.drop(deviceId);

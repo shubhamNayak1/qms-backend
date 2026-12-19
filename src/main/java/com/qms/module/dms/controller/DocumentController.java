@@ -350,13 +350,4 @@ public class DocumentController {
     // DELETE
     // ═══════════════════════════════════════════════════════════
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('DMS_HARD_DELETE')")
-    @Operation(summary = "Soft-delete a document",
-               description = "EFFECTIVE documents cannot be deleted — obsolete them first. "
-                           + "The file is retained in storage for audit purposes.")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        documentService.softDelete(id);
-        return ApiResponse.noContent("Document deleted");
-    }
 }

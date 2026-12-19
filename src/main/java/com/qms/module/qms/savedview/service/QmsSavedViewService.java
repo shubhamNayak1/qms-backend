@@ -93,10 +93,17 @@ public class QmsSavedViewService {
         return QmsSavedViewResponse.from(v);
     }
 
+    /** Saved views are never deleted: a disabled view stays listed for its owner and can be enabled again. */
     @Transactional
-    public void delete(Long id) {
-        QmsSavedView v = requireOwnedOrAdmin(id);
-        v.setIsDeleted(true);
+    public void setDisabled(Long id, boolean disabled) {
+        QmsSavedView v = repo.findById(id)
+                .orElseThrow(() -> AppException.notFound("SavedView", id));
+        User me = currentUserOrThrow();
+        if (!orgSecurity.isSuperAdmin() && !v.getOwnerUserId().equals(me.getId())) {
+            throw AppException.forbidden("You can only change your own saved views.");
+        }
+        v.setIsDeleted(disabled);
+        if (disabled) v.setIsDefault(false);
         repo.save(v);
     }
 

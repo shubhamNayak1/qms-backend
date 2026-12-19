@@ -40,13 +40,6 @@ public class FeatureFlagController {
         return ApiResponse.ok(service.save(req.flag(), req.reason()));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id, @RequestBody(required = false) DeleteRequest req) {
-        service.delete(id, req == null ? null : req.reason());
-        return ApiResponse.noContent("Flag removed");
-    }
-
     @GetMapping("/{id}/audit")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<FeatureFlagChange>>> audit(@PathVariable Long id) {

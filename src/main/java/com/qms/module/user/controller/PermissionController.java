@@ -85,12 +85,4 @@ public class PermissionController {
 
     // ─────────────────────────────────────────────────────────
     // DELETE /api/v1/permissions/{id}
-    // ─────────────────────────────────────────────────────────
-    @DeleteMapping("/{id}")
-    @Operation(summary = "Soft-delete a permission",
-               description = "Fails if the permission is still assigned to any role.")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        permissionService.delete(id);
-        return ApiResponse.noContent("Permission deleted successfully");
-    }
 }

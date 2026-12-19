@@ -76,7 +76,8 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     void resetLockout(@Param("id") Long id);
 
     @Modifying
-    @Query("UPDATE User u SET u.isActive = :active WHERE u.id = :id")
+    // Enabling also clears the old soft-delete flag: users are never deleted, only disabled.
+    @Query("UPDATE User u SET u.isActive = :active, u.isDeleted = CASE WHEN :active = true THEN false ELSE u.isDeleted END WHERE u.id = :id")
     void updateActiveStatus(@Param("id") Long id, @Param("active") boolean active);
 
     @Modifying

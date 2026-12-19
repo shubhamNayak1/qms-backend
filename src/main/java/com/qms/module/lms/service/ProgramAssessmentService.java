@@ -133,19 +133,32 @@ public class ProgramAssessmentService {
         return toDetailResponseFresh(assessment.getId());
     }
 
-    // ── Delete question ──────────────────────────────────────
+    // ── Disable / enable question (questions are never deleted) ──
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.TRAINING,
+    @Audited(action = AuditAction.DISABLE, module = AuditModule.TRAINING,
              entityType = "AssessmentQuestion", entityIdArgIndex = 1,
-             captureNewValue = false, description = "Assessment question deleted")
+             captureNewValue = false, description = "Assessment question disabled")
     @Transactional
-    public void deleteQuestion(Long programId, Long questionId) {
+    public void disableQuestion(Long programId, Long questionId) {
+        setQuestionDisabled(programId, questionId, true);
+    }
+
+    @Audited(action = AuditAction.ENABLE, module = AuditModule.TRAINING,
+             entityType = "AssessmentQuestion", entityIdArgIndex = 1,
+             captureNewValue = false, description = "Assessment question enabled")
+    @Transactional
+    public void enableQuestion(Long programId, Long questionId) {
+        setQuestionDisabled(programId, questionId, false);
+    }
+
+    private void setQuestionDisabled(Long programId, Long questionId, boolean disabled) {
         Assessment assessment = findOrCreateAssessment(programId);
         AssessmentQuestion q  = questionRepository
                 .findByIdAndAssessment_Id(questionId, assessment.getId())
                 .orElseThrow(() -> AppException.notFound("Question", questionId));
-        questionRepository.delete(q);
-        log.info("Question {} deleted from programId={}", questionId, programId);
+        q.setDisabled(disabled);
+        questionRepository.saveAndFlush(q);
+        log.info("Question {} {} in programId={}", questionId, disabled ? "disabled" : "enabled", programId);
     }
 
     // ── Internal: find or auto-create assessment ──────────────
@@ -185,7 +198,7 @@ public class ProgramAssessmentService {
     // ── Helper: questions for trainee (no correct answers) ────
 
     public List<AssessmentQuestionResponse> getQuestionsForTaker(Long assessmentId) {
-        return questionRepository.findByAssessment_IdOrderByDisplayOrderAsc(assessmentId)
+        return questionRepository.findByAssessment_IdAndDisabledFalseOrderByDisplayOrderAsc(assessmentId)
                 .stream()
                 .map(this::toQuestionResponse)
                 .toList();
@@ -247,6 +260,7 @@ public class ProgramAssessmentService {
                                 .explanation(q.getExplanation())
                                 .marks(q.getMarks())
                                 .displayOrder(q.getDisplayOrder())
+                                .disabled(!q.isActive())
                                 .build())
                         .toList();
 
@@ -260,7 +274,8 @@ public class ProgramAssessmentService {
                 .passScore(a.getPassScore())
                 .randomiseQuestions(a.getRandomiseQuestions())
                 .randomiseAnswers(a.getRandomiseAnswers())
-                .totalMarks(questionList.stream().mapToInt(q -> q.getMarks() != null ? q.getMarks() : 1).sum())
+                .totalMarks(questionList.stream().filter(AssessmentQuestion::isActive)   // disabled questions are not scored
+                        .mapToInt(q -> q.getMarks() != null ? q.getMarks() : 1).sum())
                 .questionCount(questions.size())
                 .createdAt(a.getCreatedAt())
                 .updatedAt(a.getUpdatedAt())

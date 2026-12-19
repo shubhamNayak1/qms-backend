@@ -33,7 +33,6 @@ public class IncidentController {
     private final IncidentService incidentService;
     private final GenericQmsPdfReportService pdfReportService;
 
-
     @GetMapping(value = "/{id}/report.pdf", produces = "application/pdf")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Download the Incident record as a PDF report")
@@ -189,10 +188,4 @@ public class IncidentController {
                 capa);
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('QMS_HARD_DELETE')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        incidentService.delete(id);
-        return ApiResponse.noContent("Incident deleted");
-    }
 }

@@ -47,13 +47,6 @@ public class TrainingMatrixController {
         return ApiResponse.ok(service.saveRoleRequirement(req));
     }
 
-    @DeleteMapping("/roles/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Void>> deleteRoleReq(@PathVariable Long id) {
-        service.deleteRoleRequirement(id);
-        return ApiResponse.noContent("Requirement removed");
-    }
-
     @PostMapping("/rebuild/user/{userId}")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
     @Operation(summary = "Expand the user's roles into per-user requirement rows")

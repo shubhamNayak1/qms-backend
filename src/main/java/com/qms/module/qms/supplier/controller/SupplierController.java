@@ -42,13 +42,6 @@ public class SupplierController {
         return ApiResponse.ok(service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.noContent("Supplier removed");
-    }
-
     @GetMapping("/{id}/qualifications")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<List<SupplierQualification>>> qualifications(@PathVariable Long id) {

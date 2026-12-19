@@ -19,11 +19,12 @@ public interface QmsSavedViewRepository extends JpaRepository<QmsSavedView, Long
      */
     @Query("""
             SELECT v FROM QmsSavedView v
-            WHERE v.isDeleted = false
-              AND v.moduleKey = :module
-              AND (v.scope = 'GLOBAL'
-                   OR (v.scope = 'PRIVATE' AND v.ownerUserId = :userId)
-                   OR (v.scope = 'DEPT' AND v.deptId = :deptId))
+            WHERE v.moduleKey = :module
+              AND ((v.isDeleted = false
+                    AND (v.scope = 'GLOBAL'
+                         OR (v.scope = 'PRIVATE' AND v.ownerUserId = :userId)
+                         OR (v.scope = 'DEPT' AND v.deptId = :deptId)))
+                   OR (v.isDeleted = true AND v.ownerUserId = :userId))
             ORDER BY v.isDefault DESC, v.updatedAt DESC
             """)
     List<QmsSavedView> findVisible(@Param("module") String module,

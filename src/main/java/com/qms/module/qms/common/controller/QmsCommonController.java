@@ -70,7 +70,7 @@ public class QmsCommonController {
     public ResponseEntity<ApiResponse<List<QmsLineItemResponse>>> listLineItems(
             @PathVariable String recordType,
             @PathVariable Long   recordId) {
-        return ApiResponse.ok(lineItemService.list(parseType(recordType), recordId));
+        return ApiResponse.ok(lineItemService.listForScreen(parseType(recordType), recordId));
     }
 
     @PostMapping("/line-items")
@@ -96,14 +96,19 @@ public class QmsCommonController {
                 lineItemService.update(lineItemId, request));
     }
 
-    @DeleteMapping("/line-items/{lineItemId}")
+    // Rows inside a record are never deleted: they are voided with a reason and stay on the record.
+    public record VoidRequest(String reason) {}
+
+    @PostMapping("/line-items/{lineItemId}/void")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<Void>> deleteLineItem(
+    @Operation(summary = "Void a line item (reason required; the row stays on the record)")
+    public ResponseEntity<ApiResponse<Void>> voidLineItem(
             @PathVariable String recordType,
             @PathVariable Long   recordId,
-            @PathVariable Long   lineItemId) {
-        lineItemService.delete(lineItemId);
-        return ApiResponse.noContent("Line item removed");
+            @PathVariable Long   lineItemId,
+            @RequestBody  VoidRequest body) {
+        lineItemService.voidRow(lineItemId, body == null ? null : body.reason());
+        return ApiResponse.ok("Line item voided", null);
     }
 
     // ─────────────────────────────────────────────────────────
@@ -116,7 +121,7 @@ public class QmsCommonController {
     public ResponseEntity<ApiResponse<List<QmsDepartmentCommentResponse>>> listDeptComments(
             @PathVariable String recordType,
             @PathVariable Long   recordId) {
-        return ApiResponse.ok(deptCommentService.list(parseType(recordType), recordId));
+        return ApiResponse.ok(deptCommentService.listForScreen(parseType(recordType), recordId));
     }
 
     @PostMapping("/department-comments")
@@ -143,18 +148,19 @@ public class QmsCommonController {
                 deptCommentService.fill(commentRowId, request));
     }
 
-    // Round-L (2026-06-27): soft-delete a PENDING dept-comment row so QA
-    // can fix an accidental invite. COMPLETED rows are protected by the
-    // service layer.
-    @DeleteMapping("/department-comments/{commentRowId}")
+    // Void a PENDING comment request so QA can fix an accidental invite.
+    // COMPLETED rows are protected by the service layer. The voided row no
+    // longer blocks the record's department-comment gate.
+    @PostMapping("/department-comments/{commentRowId}/void")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Soft-delete a PENDING department comment row (QA Reviewer / QA Head)")
-    public ResponseEntity<ApiResponse<Void>> deleteDeptComment(
+    @Operation(summary = "Void a PENDING department comment request (QA Reviewer / QA Head; reason required)")
+    public ResponseEntity<ApiResponse<Void>> voidDeptComment(
             @PathVariable String recordType,
             @PathVariable Long   recordId,
-            @PathVariable Long   commentRowId) {
-        deptCommentService.delete(commentRowId);
-        return ApiResponse.noContent("Department comment row removed");
+            @PathVariable Long   commentRowId,
+            @RequestBody  VoidRequest body) {
+        deptCommentService.voidRow(commentRowId, body == null ? null : body.reason());
+        return ApiResponse.ok("Department comment request voided", null);
     }
 
     // ─────────────────────────────────────────────────────────
@@ -172,7 +178,7 @@ public class QmsCommonController {
             @PathVariable String recordType,
             @PathVariable Long   recordId,
             @PathVariable Long   commentRowId) {
-        return ApiResponse.ok(deptActionItemService.list(commentRowId));
+        return ApiResponse.ok(deptActionItemService.listForScreen(commentRowId));
     }
 
     @PostMapping("/department-comments/{commentRowId}/action-items")
@@ -200,16 +206,17 @@ public class QmsCommonController {
                 deptActionItemService.update(itemId, request));
     }
 
-    @DeleteMapping("/department-comments/{commentRowId}/action-items/{itemId}")
+    @PostMapping("/department-comments/{commentRowId}/action-items/{itemId}/void")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Soft-delete an action item (dept HOD only)")
-    public ResponseEntity<ApiResponse<Void>> deleteActionItem(
+    @Operation(summary = "Void an action item (dept HOD only; reason required)")
+    public ResponseEntity<ApiResponse<Void>> voidActionItem(
             @PathVariable String recordType,
             @PathVariable Long   recordId,
             @PathVariable Long   commentRowId,
-            @PathVariable Long   itemId) {
-        deptActionItemService.delete(itemId);
-        return ApiResponse.noContent("Action item removed");
+            @PathVariable Long   itemId,
+            @RequestBody  VoidRequest body) {
+        deptActionItemService.voidRow(itemId, body == null ? null : body.reason());
+        return ApiResponse.ok("Action item voided", null);
     }
 
     // ─────────────────────────────────────────────────────────
@@ -224,7 +231,7 @@ public class QmsCommonController {
     public ResponseEntity<ApiResponse<List<QmsDepartmentAttachmentResponse>>> listDeptAttachments(
             @PathVariable String recordType,
             @PathVariable Long   recordId) {
-        return ApiResponse.ok(deptAttachmentService.list(parseType(recordType), recordId));
+        return ApiResponse.ok(deptAttachmentService.listForScreen(parseType(recordType), recordId));
     }
 
     @PostMapping("/department-attachments")
@@ -262,15 +269,16 @@ public class QmsCommonController {
                 deptAttachmentService.decide(rowId, decision));
     }
 
-    @DeleteMapping("/department-attachments/{rowId}")
+    @PostMapping("/department-attachments/{rowId}/void")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Soft-delete a non-APPROVED attachment row (e.g. invited the wrong dept)")
-    public ResponseEntity<ApiResponse<Void>> deleteDeptAttachment(
+    @Operation(summary = "Void a non-APPROVED attachment row (e.g. invited the wrong dept; reason required)")
+    public ResponseEntity<ApiResponse<Void>> voidDeptAttachment(
             @PathVariable String recordType,
             @PathVariable Long   recordId,
-            @PathVariable Long   rowId) {
-        deptAttachmentService.delete(rowId);
-        return ApiResponse.noContent("Attachment row removed");
+            @PathVariable Long   rowId,
+            @RequestBody  VoidRequest body) {
+        deptAttachmentService.voidRow(rowId, body == null ? null : body.reason());
+        return ApiResponse.ok("Attachment row voided", null);
     }
 
     @GetMapping("/department-attachments/{rowId}/versions")

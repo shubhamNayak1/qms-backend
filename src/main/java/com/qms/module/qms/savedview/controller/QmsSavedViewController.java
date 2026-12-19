@@ -56,11 +56,20 @@ public class QmsSavedViewController {
         return ApiResponse.ok("Default set", service.setDefault(id));
     }
 
-    @DeleteMapping("/{id}")
+    /** Saved views are never deleted. */
+    @PatchMapping("/{id}/disable")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Soft-delete an owned saved view")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.noContent("Deleted");
+    @Operation(summary = "Disable an owned saved view")
+    public ResponseEntity<ApiResponse<Void>> disable(@PathVariable Long id) {
+        service.setDisabled(id, true);
+        return ApiResponse.ok("Saved view disabled", null);
+    }
+
+    @PatchMapping("/{id}/enable")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Enable an owned saved view")
+    public ResponseEntity<ApiResponse<Void>> enable(@PathVariable Long id) {
+        service.setDisabled(id, false);
+        return ApiResponse.ok("Saved view enabled", null);
     }
 }

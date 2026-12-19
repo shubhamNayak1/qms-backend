@@ -55,10 +55,4 @@ public class QmsRecordCommentController {
         return ApiResponse.ok(service.post(recordType, recordId, parentId, html, visibility));
     }
 
-    @DeleteMapping("/{commentId}")
-    @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long commentId) {
-        service.delete(commentId);
-        return ApiResponse.noContent("Comment removed");
-    }
 }

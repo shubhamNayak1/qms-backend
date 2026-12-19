@@ -70,7 +70,22 @@ public class QmsDepartmentAttachmentService {
     private final DepartmentRepository               departmentRepository;
     private final DocumentRepository                 documentRepository;
     private final OrgSecurityService                 orgSecurity;
+    private final QmsRowVoids                        voids;
 
+    /** Record screen: every row, voided ones included and marked. */
+    public List<QmsDepartmentAttachmentResponse> listForScreen(QmsRecordType recordType, Long recordId) {
+        return attachmentRepository.findAllByRecordTypeAndRecordIdOrderByCreatedAtAsc(recordType, recordId)
+                .stream().map(e -> {
+                    QmsDepartmentAttachmentResponse x = toResponse(e);
+                    x.setVoided(Boolean.TRUE.equals(e.getIsDeleted()));
+                    x.setVoidReason(e.getVoidReason());
+                    x.setVoidedBy(e.getVoidedBy());
+                    x.setVoidedAt(e.getVoidedAt());
+                    return x;
+                }).toList();
+    }
+
+    /** Live rows only (PDFs and business logic). */
     public List<QmsDepartmentAttachmentResponse> list(QmsRecordType recordType, Long recordId) {
         return attachmentRepository
                 .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByCreatedAtAsc(recordType, recordId)
@@ -317,18 +332,20 @@ public class QmsDepartmentAttachmentService {
      * Soft-delete a row (e.g. invited the wrong dept). Allowed only on
      * non-APPROVED rows.
      */
-    @Audited(action = AuditAction.DELETE, module = AuditModule.QMS,
-             entityType = "QmsDepartmentAttachment", entityIdArgIndex = 0,
-             captureNewValue = false,
-             description = "Department attachment row removed")
     @Transactional
-    public void delete(Long rowId) {
+    public void voidRow(Long rowId, String reason) {
+        String r = voids.requireReason(reason);
         QmsDepartmentAttachment row = requireRow(rowId);
         if ("APPROVED".equalsIgnoreCase(row.getStatus())) {
-            throw AppException.badRequest("Cannot remove an APPROVED attachment row.");
+            throw AppException.badRequest("Cannot void an APPROVED attachment row.");
         }
         row.setIsDeleted(true);
+        row.setVoidReason(r);
+        row.setVoidedBy(voids.who());
+        row.setVoidedAt(java.time.LocalDateTime.now());
         attachmentRepository.save(row);
+        voids.log("QmsDepartmentAttachment", row.getId(),
+                "Attachment row for " + (row.getDepartmentName() == null ? "department" : row.getDepartmentName()), r);
     }
 
     // ── Helpers ──────────────────────────────────────────────

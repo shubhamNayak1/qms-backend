@@ -57,11 +57,4 @@ public class ClassroomController {
         return ApiResponse.ok("Classroom updated", service.update(id, req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER')")
-    @Operation(summary = "Retire a classroom (soft — isActive=false)")
-    public ResponseEntity<ApiResponse<Void>> retire(@PathVariable Long id) {
-        service.retire(id);
-        return ApiResponse.ok("Classroom retired", null);
-    }
 }

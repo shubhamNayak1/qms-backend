@@ -18,7 +18,6 @@ import java.util.List;
  *   GET    /api/v1/admin/pdf-templates        — list all rows
  *   GET    /api/v1/admin/pdf-templates/{module} — resolve (with fallback)
  *   POST   /api/v1/admin/pdf-templates        — upsert by module
- *   DELETE /api/v1/admin/pdf-templates/{id}   — soft delete
  */
 @RestController
 @RequestMapping("/api/v1/admin/pdf-templates")
@@ -67,10 +66,5 @@ public class PdfTemplateController {
                 .body(pdf);
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.softDelete(id);
-        return ApiResponse.noContent("PDF template removed");
-    }
+    // Never deleted: an area's own design is switched off with enabled=false (the default design then applies).
 }

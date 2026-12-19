@@ -26,6 +26,7 @@ public interface UserGroupRepository extends JpaRepository<UserGroup, Long> {
             SELECT g FROM UserGroup g
             JOIN g.members m
             WHERE m.userId = :userId
+              AND m.removedAt IS NULL
               AND g.isDeleted = false
               AND g.isActive = true
             ORDER BY g.name ASC

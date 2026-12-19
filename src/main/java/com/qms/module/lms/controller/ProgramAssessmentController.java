@@ -88,15 +88,25 @@ public class ProgramAssessmentController {
                 assessmentService.updateQuestion(programId, questionId, req));
     }
 
-    // ── Delete a question ────────────────────────────────────
+    // ── Disable / enable a question (questions are never deleted) ──
 
-    @DeleteMapping("/questions/{questionId}")
+    @PatchMapping("/questions/{questionId}/disable")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER','TRAINER') or @orgSecurity.isCurrentUserQaHead()")
-    @Operation(summary = "Delete a question from the assessment")
-    public ResponseEntity<ApiResponse<Void>> deleteQuestion(
+    @Operation(summary = "Disable a question: kept, but not asked or scored")
+    public ResponseEntity<ApiResponse<Void>> disableQuestion(
             @PathVariable Long programId,
             @PathVariable Long questionId) {
-        assessmentService.deleteQuestion(programId, questionId);
-        return ApiResponse.ok("Question deleted", null);
+        assessmentService.disableQuestion(programId, questionId);
+        return ApiResponse.ok("Question disabled", null);
+    }
+
+    @PatchMapping("/questions/{questionId}/enable")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER','TRAINER') or @orgSecurity.isCurrentUserQaHead()")
+    @Operation(summary = "Enable a disabled question")
+    public ResponseEntity<ApiResponse<Void>> enableQuestion(
+            @PathVariable Long programId,
+            @PathVariable Long questionId) {
+        assessmentService.enableQuestion(programId, questionId);
+        return ApiResponse.ok("Question enabled", null);
     }
 }

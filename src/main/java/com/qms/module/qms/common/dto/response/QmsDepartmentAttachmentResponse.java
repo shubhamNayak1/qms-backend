@@ -49,4 +49,10 @@ public class QmsDepartmentAttachmentResponse {
     private Long          uploadedById;
     private String        uploadedByName;
     private LocalDateTime uploadedAt;
+
+    // Void (rows are never deleted): set on rows withdrawn with a reason.
+    private boolean       voided;
+    private String        voidReason;
+    private String        voidedBy;
+    private java.time.LocalDateTime voidedAt;
 }

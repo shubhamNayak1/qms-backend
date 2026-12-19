@@ -38,13 +38,6 @@ public class MenuGrantController {
         return ApiResponse.ok("Saved", service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.softDelete(id);
-        return ApiResponse.noContent("Deleted");
-    }
-
     @GetMapping("/for-user/{userId}")
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
     @Operation(summary = "Resolve the visible menu keys for a given user")

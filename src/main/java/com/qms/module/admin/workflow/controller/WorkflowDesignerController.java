@@ -70,11 +70,19 @@ public class WorkflowDesignerController {
         return ApiResponse.ok(service.saveTransition(definitionId, req));
     }
 
-    @DeleteMapping("/transitions/{id}")
+    /** Transitions are never deleted. */
+    @PatchMapping("/transitions/{id}/disable")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> deleteTransition(@PathVariable Long id) {
-        service.deleteTransition(id);
-        return ApiResponse.noContent("Transition removed");
+    public ResponseEntity<ApiResponse<Void>> disableTransition(@PathVariable Long id) {
+        service.disableTransition(id);
+        return ApiResponse.ok("Transition disabled", null);
+    }
+
+    @PatchMapping("/transitions/{id}/enable")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> enableTransition(@PathVariable Long id) {
+        service.enableTransition(id);
+        return ApiResponse.ok("Transition enabled", null);
     }
 
     @GetMapping("/active/{recordType}")

@@ -64,4 +64,11 @@ public class AssessmentQuestion {
     @Column(name = "display_order", nullable = false)
     @Builder.Default
     private Integer displayOrder = 1;
+
+    /** Disabled questions are kept but not asked and not scored (questions are never deleted). */
+    @Column(name = "is_disabled", nullable = false)
+    @Builder.Default
+    private Boolean disabled = false;
+
+    public boolean isActive() { return !Boolean.TRUE.equals(disabled); }
 }

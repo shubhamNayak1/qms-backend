@@ -33,7 +33,6 @@ public class DeviationController {
     private final DeviationService deviationService;
     private final GenericQmsPdfReportService pdfReportService;
 
-
     @GetMapping(value = "/{id}/report.pdf", produces = "application/pdf")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Download the Deviation record as a PDF report")
@@ -202,10 +201,4 @@ public class DeviationController {
                 capa);
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('QMS_HARD_DELETE')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        deviationService.delete(id);
-        return ApiResponse.noContent("Deviation deleted");
-    }
 }

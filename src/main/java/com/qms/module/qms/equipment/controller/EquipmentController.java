@@ -38,13 +38,6 @@ public class EquipmentController {
         return ApiResponse.ok(service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.noContent("Equipment removed");
-    }
-
     @GetMapping("/{id}/events")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<List<EquipmentEvent>>> events(@PathVariable Long id) {

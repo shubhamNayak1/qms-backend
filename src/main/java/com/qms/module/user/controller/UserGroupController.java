@@ -65,12 +65,21 @@ public class UserGroupController {
         return ApiResponse.ok("User group updated", service.update(id, req));
     }
 
-    @DeleteMapping("/{id}")
+    /** Groups are never deleted. */
+    @PatchMapping("/{id}/disable")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
-    @Operation(summary = "Retire a user group (soft)")
+    @Operation(summary = "Disable (retire) a user group; members are kept")
     public ResponseEntity<ApiResponse<Void>> retire(@PathVariable Long id) {
         service.retire(id);
-        return ApiResponse.ok("User group retired", null);
+        return ApiResponse.ok("User group disabled", null);
+    }
+
+    @PatchMapping("/{id}/enable")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
+    @Operation(summary = "Enable a disabled user group")
+    public ResponseEntity<ApiResponse<Void>> enable(@PathVariable Long id) {
+        service.enable(id);
+        return ApiResponse.ok("User group enabled", null);
     }
 
     @PostMapping("/{id}/members")
@@ -81,9 +90,10 @@ public class UserGroupController {
         return ApiResponse.ok("Member added", service.addMember(id, req));
     }
 
-    @DeleteMapping("/{id}/members/{userId}")
+    /** Memberships are ended, never deleted: the row keeps who left and when. */
+    @PostMapping("/{id}/members/{userId}/remove")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
-    @Operation(summary = "Remove a member")
+    @Operation(summary = "Remove a member (ends the membership; history kept)")
     public ResponseEntity<ApiResponse<UserGroupResponse>> removeMember(
             @PathVariable Long id, @PathVariable Long userId) {
         return ApiResponse.ok("Member removed", service.removeMember(id, userId));

@@ -71,7 +71,12 @@ public class Assessment {
     @PrePersist  private void onCreate() { createdAt = LocalDateTime.now(); }
     @PreUpdate   private void onUpdate() { updatedAt = LocalDateTime.now(); }
 
+    /** Questions that are asked and scored (disabled ones are kept but skipped). */
+    public List<AssessmentQuestion> getActiveQuestions() {
+        return questions.stream().filter(AssessmentQuestion::isActive).toList();
+    }
+
     public int getTotalMarks() {
-        return questions.stream().mapToInt(q -> q.getMarks() != null ? q.getMarks() : 1).sum();
+        return getActiveQuestions().stream().mapToInt(q -> q.getMarks() != null ? q.getMarks() : 1).sum();
     }
 }

@@ -36,13 +36,6 @@ public class FieldVisibilityController {
         return ApiResponse.ok(service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.noContent("Rule removed");
-    }
-
     @GetMapping("/{recordType}/for-me")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Resolved field rules for the current user — UI pulls this per record-type to gate render + submit.")

@@ -17,6 +17,9 @@ public interface QmsDepartmentActionItemRepository
     List<QmsDepartmentActionItem>
         findAllByDeptCommentIdAndIsDeletedFalseOrderByCreatedAtAsc(Long deptCommentId);
 
+    /** Record screen: voided rows included. */
+    List<QmsDepartmentActionItem> findAllByDeptCommentIdOrderByCreatedAtAsc(Long deptCommentId);
+
     Optional<QmsDepartmentActionItem> findByIdAndIsDeletedFalse(Long id);
 
     /**

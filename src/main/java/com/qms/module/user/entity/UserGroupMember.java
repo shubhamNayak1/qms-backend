@@ -44,6 +44,15 @@ public class UserGroupMember {
     @Column(name = "added_by", length = 150)
     private String addedBy;
 
+    /** Set when the person leaves the group (memberships are ended, never deleted). */
+    @Column(name = "removed_at")
+    private LocalDateTime removedAt;
+
+    @Column(name = "removed_by", length = 150)
+    private String removedBy;
+
+    public boolean isCurrent() { return removedAt == null; }
+
     @PrePersist private void onCreate() {
         if (addedAt == null) addedAt = LocalDateTime.now();
     }

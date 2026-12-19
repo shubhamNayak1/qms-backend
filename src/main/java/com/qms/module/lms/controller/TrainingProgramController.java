@@ -180,14 +180,6 @@ public class TrainingProgramController {
                         durationMinutes, required));
     }
 
-    @DeleteMapping("/{id}/contents/{contentId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
-    @Operation(summary = "Remove a content item from the program")
-    public ResponseEntity<ApiResponse<ProgramResponse>> removeContent(
-            @PathVariable Long id, @PathVariable Long contentId) {
-        return ApiResponse.ok("Content removed", programService.removeContent(id, contentId));
-    }
-
     // ── DMS document linking ─────────────────────────────────
 
     @PostMapping("/{id}/document-links")
@@ -205,21 +197,6 @@ public class TrainingProgramController {
                         dmsDocVersion, dmsDocTitle, triggerReview));
     }
 
-    @DeleteMapping("/{id}/document-links/{linkId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
-    @Operation(summary = "Remove a DMS document link from this program")
-    public ResponseEntity<ApiResponse<ProgramResponse>> unlinkDocument(
-            @PathVariable Long id, @PathVariable Long linkId) {
-        return ApiResponse.ok("Document link removed", programService.unlinkDocument(id, linkId));
-    }
-
     // ── Delete ───────────────────────────────────────────────
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Soft-delete a program (blocked if in-progress enrollments exist)")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        programService.delete(id);
-        return ApiResponse.noContent("Program deleted");
-    }
 }

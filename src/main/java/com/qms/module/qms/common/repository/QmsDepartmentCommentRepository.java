@@ -10,6 +10,10 @@ import java.util.Optional;
 public interface QmsDepartmentCommentRepository
         extends JpaRepository<QmsDepartmentComment, Long> {
 
+    /** Record screen: voided rows included. */
+    List<QmsDepartmentComment> findAllByRecordTypeAndRecordIdOrderByCreatedAtAsc(
+            com.qms.common.enums.QmsRecordType recordType, Long recordId);
+
     List<QmsDepartmentComment> findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByCreatedAtAsc(
             QmsRecordType recordType, Long recordId);
 

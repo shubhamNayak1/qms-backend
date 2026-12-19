@@ -33,11 +33,27 @@ public class QmsLineItemService {
     private final QmsLineItemRepository    repository;
     private final QmsRecordLookupService   recordLookup;
     private final OrgSecurityService       orgSecurity;
+    private final QmsRowVoids              voids;
 
     // ─────────────────────────────────────────────────────────
     //  Read
     // ─────────────────────────────────────────────────────────
 
+    /** Record screen: every row, voided ones included and marked. */
+    public List<QmsLineItemResponse> listForScreen(QmsRecordType recordType, Long recordId) {
+        recordLookup.findByTypeAndId(recordType, recordId);  // existence check
+        return repository.findAllByRecordTypeAndRecordIdOrderBySrNoAsc(recordType, recordId)
+                .stream().map(e -> {
+                    QmsLineItemResponse x = toResponse(e);
+                    x.setVoided(Boolean.TRUE.equals(e.getIsDeleted()));
+                    x.setVoidReason(e.getVoidReason());
+                    x.setVoidedBy(e.getVoidedBy());
+                    x.setVoidedAt(e.getVoidedAt());
+                    return x;
+                }).toList();
+    }
+
+    /** Live rows only (PDFs and business logic). */
     public List<QmsLineItemResponse> list(QmsRecordType recordType, Long recordId) {
         recordLookup.findByTypeAndId(recordType, recordId);  // existence check
         return repository
@@ -59,9 +75,10 @@ public class QmsLineItemService {
 
         User actor = orgSecurity.currentUser().orElse(null);
 
-        // Auto-assign Sr No based on existing items.
-        long existingCount = repository
-                .countByRecordTypeAndRecordIdAndIsDeletedFalse(recordType, recordId);
+        // Auto-assign Sr No after the highest one on the record. Voided rows
+        // stay visible, so counting live rows could repeat a number.
+        long existingCount = repository.findAllByRecordTypeAndRecordIdOrderBySrNoAsc(recordType, recordId)
+                .stream().mapToLong(i -> i.getSrNo() == null ? 0 : i.getSrNo()).max().orElse(0);
 
         QmsLineItem item = QmsLineItem.builder()
                 .recordType(recordType)
@@ -104,14 +121,17 @@ public class QmsLineItemService {
         return toResponse(repository.save(item));
     }
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.QMS,
-             entityType = "QmsLineItem", entityIdArgIndex = 0, captureNewValue = false,
-             description = "Line item soft-deleted")
+    /** Line items are never deleted: they are voided with a reason and stay on the record. */
     @Transactional
-    public void delete(Long lineItemId) {
-        QmsLineItem item = require(lineItemId);
-        item.setIsDeleted(true);
-        repository.save(item);
+    public void voidRow(Long lineItemId, String reason) {
+        String r = voids.requireReason(reason);
+        QmsLineItem row = require(lineItemId);
+        row.setIsDeleted(true);
+        row.setVoidReason(r);
+        row.setVoidedBy(voids.who());
+        row.setVoidedAt(java.time.LocalDateTime.now());
+        repository.save(row);
+        voids.log("QmsLineItem", row.getId(), "Line item #" + row.getSrNo(), r);
     }
 
     // ─────────────────────────────────────────────────────────

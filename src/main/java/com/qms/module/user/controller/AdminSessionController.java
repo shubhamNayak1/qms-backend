@@ -41,14 +41,14 @@ public class AdminSessionController {
         return ApiResponse.ok(service.allFor(userId));
     }
 
-    @DeleteMapping("/{sessionId}")
+    @PostMapping("/{sessionId}/revoke")
     @Operation(summary = "Revoke a single session")
     public ResponseEntity<ApiResponse<Void>> revoke(@PathVariable Long sessionId) {
         service.revoke(sessionId, "ADMIN_REVOKE");
         return ApiResponse.noContent("Session revoked");
     }
 
-    @DeleteMapping("/user/{userId}/all")
+    @PostMapping("/user/{userId}/revoke-all")
     @Operation(summary = "Revoke every active session for a user (sign-out-everywhere)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> revokeAll(@PathVariable Long userId) {
         int n = service.revokeAllForUser(userId, "ADMIN_SIGN_OUT_ALL");

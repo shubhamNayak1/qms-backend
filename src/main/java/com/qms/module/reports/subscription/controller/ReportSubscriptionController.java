@@ -52,12 +52,7 @@ public class ReportSubscriptionController {
         return ApiResponse.ok(service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.ok(null);
-    }
+    // Never deleted: switch it off with enabled=false through the save endpoint.
 
     @PostMapping("/{id}/run-now")
     @PreAuthorize("isAuthenticated()")

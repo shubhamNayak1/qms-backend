@@ -27,6 +27,28 @@ public class GlobalExceptionHandler {
         return ApiResponse.error(ex.getHttpStatus(), ex.getMessage());
     }
 
+    /**
+     * Wrong HTTP method (e.g. DELETE on a record): 405, not 500. Records in
+     * this system are never deleted; they are disabled or voided instead.
+     */
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMethod(
+            org.springframework.web.HttpRequestMethodNotSupportedException ex) {
+        String msg = "DELETE".equalsIgnoreCase(ex.getMethod())
+                ? "Records cannot be deleted. Disable (or void) it instead."
+                : "Method " + ex.getMethod() + " is not supported here.";
+        return ApiResponse.error(HttpStatus.METHOD_NOT_ALLOWED, msg);
+    }
+
+    /** No endpoint at this path for any method: 404, not 500 (a DELETE gets the no-delete message). */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Object>> handleNoResource(
+            org.springframework.web.servlet.resource.NoResourceFoundException ex, HttpServletRequest req) {
+        if ("DELETE".equalsIgnoreCase(req.getMethod()))
+            return ApiResponse.error(HttpStatus.METHOD_NOT_ALLOWED, "Records cannot be deleted. Disable (or void) it instead.");
+        return ApiResponse.error(HttpStatus.NOT_FOUND, "Not found: " + req.getRequestURI());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Object>> handleValidation(MethodArgumentNotValidException ex) {
         Map<String, String> errors = new LinkedHashMap<>();

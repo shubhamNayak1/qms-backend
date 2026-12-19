@@ -21,6 +21,8 @@ public class CustomReportDto {
     /** True when the caller may change or delete the report. */
     private Boolean canEdit;
     private Boolean shared;
+    /** Switched off: kept, listed for its owner, cannot be run until enabled. */
+    private boolean disabled;
     private SavedReportSpec definition;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -34,6 +36,7 @@ public class CustomReportDto {
                 .description(r.getDescription())
                 .ownerId(r.getOwnerId())
                 .shared(r.getShared())
+                .disabled(Boolean.TRUE.equals(r.getIsDeleted()))
                 .definition(spec)
                 .createdAt(r.getCreatedAt())
                 .updatedAt(r.getUpdatedAt())

@@ -211,15 +211,5 @@ public class UserController {
         return ApiResponse.ok(userService.bulkUpdate(req));
     }
 
-    // ─────────────────────────────────────────────────────────
-    // DELETE /api/v1/users/{id}
-    // ─────────────────────────────────────────────────────────
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('USER_MANAGE_ROLES') or hasAuthority('USER_UPDATE') or hasAuthority('USER_DELETE') or hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Soft-delete a user",
-               description = "Sets is_deleted=true. Data is retained for audit purposes.")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        userService.softDelete(id);
-        return ApiResponse.noContent("User deleted successfully");
-    }
+    // Users are never deleted: use PATCH /{id}/deactivate (disable) and /{id}/activate (enable).
 }
