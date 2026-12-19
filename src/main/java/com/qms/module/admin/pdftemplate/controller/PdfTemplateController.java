@@ -47,8 +47,28 @@ public class PdfTemplateController {
         return ApiResponse.ok(service.save(req));
     }
 
+    /** Areas that produce PDFs, in display order: [{key, label}]. */
+    @GetMapping("/areas")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<List<java.util.Map<String, String>>>> areas() {
+        return ApiResponse.ok(PdfTemplateService.AREAS.stream()
+                .map(k -> java.util.Map.of("key", k, "label", PdfTemplateService.areaLabel(k)))
+                .toList());
+    }
+
+    /** A two-page sample PDF built from the posted (possibly unsaved) settings. */
+    @PostMapping("/sample")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
+    public ResponseEntity<byte[]> sample(@RequestBody PdfTemplate req) {
+        byte[] pdf = service.sample(req);
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"pdf-template-sample.pdf\"")
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .body(pdf);
+    }
+
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         service.softDelete(id);
         return ApiResponse.noContent("PDF template removed");

@@ -43,6 +43,7 @@ public class ManagementReviewService {
     private final ManagementReviewRepository repo;
     private final JdbcTemplate jdbc;
     private final OrgSecurityService orgSecurity;
+    private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfTemplateService;
     @PersistenceContext
     private final EntityManager em;
 
@@ -79,7 +80,8 @@ public class ManagementReviewService {
         Map<String, Object> kpis = aggregateKpis(from, to);
 
         String title = "Management Review — " + from + " to " + to;
-        byte[] pdf = ManagementReviewPdf.render(title, from, to, kpis);
+        byte[] pdf = ManagementReviewPdf.render(title, from, to, kpis,
+                pdfTemplateService.decorator("MANAGEMENT_REVIEW", title, null));
 
         var me = orgSecurity.currentUser().orElse(null);
         ManagementReview row = ManagementReview.builder()

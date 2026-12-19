@@ -19,7 +19,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,7 +37,7 @@ import java.util.*;
  * superclass, so a single native SQL query serves every module.
  *
  * Watermark on PDF: username + timestamp (Phase 4 Stage 5A pattern
- * via {@link PdfWatermark}) applied when the writer is wrapped.
+ * via the admin PDF template (PdfTemplateDecorator)) applied when the writer is wrapped.
  *
  * Authorisation — anyone authenticated can export their own records
  * ({@code scope=mine} = assigned_to_id = caller). {@code scope=all}
@@ -72,9 +71,8 @@ public class QmsGridExportService {
     private EntityManager em;
 
     private final OrgSecurityService orgSecurity;
+    private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfTemplateService;
 
-    @Value("${qms.pdf.watermark-enabled:true}")
-    private boolean watermarkEnabled;
 
     public enum Format { PDF, XLSX, CSV }
 
@@ -111,12 +109,9 @@ public class QmsGridExportService {
 
     private byte[] toPdf(String recordType, List<List<String>> rows) {
         try (ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4.rotate(), 36, 36, 56, 36);
+            Document doc = new Document(PageSize.A4.rotate(), 36, 36, 64, 44);
             PdfWriter writer = PdfWriter.getInstance(doc, buf);
-            if (watermarkEnabled) {
-                String viewer = orgSecurity.currentUser().map(User::getUsername).orElse("SYSTEM");
-                writer.setPageEvent(new PdfWatermark(viewer));
-            }
+            writer.setPageEvent(pdfTemplateService.decorator(recordType, recordType + " · grid export", null));
             doc.open();
             Font titleFont  = new Font(Font.HELVETICA, 14, Font.BOLD, new Color(33, 33, 33));
             Font headerFont = new Font(Font.HELVETICA, 9,  Font.BOLD, Color.WHITE);

@@ -77,6 +77,7 @@ import static com.qms.module.qms.common.export.QmsPdfReportSupport.yesNo;
 public class ChangeControlPdfReportService {
 
     private final QmsLineItemService              lineItemService;
+    private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfTemplateService;
     private final QmsDepartmentCommentService     deptCommentService;
     private final QmsDepartmentActionItemService  actionItemService;
     private final QmsDepartmentAttachmentService  deptAttachmentService;
@@ -90,10 +91,10 @@ public class ChangeControlPdfReportService {
 
     public byte[] render(ChangeControlResponse cc) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 30, 30, 40, 40);
+            Document doc = new Document(PageSize.A4, 30, 30, 64, 44);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
-            writer.setPageEvent(new QmsPdfReportSupport.PageFooter(
-                    companyName, cc.getRecordNumber(), cc.getRaisedByName()));
+            writer.setPageEvent(pdfTemplateService.decorator(
+                    "CHANGE_CONTROL", "Change control report", cc.getRecordNumber()));
             doc.open();
 
             renderCoverHeader(doc, cc);
