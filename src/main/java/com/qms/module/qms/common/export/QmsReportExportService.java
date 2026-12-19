@@ -166,7 +166,7 @@ public class QmsReportExportService {
     private List<List<String>> oldestOpen(String table) {
         List<Object[]> rows = em.createNativeQuery(
                 "SELECT record_number, status, assigned_to_name, "
-              + "       EXTRACT(DAY FROM (NOW() - created_at))::int "
+              + "       CAST(EXTRACT(DAY FROM (NOW() - created_at)) AS INTEGER) "
               + "  FROM " + table
               + " WHERE is_deleted = FALSE "
               + "   AND closed_date IS NULL "
