@@ -47,6 +47,9 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
 
     long countByProgram_IdAndStatusAndIsDeletedFalse(Long programId, EnrollmentStatus status);
 
+    /** Every live assignment of a program except the given status (used with CANCELLED). */
+    long countByProgram_IdAndStatusNotAndIsDeletedFalse(Long programId, EnrollmentStatus status);
+
     @Query("""
             SELECT e FROM Enrollment e
             WHERE e.isDeleted  = false

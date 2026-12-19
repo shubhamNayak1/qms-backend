@@ -123,6 +123,37 @@ public class LmsComplianceService {
         // ── Attention lists ───────────────────────────────────
         var expiringSoonCerts = certificateService.getExpiringSoon(overdueWarningDays);
 
+        // ── Breakdowns: compliance per department and per program ──
+        // (COMPLETED + WAIVED) / non-cancelled, same rule as the headline rate.
+        java.util.Map<String, long[]> byDept = new java.util.TreeMap<>();
+        java.util.Map<Long, Object[]> byProgram = new java.util.LinkedHashMap<>();
+        for (Enrollment e : enrollmentRepository.findAll()) {
+            if (Boolean.TRUE.equals(e.getIsDeleted()) || e.getStatus() == EnrollmentStatus.CANCELLED) continue;
+            boolean done = e.getStatus() == EnrollmentStatus.COMPLETED || e.getStatus() == EnrollmentStatus.WAIVED;
+            String dept = e.getUserDepartment() == null || e.getUserDepartment().isBlank() ? "No department" : e.getUserDepartment();
+            long[] d = byDept.computeIfAbsent(dept, k -> new long[2]);
+            d[0]++; if (done) d[1]++;
+            var p = e.getProgram();
+            Object[] pr = byProgram.computeIfAbsent(p.getId(), k -> new Object[]{p.getCode(), p.getTitle(), new long[2]});
+            long[] pc = (long[]) pr[2];
+            pc[0]++; if (done) pc[1]++;
+        }
+        java.util.Map<String, Double> deptRates = new java.util.LinkedHashMap<>();
+        byDept.forEach((k, v) -> deptRates.put(k, Math.round(v[1] * 1000.0 / v[0]) / 10.0));
+        List<ComplianceDashboardResponse.ProgramComplianceSummary> lowest = byProgram.entrySet().stream()
+                .map(en -> {
+                    long[] c = (long[]) en.getValue()[2];
+                    return ComplianceDashboardResponse.ProgramComplianceSummary.builder()
+                            .programId(en.getKey())
+                            .programCode((String) en.getValue()[0])
+                            .programTitle((String) en.getValue()[1])
+                            .totalAssigned(c[0]).completed(c[1])
+                            .complianceRate(Math.round(c[1] * 1000.0 / c[0]) / 10.0)
+                            .build();
+                })
+                .sorted(java.util.Comparator.comparingDouble(ComplianceDashboardResponse.ProgramComplianceSummary::getComplianceRate))
+                .limit(5).toList();
+
         return ComplianceDashboardResponse.builder()
                 .generatedAt(LocalDateTime.now())
                 .totalEnrollments(total)
@@ -146,6 +177,8 @@ public class LmsComplianceService {
                 .dueSoonEnrollments(dueSoon.stream()
                         .map(enrollmentService::toResponse).toList())
                 .expiringSoonCertificates(expiringSoonCerts)
+                .complianceByDepartment(deptRates)
+                .lowestCompliancePrograms(lowest)
                 .build();
     }
 }

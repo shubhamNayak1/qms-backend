@@ -374,14 +374,18 @@ public class TrainingProgramService {
     }
 
     ProgramResponse toResponse(TrainingProgram p) {
-        long totalEnrollments = enrollmentRepository.countByProgram_IdAndStatusAndIsDeletedFalse(
-                p.getId() != null ? p.getId() : 0L, com.qms.module.lms.enums.EnrollmentStatus.COMPLETED)
-                + enrollmentRepository.countByProgram_IdAndStatusAndIsDeletedFalse(
-                p.getId() != null ? p.getId() : 0L, com.qms.module.lms.enums.EnrollmentStatus.ENROLLED);
+        // Same rule as the compliance dashboard: (COMPLETED + WAIVED) out of
+        // every non-cancelled assignment. (Previously "total" only counted
+        // COMPLETED + legacy ENROLLED, so allocated / in-progress trainees
+        // were missing and the rate disagreed with the counts.)
+        long pid = p.getId() != null ? p.getId() : 0L;
+        long totalEnrollments = enrollmentRepository.countByProgram_IdAndStatusNotAndIsDeletedFalse(
+                pid, com.qms.module.lms.enums.EnrollmentStatus.CANCELLED);
         long completed = enrollmentRepository.countByProgram_IdAndStatusAndIsDeletedFalse(
-                p.getId() != null ? p.getId() : 0L, com.qms.module.lms.enums.EnrollmentStatus.COMPLETED);
-        Double rate = p.getId() != null
-                ? enrollmentRepository.getComplianceRateForProgram(p.getId()) : null;
+                pid, com.qms.module.lms.enums.EnrollmentStatus.COMPLETED)
+                + enrollmentRepository.countByProgram_IdAndStatusAndIsDeletedFalse(
+                pid, com.qms.module.lms.enums.EnrollmentStatus.WAIVED);
+        Double rate = totalEnrollments == 0 ? 0.0 : Math.round(completed * 1000.0 / totalEnrollments) / 10.0;
 
         List<ProgramResponse.ContentItemSummary> contentSummaries = p.getContents().stream()
                 .map(c -> ProgramResponse.ContentItemSummary.builder()

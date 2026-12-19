@@ -47,7 +47,7 @@ public class LmsComplianceController {
     }
 
     @GetMapping(value = "/export.csv", produces = "text/csv")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('REPORT_EXPORT')")
     @Operation(summary = "CSV export of every enrollment with current compliance status; optional dept filter")
     public ResponseEntity<byte[]> exportCsv(@RequestParam(required = false) String dept) {
         byte[] body = complianceService.exportCsv(dept);
