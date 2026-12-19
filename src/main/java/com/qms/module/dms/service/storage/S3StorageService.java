@@ -179,10 +179,23 @@ public class S3StorageService implements StorageService {
 
     @Override
     public String getSignedUrl(String storageKey, int ttlSeconds) {
+        return getSignedUrl(storageKey, ttlSeconds, null);
+    }
+
+    @Override
+    public String getSignedUrl(String storageKey, int ttlSeconds, String downloadName) {
+        GetObjectRequest.Builder get = GetObjectRequest.builder().bucket(bucket).key(storageKey);
+        if (downloadName != null && !downloadName.isBlank()) {
+            // S3 sends this back as Content-Disposition, so the browser saves
+            // the file (rather than navigating to it) under its original name.
+            String ascii = downloadName.replaceAll("[^\\x20-\\x7E]", "_").replace("\"", "'");
+            String utf8 = java.net.URLEncoder.encode(downloadName, java.nio.charset.StandardCharsets.UTF_8)
+                    .replace("+", "%20");
+            get.responseContentDisposition("attachment; filename=\"" + ascii + "\"; filename*=UTF-8''" + utf8);
+        }
         GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
                 .signatureDuration(Duration.ofSeconds(ttlSeconds))
-                .getObjectRequest(GetObjectRequest.builder()
-                        .bucket(bucket).key(storageKey).build())
+                .getObjectRequest(get.build())
                 .build();
 
         return presigner.presignGetObject(presignRequest)
