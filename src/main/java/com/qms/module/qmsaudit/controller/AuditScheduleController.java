@@ -32,7 +32,7 @@ public class AuditScheduleController {
     // ── List / Search ─────────────────────────────────────────
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR','QA_ENGINEER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR','QA_ENGINEER') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('AUDIT_VIEW')")
     @Operation(summary = "Search / list audits",
                description = "Filter by type, status, date range, or free-text search across title, number and auditor name.")
     public ResponseEntity<ApiResponse<PageResponse<AuditScheduleResponse>>> search(
@@ -49,7 +49,7 @@ public class AuditScheduleController {
     // ── Get by ID ─────────────────────────────────────────────
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR','QA_ENGINEER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR','QA_ENGINEER') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('AUDIT_VIEW')")
     @Operation(summary = "Get audit by ID")
     public ResponseEntity<ApiResponse<AuditScheduleResponse>> getById(@PathVariable Long id) {
         return ApiResponse.ok(service.getById(id));

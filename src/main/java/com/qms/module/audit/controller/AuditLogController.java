@@ -48,7 +48,7 @@ public class AuditLogController {
     // Multi-criteria search with all parameters optional
     // ─────────────────────────────────────────────────────────
     @GetMapping("/logs")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('AUDIT_VIEW')")
     @Operation(
         summary = "Search audit logs",
         description = """
@@ -100,7 +100,7 @@ public class AuditLogController {
     // 21 CFR 11.10(e) inspection-ready export of the filtered view.
     // ─────────────────────────────────────────────────────────
     @GetMapping(value = "/logs/export.csv", produces = "text/csv")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('AUDIT_EXPORT')")
     @Operation(summary = "CSV export of the filtered audit view (max 50k rows)")
     public ResponseEntity<byte[]> exportCsv(
             @RequestParam(required = false) Long       userId,
@@ -132,7 +132,7 @@ public class AuditLogController {
     // GET /api/v1/audit/logs/{id}
     // ─────────────────────────────────────────────────────────
     @GetMapping("/logs/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('AUDIT_VIEW')")
     @Operation(summary = "Get a single audit log entry by ID")
     public ResponseEntity<ApiResponse<AuditLogResponse>> getById(@PathVariable Long id) {
         return ApiResponse.ok(auditLogService.getById(id));
@@ -143,7 +143,7 @@ public class AuditLogController {
     // Full history of changes to a specific record
     // ─────────────────────────────────────────────────────────
     @GetMapping("/entity/{entityType}/{entityId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('AUDIT_VIEW')")
     @Operation(
         summary = "Get full audit history of a specific entity",
         description = "Returns all audit events that affected a given entity, ordered by time. " +
@@ -162,7 +162,7 @@ public class AuditLogController {
     // All events in a user's login session
     // ─────────────────────────────────────────────────────────
     @GetMapping("/session/{sessionId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('AUDIT_VIEW')")
     @Operation(
         summary = "Get audit trail for an entire user session",
         description = "Returns all events from a single login session (identified by the JWT jti claim), " +
@@ -178,7 +178,7 @@ public class AuditLogController {
     // KPI summary for the dashboard
     // ─────────────────────────────────────────────────────────
     @GetMapping("/stats")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or hasAuthority('AUDIT_VIEW')")
     @Operation(
         summary = "Audit statistics and KPI summary",
         description = "Returns total event counts, failure rates, login stats, and module breakdowns " +
@@ -196,7 +196,7 @@ public class AuditLogController {
     // Security-focused: last N login events for a user
     // ─────────────────────────────────────────────────────────
     @GetMapping("/users/{userId}/recent-logins")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or #userId == authentication.principal.id")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','AUDITOR') or @orgSecurity.isCurrentUserQaHead() or #userId == authentication.principal.id or hasAuthority('AUDIT_VIEW')")
     @Operation(
         summary = "Get the most recent login events for a user",
         description = "Returns login and login-failed events for the given user. " +
