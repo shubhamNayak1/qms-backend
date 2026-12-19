@@ -100,16 +100,23 @@ public class PasswordPolicyController {
         return ApiResponse.ok("Password policy updated", policyService.update(id, req));
     }
 
-    // ─── DELETE ──────────────────────────────────────────────
-    @DeleteMapping("/{id}")
+    // ─── DISABLE / ENABLE (policies are never deleted) ───────
+    @PatchMapping("/{id}/disable")
     @PreAuthorize("hasAuthority('PASSWORD_POLICY_MANAGE') or hasRole('SUPER_ADMIN')")
     @Operation(
-        summary = "Soft-delete a password policy",
-        description = "Marks the policy as deleted. It will no longer appear in listings " +
-                      "or be enforced. The system falls back to the next most recent policy."
+        summary = "Disable a password policy",
+        description = "The policy is kept but no longer enforced; the system falls back to the next most recent enabled policy."
     )
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        policyService.delete(id);
-        return ApiResponse.noContent("Password policy deleted");
+    public ResponseEntity<ApiResponse<Void>> disable(@PathVariable Long id) {
+        policyService.disable(id);
+        return ApiResponse.ok("Password policy disabled", null);
+    }
+
+    @PatchMapping("/{id}/enable")
+    @PreAuthorize("hasAuthority('PASSWORD_POLICY_MANAGE') or hasRole('SUPER_ADMIN')")
+    @Operation(summary = "Enable a disabled password policy")
+    public ResponseEntity<ApiResponse<Void>> enable(@PathVariable Long id) {
+        policyService.enable(id);
+        return ApiResponse.ok("Password policy enabled", null);
     }
 }

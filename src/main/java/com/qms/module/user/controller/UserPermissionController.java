@@ -53,12 +53,13 @@ public class UserPermissionController {
         return ApiResponse.ok("Override saved", service.upsert(userId, req));
     }
 
-    @DeleteMapping("/{permissionId}")
+    /** Overrides are never deleted: ending one sets its expiry to now (kept, shown as expired). */
+    @PostMapping("/{permissionId}/end")
     @PreAuthorize("hasAuthority('PERM_MANAGE') or hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Remove the override row, letting the user's effective perms fall back to their role")
-    public ResponseEntity<ApiResponse<Void>> remove(
+    @Operation(summary = "End an override now; the user's effective permissions fall back to their role")
+    public ResponseEntity<ApiResponse<Void>> end(
             @PathVariable Long userId, @PathVariable Long permissionId) {
-        service.remove(userId, permissionId);
-        return ApiResponse.ok("Override removed", null);
+        service.end(userId, permissionId);
+        return ApiResponse.ok("Override ended", null);
     }
 }

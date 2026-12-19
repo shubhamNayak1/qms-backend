@@ -54,13 +54,6 @@ public class RiskController {
         return ApiResponse.ok(service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.noContent("Risk removed");
-    }
-
     /**
      * Phase 4 Stage 10F — derived closure status so the UI can show the
      * real waiter instead of a blanket "pending from QA".

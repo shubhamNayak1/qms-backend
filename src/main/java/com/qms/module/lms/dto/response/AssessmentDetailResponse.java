@@ -44,5 +44,7 @@ public class AssessmentDetailResponse {
         private String       explanation;
         private Integer      marks;
         private Integer      displayOrder;
+        /** Kept but not asked or scored. */
+        private boolean      disabled;
     }
 }

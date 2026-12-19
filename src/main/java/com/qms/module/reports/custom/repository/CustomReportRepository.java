@@ -13,15 +13,14 @@ public interface CustomReportRepository extends JpaRepository<CustomReport, Long
 
     @Query("""
         SELECT r FROM CustomReport r
-         WHERE r.isDeleted = false
-           AND (r.ownerId = :userId OR r.shared = true)
+         WHERE (r.isDeleted = false AND (r.ownerId = :userId OR r.shared = true))
+            OR (r.isDeleted = true AND r.ownerId = :userId)
          ORDER BY r.createdAt DESC NULLS LAST, r.id DESC
     """)
     List<CustomReport> findVisibleTo(Long userId);
 
     @Query("""
         SELECT r FROM CustomReport r
-         WHERE r.isDeleted = false
          ORDER BY r.createdAt DESC NULLS LAST, r.id DESC
     """)
     List<CustomReport> findAllVisible();

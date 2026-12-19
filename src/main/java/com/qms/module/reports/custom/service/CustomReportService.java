@@ -151,16 +151,21 @@ public class CustomReportService {
         return CustomReportDto.of(row, compiler.parse(row.getDefinition()));
     }
 
+    /** Reports are never deleted: a disabled report stays in its owner's list and can be enabled again. */
     @Transactional
-    public void delete(Long id) {
-        CustomReport row = loadForWrite(id);
-        row.setIsDeleted(true);
+    public void setDisabled(Long id, boolean disabled) {
+        CustomReport row = repo.findById(id)
+                .orElseThrow(() -> AppException.notFound("Report not found: " + id));
+        Long uid = SecurityUtils.getCurrentUserId().orElse(null);
+        if (!orgSecurity.isSuperAdmin() && (uid == null || !uid.equals(row.getOwnerId())))
+            throw AppException.forbidden("Only the owner can disable or enable this report.");
+        row.setIsDeleted(disabled);
         repo.save(row);
         audit.record()
-                .action(AuditAction.DELETE)
+                .action(disabled ? AuditAction.DISABLE : AuditAction.ENABLE)
                 .module(AuditModule.REPORT)
                 .entityType("CustomReport").entityId(row.getId())
-                .description("Custom report deleted: " + row.getName())
+                .description("Custom report " + (disabled ? "disabled" : "enabled") + ": " + row.getName())
                 .save();
     }
 
@@ -224,7 +229,7 @@ public class CustomReportService {
 
     private CustomReport loadForRead(Long id) {
         CustomReport r = repo.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> AppException.notFound("Report not found: " + id));
+                .orElseThrow(() -> AppException.notFound("Report not found or disabled: " + id));
         if (orgSecurity.isSuperAdmin()) return r;
         Long uid = SecurityUtils.getCurrentUserId().orElse(null);
         if (uid != null && uid.equals(r.getOwnerId())) return r;

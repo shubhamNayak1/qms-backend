@@ -9,6 +9,10 @@ import java.util.Optional;
 
 public interface QmsLineItemRepository extends JpaRepository<QmsLineItem, Long> {
 
+    /** Record screen: voided rows included (shown struck through). Business logic uses the IsDeletedFalse variants. */
+    List<QmsLineItem> findAllByRecordTypeAndRecordIdOrderBySrNoAsc(
+            com.qms.common.enums.QmsRecordType recordType, Long recordId);
+
     List<QmsLineItem> findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderBySrNoAsc(
             QmsRecordType recordType, Long recordId);
 

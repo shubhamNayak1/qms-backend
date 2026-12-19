@@ -99,4 +99,14 @@ public class QmsDepartmentAttachment extends BaseEntity {
 
     @Column(name = "uploaded_at")
     private LocalDateTime uploadedAt;
+
+    // ── Void (rows are never deleted; is_deleted = voided) ──
+    @Column(name = "void_reason", length = 1000)
+    private String voidReason;
+
+    @Column(name = "voided_by", length = 150)
+    private String voidedBy;
+
+    @Column(name = "voided_at")
+    private java.time.LocalDateTime voidedAt;
 }

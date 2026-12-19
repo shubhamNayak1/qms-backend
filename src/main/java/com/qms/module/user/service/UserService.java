@@ -384,9 +384,9 @@ public class UserService {
         log.info("User id={} unlocked by admin (reason: {})", id, reason);
     }
 
-    @Audited(action = AuditAction.UPDATE, module = AuditModule.USER,
+    @Audited(action = AuditAction.ENABLE, module = AuditModule.USER,
              entityType = "User", entityIdArgIndex = 0, captureNewValue = false,
-             description = "User account activated")
+             description = "User account enabled")
     @Transactional
     public void activateUser(Long id) {
         findById(id); // ensures user exists
@@ -394,9 +394,9 @@ public class UserService {
         log.info("User id={} activated", id);
     }
 
-    @Audited(action = AuditAction.UPDATE, module = AuditModule.USER,
+    @Audited(action = AuditAction.DISABLE, module = AuditModule.USER,
              entityType = "User", entityIdArgIndex = 0, captureNewValue = false,
-             description = "User account deactivated")
+             description = "User account disabled")
     @Transactional
     public void deactivateUser(Long id) {
         findById(id);

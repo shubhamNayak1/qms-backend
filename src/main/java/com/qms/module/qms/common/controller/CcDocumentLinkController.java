@@ -55,11 +55,4 @@ public class CcDocumentLinkController {
                 CcDocumentLinkResponse.from(linkService.link(ccId, docId)));
     }
 
-    @DeleteMapping("/api/v1/qms/change-control-document-links/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
-    @Operation(summary = "Remove a CC ⇄ Document link (soft delete)")
-    public ResponseEntity<ApiResponse<Void>> unlink(@PathVariable Long id) {
-        linkService.unlink(id);
-        return ApiResponse.noContent("Link removed");
-    }
 }

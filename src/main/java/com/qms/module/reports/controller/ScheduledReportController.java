@@ -40,13 +40,6 @@ public class ScheduledReportController {
         return ApiResponse.ok(service.save(body));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.noContent("Schedule removed");
-    }
-
     @GetMapping("/{id}/runs")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Last 50 run history rows for a schedule (newest first)")

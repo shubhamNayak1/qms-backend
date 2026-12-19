@@ -105,14 +105,23 @@ public class UserPermissionService {
         return toResponse(userPermissionRepository.save(row), perm);
     }
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.PERMISSION,
+    /** Overrides are never deleted: the row is kept and expires now (access checks ignore expired rows). */
+    @Audited(action = AuditAction.DISABLE, module = AuditModule.PERMISSION,
              entityType = "UserPermissionOverride", entityIdArgIndex = 0,
              captureNewValue = false,
-             description = "User permission override removed")
+             description = "User permission override ended")
     @Transactional
-    public void remove(Long userId, Long permissionId) {
+    public void end(Long userId, Long permissionId) {
         requireUser(userId);
-        userPermissionRepository.deleteByUserIdAndPermissionId(userId, permissionId);
+        UserPermission row = userPermissionRepository.findByUserId(userId).stream()
+                .filter(r -> r.getPermissionId().equals(permissionId))
+                .findFirst()
+                .orElseThrow(() -> AppException.notFound("Permission override", permissionId));
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        if (row.getExpiresAt() == null || row.getExpiresAt().isAfter(now)) {
+            row.setExpiresAt(now);
+            userPermissionRepository.save(row);
+        }
     }
 
     private void requireUser(Long userId) {

@@ -38,9 +38,25 @@ public class QmsDepartmentActionItemService {
     private final QmsDepartmentActionItemRepository repository;
     private final QmsDepartmentCommentRepository    parentRepository;
     private final OrgSecurityService                orgSecurity;
+    private final QmsRowVoids                       voids;
 
     // ─── Read ────────────────────────────────────────────────
 
+    /** Record screen: every action item, voided ones included and marked. */
+    public List<QmsDepartmentActionItemResponse> listForScreen(Long deptCommentId) {
+        requireParent(deptCommentId);
+        return repository.findAllByDeptCommentIdOrderByCreatedAtAsc(deptCommentId)
+                .stream().map(e -> {
+                    QmsDepartmentActionItemResponse x = toResponse(e);
+                    x.setVoided(Boolean.TRUE.equals(e.getIsDeleted()));
+                    x.setVoidReason(e.getVoidReason());
+                    x.setVoidedBy(e.getVoidedBy());
+                    x.setVoidedAt(e.getVoidedAt());
+                    return x;
+                }).toList();
+    }
+
+    /** Live items only (PDFs, reminders and business logic). */
     public List<QmsDepartmentActionItemResponse> list(Long deptCommentId) {
         requireParent(deptCommentId);
         return repository
@@ -121,23 +137,24 @@ public class QmsDepartmentActionItemService {
         return toResponse(repository.save(row));
     }
 
-    // ─── Delete ─────────────────────────────────────────────
+    // ─── Void (action items are never deleted) ──────────────
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.QMS,
-             entityType = "QmsDepartmentActionItem", entityIdArgIndex = 0,
-             captureNewValue = false,
-             description = "Department action item removed")
     @Transactional
-    public void delete(Long id) {
+    public void voidRow(Long id, String reason) {
+        String r = voids.requireReason(reason);
         QmsDepartmentActionItem row = requireRow(id);
         QmsDepartmentComment parent = requireParent(row.getDeptCommentId());
         if (!orgSecurity.isSuperAdmin()
                 && !orgSecurity.isCurrentUserHodOf(parent.getDepartmentId())) {
             throw AppException.forbidden(
-                    "Only the HOD of the requested department can remove action items.");
+                    "Only the HOD of the requested department can void action items.");
         }
         row.setIsDeleted(true);
+        row.setVoidReason(r);
+        row.setVoidedBy(voids.who());
+        row.setVoidedAt(java.time.LocalDateTime.now());
         repository.save(row);
+        voids.log("QmsDepartmentActionItem", row.getId(), "Action item", r);
     }
 
     // ─── Helpers ────────────────────────────────────────────

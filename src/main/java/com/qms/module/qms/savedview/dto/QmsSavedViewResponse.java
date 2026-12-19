@@ -17,6 +17,8 @@ public class QmsSavedViewResponse {
     private Long          ownerUserId;
     private String        filtersJson;
     private Boolean       isDefault;
+    /** Switched off by its owner: kept and listed for them, can be enabled again. */
+    private boolean       disabled;
     private LocalDateTime updatedAt;
 
     public static QmsSavedViewResponse from(QmsSavedView v) {
@@ -29,6 +31,7 @@ public class QmsSavedViewResponse {
                 .ownerUserId(v.getOwnerUserId())
                 .filtersJson(v.getFiltersJson())
                 .isDefault(v.getIsDefault())
+                .disabled(Boolean.TRUE.equals(v.getIsDeleted()))
                 .updatedAt(v.getUpdatedAt())
                 .build();
     }

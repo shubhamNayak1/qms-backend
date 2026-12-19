@@ -105,13 +105,21 @@ public class AuditScheduleController {
         return ApiResponse.ok("Audit cancelled", service.cancel(id));
     }
 
-    // ── Delete ────────────────────────────────────────────────
+    // ── Disable / enable (audits are never deleted) ───────────
 
-    @DeleteMapping("/{id}")
+    @PatchMapping("/{id}/disable")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
-    @Operation(summary = "Soft-delete an audit")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.ok("Audit deleted", null);
+    @Operation(summary = "Disable an audit (kept, hidden by default, can be enabled again)")
+    public ResponseEntity<ApiResponse<Void>> disable(@PathVariable Long id) {
+        service.disable(id);
+        return ApiResponse.ok("Audit disabled", null);
+    }
+
+    @PatchMapping("/{id}/enable")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @Operation(summary = "Enable a disabled audit")
+    public ResponseEntity<ApiResponse<Void>> enable(@PathVariable Long id) {
+        service.enable(id);
+        return ApiResponse.ok("Audit enabled", null);
     }
 }

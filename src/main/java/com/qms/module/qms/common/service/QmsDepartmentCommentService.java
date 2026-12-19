@@ -37,9 +37,25 @@ public class QmsDepartmentCommentService {
     private final DepartmentRepository           departmentRepository;
     private final QmsRecordLookupService         recordLookup;
     private final OrgSecurityService             orgSecurity;
+    private final QmsRowVoids                    voids;
 
     // ─── Read ────────────────────────────────────────────────
 
+    /** Record screen: every row, voided ones included and marked. */
+    public List<QmsDepartmentCommentResponse> listForScreen(QmsRecordType recordType, Long recordId) {
+        recordLookup.findByTypeAndId(recordType, recordId);
+        return repository.findAllByRecordTypeAndRecordIdOrderByCreatedAtAsc(recordType, recordId)
+                .stream().map(e -> {
+                    QmsDepartmentCommentResponse x = toResponse(e);
+                    x.setVoided(Boolean.TRUE.equals(e.getIsDeleted()));
+                    x.setVoidReason(e.getVoidReason());
+                    x.setVoidedBy(e.getVoidedBy());
+                    x.setVoidedAt(e.getVoidedAt());
+                    return x;
+                }).toList();
+    }
+
+    /** Live rows only (PDFs and business logic). */
     public List<QmsDepartmentCommentResponse> list(QmsRecordType recordType, Long recordId) {
         recordLookup.findByTypeAndId(recordType, recordId);
         return repository
@@ -155,26 +171,28 @@ public class QmsDepartmentCommentService {
     // invited). Soft-deletes PENDING rows only — once a dept has
     // COMPLETED its comment the row is part of the audit trail and
     // can't be removed.
-    @Audited(action = AuditAction.DELETE, module = AuditModule.QMS,
-             entityType = "QmsDepartmentComment", entityIdArgIndex = 0,
-             captureNewValue = false,
-             description = "Department comment row removed")
     @Transactional
-    public void delete(Long commentRowId) {
+    public void voidRow(Long commentRowId, String reason) {
+        String r = voids.requireReason(reason);
         QmsDepartmentComment row = repository.findByIdAndIsDeletedFalse(commentRowId)
                 .orElseThrow(() -> AppException.notFound("QmsDepartmentComment", commentRowId));
         if (!"PENDING".equalsIgnoreCase(row.getStatus())) {
             throw AppException.badRequest(
-                    "Cannot remove a department comment row once it is " + row.getStatus() + ".");
+                    "Cannot void a department comment request once it is " + row.getStatus() + ".");
         }
         if (!orgSecurity.isSuperAdmin()
                 && !orgSecurity.isCurrentUserQaReviewer()
                 && !orgSecurity.isCurrentUserQaHead()) {
             throw AppException.forbidden(
-                    "Only the QA Reviewer / QA Head can remove a department comment row.");
+                    "Only the QA Reviewer / QA Head can void a department comment request.");
         }
         row.setIsDeleted(true);
+        row.setVoidReason(r);
+        row.setVoidedBy(voids.who());
+        row.setVoidedAt(java.time.LocalDateTime.now());
         repository.save(row);
+        voids.log("QmsDepartmentComment", row.getId(),
+                "Comment request to " + (row.getDepartmentName() == null ? "department" : row.getDepartmentName()), r);
     }
 
     // ─── Internals ──────────────────────────────────────────

@@ -48,12 +48,7 @@ public class ErpConnectorController {
         return ApiResponse.ok(service.save(req));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.softDelete(id);
-        return ApiResponse.noContent("Connector removed");
-    }
+    // Never deleted: switch it off with enabled=false through the save endpoint.
 
     @PostMapping("/{id}/ping")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")

@@ -142,17 +142,29 @@ public class AuditScheduleService {
         return toResponse(repository.save(audit));
     }
 
-    // ── Delete (soft) ─────────────────────────────────────────
+    // ── Disable / enable (audits are never deleted) ───────────
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.QMS_AUDIT,
+    @Audited(action = AuditAction.DISABLE, module = AuditModule.QMS_AUDIT,
              entityType = "AuditSchedule", entityIdArgIndex = 0,
-             captureNewValue = false, description = "QMS audit deleted")
+             captureNewValue = false, description = "QMS audit disabled")
     @Transactional
-    public void delete(Long id) {
+    public void disable(Long id) {
+        setDisabled(id, true);
+    }
+
+    @Audited(action = AuditAction.ENABLE, module = AuditModule.QMS_AUDIT,
+             entityType = "AuditSchedule", entityIdArgIndex = 0,
+             captureNewValue = false, description = "QMS audit enabled")
+    @Transactional
+    public void enable(Long id) {
+        setDisabled(id, false);
+    }
+
+    private void setDisabled(Long id, boolean disabled) {
         AuditSchedule audit = findById(id);
-        audit.setIsDeleted(true);
+        audit.setIsDeleted(disabled);
         repository.save(audit);
-        log.info("Audit {} soft-deleted", audit.getRecordNumber());
+        log.info("Audit {} {}", audit.getRecordNumber(), disabled ? "disabled" : "enabled");
     }
 
     // ── Queries ───────────────────────────────────────────────

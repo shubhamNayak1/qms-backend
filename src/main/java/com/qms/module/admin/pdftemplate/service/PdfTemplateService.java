@@ -139,15 +139,6 @@ public class PdfTemplateService {
             throw AppException.badRequest("Enter the watermark text, or choose another watermark.");
     }
 
-    @Transactional
-    public void softDelete(Long id) {
-        PdfTemplate row = repo.findById(id).orElseThrow(() -> AppException.notFound("PdfTemplate", id));
-        if ("COMMON".equals(row.getModule()))
-            throw AppException.badRequest("The default design cannot be removed. Change it instead.");
-        row.setIsDeleted(true);
-        repo.save(row);
-    }
-
     // ── Page furniture for every PDF writer ───────────────────────────────
 
     /**

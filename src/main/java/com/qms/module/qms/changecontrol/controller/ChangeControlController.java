@@ -165,13 +165,6 @@ public class ChangeControlController {
                 changeControlService.spawnCapa(id, preliminaryInvestigation));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('QMS_HARD_DELETE')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        changeControlService.delete(id);
-        return ApiResponse.noContent("Change Control deleted");
-    }
-
     /**
      * Phase 4 Stage 7E — mark customer / regulatory notification sent.
      *

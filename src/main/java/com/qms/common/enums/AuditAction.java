@@ -28,6 +28,9 @@ public enum AuditAction {
     UPDATE,
     DELETE,
     RESTORE,        // undo soft-delete
+    DISABLE,  // switched off; the record is kept and can be enabled again
+    ENABLE,   // switched back on
+    VOID,     // a row inside a record withdrawn with a reason; kept for the history
 
     // ── Workflow transitions ───────────────────────────────
     SUBMIT,

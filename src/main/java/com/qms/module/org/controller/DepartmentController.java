@@ -67,12 +67,4 @@ public class DepartmentController {
                 departmentService.setActive(id, active));
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('DEPT_MANAGE') or hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Soft-delete a department (deprecated — use PATCH /active instead)",
-               description = "Sub-departments are re-parented to this dept's parent.")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        departmentService.softDelete(id);
-        return ApiResponse.noContent("Department deleted");
-    }
 }

@@ -52,7 +52,7 @@ public class SiteController {
         return ApiResponse.ok(service.grant(userId, siteId, s));
     }
 
-    @DeleteMapping("/{siteId}/users/{userId}")
+    @PostMapping("/{siteId}/users/{userId}/revoke")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Void>> revoke(@PathVariable Long userId, @PathVariable Long siteId) {
         service.revoke(userId, siteId);

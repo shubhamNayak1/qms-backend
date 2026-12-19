@@ -33,7 +33,6 @@ public class MarketComplaintController {
     private final MarketComplaintService complaintService;
     private final GenericQmsPdfReportService pdfReportService;
 
-
     @GetMapping(value = "/{id}/report.pdf", produces = "application/pdf")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Download the Market Complaint record as a PDF report")
@@ -172,10 +171,4 @@ public class MarketComplaintController {
                 capa);
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('QMS_HARD_DELETE')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        complaintService.delete(id);
-        return ApiResponse.noContent("Complaint deleted");
-    }
 }

@@ -73,13 +73,6 @@ public class CustomFieldController {
         return ApiResponse.ok(service.saveDefinition(req));
     }
 
-    @DeleteMapping("/definitions/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.deleteDefinition(id);
-        return ApiResponse.noContent("Custom field removed");
-    }
-
     // ── Values (per-record) ──
 
     @GetMapping("/values/{recordType}/{recordId}")

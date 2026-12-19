@@ -46,9 +46,10 @@ public class RoleController {
     // ─────────────────────────────────────────────────────────
     @GetMapping("/all")
     @PreAuthorize("hasAnyAuthority('ROLE_VIEW','ROLE_MANAGE') or hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Get all roles as a flat list (for dropdowns)")
-    public ResponseEntity<ApiResponse<List<RoleResponse>>> getAllFlat() {
-        return ApiResponse.ok(roleService.getAllFlat());
+    @Operation(summary = "Get all roles as a flat list (for dropdowns; includeDisabled=true for the roles admin page)")
+    public ResponseEntity<ApiResponse<List<RoleResponse>>> getAllFlat(
+            @RequestParam(defaultValue = "false") boolean includeDisabled) {
+        return ApiResponse.ok(roleService.getAllFlat(includeDisabled));
     }
 
     // ─────────────────────────────────────────────────────────
@@ -118,13 +119,20 @@ public class RoleController {
     }
 
     // ─────────────────────────────────────────────────────────
-    // DELETE /api/v1/roles/{id}
+    // PATCH /api/v1/roles/{id}/disable | /enable — roles are never deleted
     // ─────────────────────────────────────────────────────────
-    @DeleteMapping("/{id}")
-    @Operation(summary = "Soft-delete a role",
-               description = "Fails if any active users are still assigned to this role. System roles cannot be deleted.")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        roleService.delete(id);
-        return ApiResponse.noContent("Role deleted successfully");
+    @PatchMapping("/{id}/disable")
+    @Operation(summary = "Disable a role",
+               description = "Fails if any users are still assigned to this role. System roles cannot be disabled.")
+    public ResponseEntity<ApiResponse<Void>> disable(@PathVariable Long id) {
+        roleService.disable(id);
+        return ApiResponse.ok("Role disabled", null);
+    }
+
+    @PatchMapping("/{id}/enable")
+    @Operation(summary = "Enable a disabled role")
+    public ResponseEntity<ApiResponse<Void>> enable(@PathVariable Long id) {
+        roleService.enable(id);
+        return ApiResponse.ok("Role enabled", null);
     }
 }

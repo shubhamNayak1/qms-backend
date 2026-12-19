@@ -106,7 +106,7 @@ public class WebAuthnController {
                 WebAuthnChallenge.Purpose.ESIGN));
     }
 
-    @DeleteMapping("/credentials/{id}")
+    @PostMapping("/credentials/{id}/disable")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Void>> disable(@PathVariable Long id) {
         service.disable(id);

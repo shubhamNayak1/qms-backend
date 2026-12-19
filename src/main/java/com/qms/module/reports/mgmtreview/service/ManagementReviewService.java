@@ -49,12 +49,13 @@ public class ManagementReviewService {
 
     @Transactional(readOnly = true)
     public List<ManagementReview> list() {
-        return repo.findAllByIsDeletedFalseOrderByPeriodToDesc();
+        return repo.findAllByOrderByPeriodToDesc();     // disabled packs are listed too, marked "disabled"
     }
 
+    /** Any pack, disabled or not: a disabled pack can still be viewed and downloaded. */
     @Transactional(readOnly = true)
     public ManagementReview get(Long id) {
-        return repo.findByIdAndIsDeletedFalse(id)
+        return repo.findById(id)
                 .orElseThrow(() -> AppException.notFound("ManagementReview", id));
     }
 
@@ -124,14 +125,27 @@ public class ManagementReviewService {
         return b;
     }
 
+    /** Packs are never deleted: a disabled pack stays listed (and downloadable) and can be enabled again. */
+    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.DISABLE,
+             module = com.qms.common.enums.AuditModule.REPORT,
+             entityType = "ManagementReview", entityIdArgIndex = 0, captureNewValue = false,
+             description = "Management review disabled")
     @Transactional
-    public void delete(Long id) {
+    public void disable(Long id) {
         ManagementReview row = get(id);
         row.setIsDeleted(true);
         repo.save(row);
-        // Blob stays until the row is hard-deleted; that keeps the inspection
-        // trail intact if the delete was a mistake. The ON DELETE CASCADE on
-        // qms_management_review_blob only fires on a hard DELETE of the row.
+    }
+
+    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.ENABLE,
+             module = com.qms.common.enums.AuditModule.REPORT,
+             entityType = "ManagementReview", entityIdArgIndex = 0, captureNewValue = false,
+             description = "Management review enabled")
+    @Transactional
+    public void enable(Long id) {
+        ManagementReview row = get(id);
+        row.setIsDeleted(false);
+        repo.save(row);
     }
 
     // ── KPI aggregation ──────────────────────

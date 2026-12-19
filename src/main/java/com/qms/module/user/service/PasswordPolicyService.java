@@ -112,15 +112,30 @@ public class PasswordPolicyService {
         return toResponse(saved, !saved.getEffectiveDate().isAfter(LocalDate.now()));
     }
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.PASSWORD_POLICY,
+    /** Policies are never deleted: a disabled policy is no longer enforced and can be enabled again. */
+    @Audited(action = AuditAction.DISABLE, module = AuditModule.PASSWORD_POLICY,
              entityType = "PasswordPolicy", entityIdArgIndex = 0,
-             captureNewValue = false, description = "Password policy deleted")
+             captureNewValue = false, description = "Password policy disabled")
     @Transactional
-    public void delete(Long id) {
+    public void disable(Long id) {
         PasswordPolicy policy = findById(id);
         policy.setIsDeleted(true);
         policyRepository.save(policy);
-        log.info("Password policy soft-deleted: id={}", id);
+        log.info("Password policy disabled: id={}", id);
+    }
+
+    @Audited(action = AuditAction.ENABLE, module = AuditModule.PASSWORD_POLICY,
+             entityType = "PasswordPolicy", entityIdArgIndex = 0,
+             captureNewValue = false, description = "Password policy enabled")
+    @Transactional
+    public void enable(Long id) {
+        PasswordPolicy policy = findById(id);
+        if (policyRepository.existsByEffectiveDateAndIsDeletedFalse(policy.getEffectiveDate()))
+            throw AppException.conflict("Another enabled policy already starts on " + policy.getEffectiveDate()
+                    + ". Change its effective date first.");
+        policy.setIsDeleted(false);
+        policyRepository.save(policy);
+        log.info("Password policy enabled: id={}", id);
     }
 
     // ─── Password enforcement ─────────────────────────────────

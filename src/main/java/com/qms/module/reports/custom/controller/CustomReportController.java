@@ -55,10 +55,17 @@ public class CustomReportController {
         return ApiResponse.ok(service.save(id, req));
     }
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.ok(null);
+    /** Reports are never deleted. */
+    @PatchMapping("/{id}/disable")
+    public ResponseEntity<ApiResponse<Void>> disable(@PathVariable Long id) {
+        service.setDisabled(id, true);
+        return ApiResponse.ok("Report disabled", null);
+    }
+
+    @PatchMapping("/{id}/enable")
+    public ResponseEntity<ApiResponse<Void>> enable(@PathVariable Long id) {
+        service.setDisabled(id, false);
+        return ApiResponse.ok("Report enabled", null);
     }
 
     /** Live preview — does NOT persist the report; used by the builder page. */

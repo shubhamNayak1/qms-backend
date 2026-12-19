@@ -38,7 +38,6 @@ public class CapaController {
     private final CapaService capaService;
     private final GenericQmsPdfReportService pdfReportService;
 
-
     @GetMapping(value = "/{id}/report.pdf", produces = "application/pdf")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Download the CAPA record as a PDF report")
@@ -226,11 +225,4 @@ public class CapaController {
         return ApiResponse.ok(capaService.getEffectivenessCheckStats());
     }
 
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('QMS_HARD_DELETE')")
-    @Operation(summary = "Soft-delete a CAPA (data retained for audit)")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        capaService.delete(id);
-        return ApiResponse.noContent("CAPA deleted");
-    }
 }

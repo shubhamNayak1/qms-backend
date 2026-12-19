@@ -66,10 +66,18 @@ public class ManagementReviewController {
                 .body(body);
     }
 
-    @DeleteMapping("/{id}")
+    /** Packs are never deleted. */
+    @PatchMapping("/{id}/disable")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_HEAD','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
-        service.delete(id);
-        return ApiResponse.ok(null);
+    public ResponseEntity<ApiResponse<Void>> disable(@PathVariable Long id) {
+        service.disable(id);
+        return ApiResponse.ok("Management review disabled", null);
+    }
+
+    @PatchMapping("/{id}/enable")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_HEAD','QA_MANAGER')")
+    public ResponseEntity<ApiResponse<Void>> enable(@PathVariable Long id) {
+        service.enable(id);
+        return ApiResponse.ok("Management review enabled", null);
     }
 }

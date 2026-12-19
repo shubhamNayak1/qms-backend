@@ -90,13 +90,22 @@ public class UserGroupService {
         return toResponseWithMembers(groupRepository.save(g));
     }
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.USER,
-             entityType = "UserGroup", entityIdArgIndex = 0, description = "User group retired (soft)")
+    /** Groups are never deleted: a disabled (retired) group keeps its members and can be enabled again. */
+    @Audited(action = AuditAction.DISABLE, module = AuditModule.USER,
+             entityType = "UserGroup", entityIdArgIndex = 0, description = "User group disabled")
     @Transactional
     public void retire(Long id) {
         UserGroup g = findOrThrow(id);
-        g.setIsDeleted(true);
         g.setIsActive(false);
+        groupRepository.save(g);
+    }
+
+    @Audited(action = AuditAction.ENABLE, module = AuditModule.USER,
+             entityType = "UserGroup", entityIdArgIndex = 0, description = "User group enabled")
+    @Transactional
+    public void enable(Long id) {
+        UserGroup g = findOrThrow(id);
+        g.setIsActive(true);
         groupRepository.save(g);
     }
 
@@ -114,8 +123,15 @@ public class UserGroupService {
                 ? "MEMBER" : req.getRoleInGroup();
 
         memberRepository.findByGroup_IdAndUserId(groupId, u.getId()).ifPresent(existing -> {
-            // Idempotent update of the role on a re-add.
+            // Idempotent update of the role on a re-add; re-adding someone who
+            // left reactivates their membership row.
             existing.setRoleInGroup(role);
+            if (existing.getRemovedAt() != null) {
+                existing.setRemovedAt(null);
+                existing.setRemovedBy(null);
+                existing.setAddedAt(java.time.LocalDateTime.now());
+                existing.setAddedBy(currentUsername());
+            }
             memberRepository.save(existing);
         });
 
@@ -136,7 +152,14 @@ public class UserGroupService {
     @Transactional
     public UserGroupResponse removeMember(Long groupId, Long userId) {
         findOrThrow(groupId);
-        memberRepository.deleteByGroup_IdAndUserId(groupId, userId);
+        // Memberships are ended, never deleted: the row keeps who left and when.
+        memberRepository.findByGroup_IdAndUserId(groupId, userId)
+                .filter(UserGroupMember::isCurrent)
+                .ifPresent(m -> {
+                    m.setRemovedAt(java.time.LocalDateTime.now());
+                    m.setRemovedBy(currentUsername());
+                    memberRepository.save(m);
+                });
         return toResponseWithMembers(groupRepository.findByIdAndIsDeletedFalse(groupId).orElseThrow());
     }
 
@@ -158,13 +181,13 @@ public class UserGroupService {
                 .createdAt(g.getCreatedAt())
                 .updatedAt(g.getUpdatedAt())
                 .createdBy(g.getCreatedBy())
-                .memberCount(g.getMembers() == null ? 0 : g.getMembers().size())
+                .memberCount(g.getMembers() == null ? 0 : (int) g.getMembers().stream().filter(UserGroupMember::isCurrent).count())
                 .build();
     }
 
     private UserGroupResponse toResponseWithMembers(UserGroup g) {
         List<UserGroupMember> members = memberRepository
-                .findByGroup_IdOrderByRoleInGroupDescAddedAtAsc(g.getId());
+                .findByGroup_IdAndRemovedAtIsNullOrderByRoleInGroupDescAddedAtAsc(g.getId());   // current members
         List<UserGroupResponse.MemberSummary> memberSummaries = members.stream()
                 .map(m -> {
                     User u = userRepository.findById(m.getUserId()).orElse(null);

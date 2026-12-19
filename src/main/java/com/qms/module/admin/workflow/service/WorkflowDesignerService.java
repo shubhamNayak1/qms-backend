@@ -60,7 +60,7 @@ public class WorkflowDesignerService {
 
     @Transactional(readOnly = true)
     public List<WorkflowTransition> transitions(Long definitionId) {
-        return txRepo.findAllByDefinitionIdAndIsDeletedFalseOrderBySortOrderAsc(definitionId);
+        return txRepo.findAllByDefinitionIdOrderBySortOrderAsc(definitionId);
     }
 
     @Transactional(readOnly = true)
@@ -148,15 +148,32 @@ public class WorkflowDesignerService {
         return txRepo.save(row);
     }
 
+    /**
+     * Transitions are never deleted: a disabled transition stays in the
+     * designer and is ignored at runtime. Only draft definitions can change.
+     */
+    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.DISABLE,
+             module = com.qms.common.enums.AuditModule.SYSTEM,
+             entityType = "WorkflowTransition", entityIdArgIndex = 0, captureNewValue = false,
+             description = "Workflow transition disabled")
     @Transactional
-    public void deleteTransition(Long id) {
+    public void disableTransition(Long id) { setTransitionDisabled(id, true); }
+
+    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.ENABLE,
+             module = com.qms.common.enums.AuditModule.SYSTEM,
+             entityType = "WorkflowTransition", entityIdArgIndex = 0, captureNewValue = false,
+             description = "Workflow transition enabled")
+    @Transactional
+    public void enableTransition(Long id) { setTransitionDisabled(id, false); }
+
+    private void setTransitionDisabled(Long id, boolean disabled) {
         WorkflowTransition t = txRepo.findById(id)
                 .orElseThrow(() -> AppException.notFound("WorkflowTransition", id));
         WorkflowDefinition def = get(t.getDefinitionId());
         if (def.isActive()) {
-            throw AppException.badRequest("Cannot delete transitions on an active definition.");
+            throw AppException.badRequest("Cannot change transitions on an active definition. Draft a new version first.");
         }
-        t.setIsDeleted(true);
+        t.setIsDeleted(disabled);
         txRepo.save(t);
     }
 }

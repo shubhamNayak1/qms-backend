@@ -12,6 +12,9 @@ public interface AssessmentQuestionRepository extends JpaRepository<AssessmentQu
 
     List<AssessmentQuestion> findByAssessment_IdOrderByDisplayOrderAsc(Long assessmentId);
 
+    /** Questions a trainee is asked: disabled ones left out. */
+    List<AssessmentQuestion> findByAssessment_IdAndDisabledFalseOrderByDisplayOrderAsc(Long assessmentId);
+
     Optional<AssessmentQuestion> findByIdAndAssessment_Id(Long id, Long assessmentId);
 
     long countByAssessment_Id(Long assessmentId);

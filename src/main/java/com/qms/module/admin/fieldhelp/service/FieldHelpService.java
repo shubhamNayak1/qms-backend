@@ -59,11 +59,4 @@ public class FieldHelpService {
         row.setEnabled(req.getEnabled() == null ? Boolean.TRUE : req.getEnabled());
         return repo.save(row);
     }
-
-    @Transactional
-    public void softDelete(Long id) {
-        FieldHelp row = repo.findById(id).orElseThrow(() -> AppException.notFound("FieldHelp", id));
-        row.setIsDeleted(true);
-        repo.save(row);
-    }
 }

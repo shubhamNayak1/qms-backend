@@ -12,6 +12,9 @@ public interface ManagementReviewRepository extends JpaRepository<ManagementRevi
 
     List<ManagementReview> findAllByIsDeletedFalseOrderByPeriodToDesc();
 
+    /** Every pack, disabled ones included (nothing is deleted). */
+    List<ManagementReview> findAllByOrderByPeriodToDesc();
+
     Optional<ManagementReview> findByIdAndIsDeletedFalse(Long id);
 
     long countByReportNumberStartingWith(String prefix);

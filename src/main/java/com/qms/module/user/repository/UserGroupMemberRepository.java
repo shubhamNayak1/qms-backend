@@ -16,5 +16,6 @@ public interface UserGroupMemberRepository extends JpaRepository<UserGroupMember
 
     List<UserGroupMember> findByUserId(Long userId);
 
-    void deleteByGroup_IdAndUserId(Long groupId, Long userId);
+    /** Current members only (removed_at IS NULL). */
+    List<UserGroupMember> findByGroup_IdAndRemovedAtIsNullOrderByRoleInGroupDescAddedAtAsc(Long groupId);
 }

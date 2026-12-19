@@ -50,13 +50,6 @@ public class OotController {
         return ApiResponse.ok(service.saveRule(req));
     }
 
-    @DeleteMapping("/rules/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Void>> deleteRule(@PathVariable Long id) {
-        service.deleteRule(id);
-        return ApiResponse.noContent("Rule removed");
-    }
-
     // ── Ingest ──
 
     @PostMapping("/ingest")

@@ -116,7 +116,7 @@ public class AssessmentService {
 
         Assessment assessment = attempt.getAssessment();
         List<AssessmentQuestion> questions = new ArrayList<>(
-                questionRepository.findByAssessment_IdOrderByDisplayOrderAsc(assessment.getId()));
+                questionRepository.findByAssessment_IdAndDisabledFalseOrderByDisplayOrderAsc(assessment.getId()));
 
         long seed = attempt.getId();
         if (Boolean.TRUE.equals(assessment.getRandomiseQuestions())) {
@@ -167,7 +167,7 @@ public class AssessmentService {
                         "No active assessment attempt found for enrollment " + enrollmentId));
 
         Assessment assessment = attempt.getAssessment();
-        boolean hasShortAnswer = assessment.getQuestions().stream()
+        boolean hasShortAnswer = assessment.getActiveQuestions().stream()
                 .anyMatch(q -> q.getQuestionType() == QuestionType.SHORT_ANSWER);
 
         // Persist answers JSON
@@ -183,7 +183,7 @@ public class AssessmentService {
             attempt.setSubmittedAt(LocalDateTime.now());
         } else {
             // Auto-grade
-            int rawScore = autoGrade(assessment.getQuestions(), req.getAnswers());
+            int rawScore = autoGrade(assessment.getActiveQuestions(), req.getAnswers());
             int total    = assessment.getTotalMarks();
             int percent  = total == 0 ? 0 : (int) Math.round(rawScore * 100.0 / total);
             boolean passed = percent >= assessment.getPassScore();
