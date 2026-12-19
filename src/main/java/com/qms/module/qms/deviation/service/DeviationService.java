@@ -51,6 +51,7 @@ public class DeviationService {
     private final CapaService            capaService;
     private final QmsWorkflowEngine      workflowEngine;
     private final EsignatureService      esignatureService;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final RecordNumberGenerator  recordNumberGenerator;
     private final QmsRecordMapper        recordMapper;
     private final AuditValueSerializer   auditSerializer;
@@ -85,6 +86,7 @@ public class DeviationService {
     @Audited(action = AuditAction.CREATE, module = AuditModule.DEVIATION, entityType = "Deviation", description = "Deviation record created")
     @Transactional
     public DeviationResponse create(DeviationRequest req) {
+        recordGuard.requireNotSystemAccount();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = auth != null ? auth.getName() : "SYSTEM";
 
@@ -92,10 +94,13 @@ public class DeviationService {
         d.setRecordNumber(recordNumberGenerator.generate(QmsRecordType.DEVIATION, TABLE));
         d.setStatus(QmsStatus.DRAFT);
         d.setRaisedByName(username);
+        recordGuard.stampRaiser(d);
         recordMapper.applyRequest(req, d);
         applyFields(req, d);
 
         Deviation saved = deviationRepository.save(d);
+
+        recordGuard.logCreate(QmsRecordType.DEVIATION, saved, toResponse(saved));
         log.info("Deviation created: {} by {}", saved.getRecordNumber(), username);
         return toResponse(saved);
     }
@@ -104,20 +109,23 @@ public class DeviationService {
     @Transactional
     public DeviationResponse update(Long id, DeviationRequest req) {
         Deviation d = findById(id);
+        java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(d));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(d)))
                 .build());
         if (d.isTerminal()) throw AppException.badRequest("Cannot update a " + d.getStatus() + " Deviation");
         recordMapper.applyRequest(req, d);
         applyFields(req, d);
-        return toResponse(deviationRepository.save(d));
+        DeviationResponse auditAfter = toResponse(deviationRepository.save(d));
+        recordGuard.logUpdate(QmsRecordType.DEVIATION, d, auditBefore, auditAfter);
+        return auditAfter;
     }
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.DEVIATION, entityType = "Deviation", entityIdArgIndex = 0)
     @Transactional
     public DeviationResponse transition(Long id, WorkflowRequest req) {
         Deviation d = findById(id);
-        esignatureService.requireIfTerminal(
+        esignatureService.requireForTransition(
                 req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
                 req.getSignaturePassword(), req.getSignatureMeaning(),
                 com.qms.common.enums.QmsRecordType.DEVIATION.name(),

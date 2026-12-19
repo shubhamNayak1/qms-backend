@@ -1,5 +1,7 @@
 package com.qms.module.qms.capa.controller;
 
+import com.qms.module.qms.common.dto.request.WorkflowActionRequest;
+import com.qms.module.qms.common.workflow.QmsSignatureContext;
 import com.qms.common.enums.Priority;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.response.ApiResponse;
@@ -126,8 +128,10 @@ public class CapaController {
     @Operation(summary = "Submit CAPA — DRAFT → PENDING_HOD (Head of Department review)")
     public ResponseEntity<ApiResponse<CapaResponse>> submit(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("CAPA submitted for approval", capaService.submit(id, comment));
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "SUBMIT", () -> ApiResponse.ok("CAPA submitted for approval", capaService.submit(id, remark)));
     }
 
     @PostMapping("/{id}/approve")
@@ -135,8 +139,10 @@ public class CapaController {
     @Operation(summary = "Approve — advances to canonical next step per workflow (e.g. PENDING_HOD→PENDING_QA_REVIEW, PENDING_HEAD_QA→CLOSED)")
     public ResponseEntity<ApiResponse<CapaResponse>> approve(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("CAPA approved", capaService.approve(id, comment));
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "APPROVE", () -> ApiResponse.ok("CAPA approved", capaService.approve(id, remark)));
     }
 
     @PostMapping("/{id}/reject")
@@ -144,8 +150,10 @@ public class CapaController {
     @Operation(summary = "Reject — moves to REJECTED from any pending state, returns to DRAFT for rework")
     public ResponseEntity<ApiResponse<CapaResponse>> reject(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("CAPA rejected", capaService.reject(id, comment));
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "REJECT", () -> ApiResponse.ok("CAPA rejected", capaService.reject(id, remark)));
     }
 
     @PostMapping("/{id}/close")
@@ -153,8 +161,10 @@ public class CapaController {
     @Operation(summary = "Close — PENDING_HEAD_QA → CLOSED (final closure by Head of QA)")
     public ResponseEntity<ApiResponse<CapaResponse>> close(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("CAPA closed", capaService.close(id, comment));
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CLOSE", () -> ApiResponse.ok("CAPA closed", capaService.close(id, remark)));
     }
 
     @PostMapping("/{id}/cancel")
@@ -162,8 +172,10 @@ public class CapaController {
     @Operation(summary = "Cancel a CAPA — any non-terminal status")
     public ResponseEntity<ApiResponse<CapaResponse>> cancel(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("CAPA cancelled", capaService.cancel(id, comment));
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CANCEL", () -> ApiResponse.ok("CAPA cancelled", capaService.cancel(id, remark)));
     }
 
     @PostMapping("/{id}/reopen")
@@ -171,9 +183,10 @@ public class CapaController {
     @Operation(summary = "Reopen a closed CAPA — CLOSED → DRAFT (reset for rework). Phase 4 Stage 8F — e-sign required.")
     public ResponseEntity<ApiResponse<CapaResponse>> reopen(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment,
-            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
-        return ApiResponse.ok("CAPA reopened", capaService.reopen(id, comment, signaturePassword));
+            @RequestParam(required = false) String comment,
+            @RequestParam(required = false, name = "signaturePassword") String signaturePassword,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        return ApiResponse.ok("CAPA reopened", capaService.reopen(id, WorkflowActionRequest.commentOf(body, comment), WorkflowActionRequest.passwordOf(body, signaturePassword)));
     }
 
     /**

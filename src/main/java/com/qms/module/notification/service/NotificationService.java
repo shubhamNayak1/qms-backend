@@ -124,11 +124,21 @@ public class NotificationService {
         boolean isAuditor = roles.contains("AUDITOR")      // legacy
                 || orgSecurityService.isUserRa(user);
 
+        // The blanket approval queues in buildQmsNotifications predate the org
+        // structure. They are now only for legacy flat-role users with no org
+        // position: everyone else (super admin, QA head, site head, HODs, QA
+        // reviewers) is routed precisely by buildPositionalQmsNotifications,
+        // so the bell lists only records that are really waiting on them —
+        // the same rule as the dashboard's "On you".
+        boolean legacyManagerQueue = roles.contains("QA_MANAGER")
+                && !orgSecurityService.isUserQaHead(user) && !orgSecurityService.isUserSiteHead(user);
+        boolean legacyQaQueue = roles.contains("QA_OFFICER") && !orgSecurityService.isUserQaReviewer(user);
+
         LocalDate today = LocalDate.now();
 
         List<NotificationItem> all = new ArrayList<>();
         all.addAll(buildSystemNotifications(user, today));
-        all.addAll(buildQmsNotifications(userId, isManager, isQaOfficer, today));
+        all.addAll(buildQmsNotifications(userId, legacyManagerQueue, legacyQaQueue, today));
         all.addAll(buildPositionalQmsNotifications(user, today, all));
         all.addAll(buildDmsNotifications(userId, isManager || isQaOfficer || isAuditor, today));
         all.addAll(buildLmsNotifications(userId, isManager, today));
@@ -405,12 +415,17 @@ public class NotificationService {
         if (isQaReviewer || isQaHead) {
             addPositionalItems(items, alreadyShown, today,
                     List.of(QmsStatus.PENDING_QA_REVIEW,
-                            QmsStatus.PENDING_VERIFICATION,
                             QmsStatus.PENDING_INVESTIGATION,
                             QmsStatus.PENDING_CUSTOMER_COMMENT,
                             QmsStatus.PENDING_VERIFICATION_REVIEW,
                             QmsStatus.EFFECTIVENESS_REVIEW),
                     r -> true);
+            // PENDING_VERIFICATION is QA's only for Change Control; for CAPA,
+            // Deviation and Incident the originating-dept HOD verifies (see
+            // WorkflowTransition) and QA comes in at the next step.
+            addPositionalItems(items, alreadyShown, today,
+                    List.of(QmsStatus.PENDING_VERIFICATION),
+                    r -> r.getRecordType() == com.qms.common.enums.QmsRecordType.CHANGE_CONTROL);
         }
 
         // EFFECTIVENESS_PENDING (CAPA-only) → originating-department HOD +
@@ -431,8 +446,26 @@ public class NotificationService {
         // the dedup keeps each user seeing the record only once.
         addPositionalItems(items, alreadyShown, today,
                 List.of(QmsStatus.PENDING_VERIFICATION),
-                r -> r.getDepartmentId() != null
+                r -> r.getRecordType() != com.qms.common.enums.QmsRecordType.CHANGE_CONTROL
+                        && r.getDepartmentId() != null
                         && orgSecurityService.isHodOfDepartment(user.getId(), r.getDepartmentId()));
+
+        // DRAFT / REOPENED → the person who raised it still has to finish
+        // and submit it (the dashboard counts these as "On you" too).
+        Stream.of(
+                capaRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED)),
+                deviationRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED)),
+                incidentRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED)),
+                changeControlRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED)),
+                marketComplaintRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED))
+        ).flatMap(List::stream)
+         .filter(r -> user.getId().equals(r.getRaisedById()))
+         .filter(r -> !alreadyShown.contains(r.getRecordType().name() + ":" + r.getId()))
+         .forEach(r -> {
+             String module = r.getRecordType().name();
+             items.add(buildQmsItem(r, module, resolveQmsLink(module), today));
+             alreadyShown.add(module + ":" + r.getId());
+         });
 
         // PENDING_ATTACHMENTS routes to three audiences:
         //   1. QA Head — approves each row.

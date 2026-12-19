@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -63,6 +64,7 @@ public class DocumentService {
     private final com.qms.module.dms.repository.DocNumberConfigRepository      docNumberConfigRepository;
     private final com.qms.module.dms.repository.ArchivedDownloadLogRepository  archivedDownloadLogRepository;
     private final com.qms.module.qms.common.service.EsignatureService          esignatureService;
+    private final DocumentAccessService         accessService;
 
     private static final DateTimeFormatter DOC_NUM_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
@@ -202,25 +204,30 @@ public class DocumentService {
                                                   DocumentCategory category,
                                                   String department, Long ownerId,
                                                   String search, int page, int size) {
-        // Pre-build the wildcard pattern in Java so the repository query receives a typed
-        // varchar value — avoids Hibernate 6 binding null as bytea in PostgreSQL.
-        String searchPattern = (search != null && !search.isBlank())
-                ? "%" + search.toLowerCase() + "%" : null;
+        // Access rules are part of the query (not a post-filter) so paging and
+        // totals only count documents the caller may read. The Criteria API only
+        // binds non-null filters, so the Hibernate 6 null-as-bytea issue the old
+        // JPQL query worked around does not arise.
+        Specification<Document> spec = DocumentSpecification
+                .filter(status, category, department, ownerId, search)
+                .and(accessService.readableSpec());
         return PageResponse.of(
-                documentRepository.search(status, category, department, ownerId, searchPattern,
+                documentRepository.findAll(spec,
                         PageRequest.of(page, size, Sort.by("createdAt").descending()))
                         .map(this::toResponse));
     }
 
     public DocumentResponse getById(Long id) {
-        return toResponse(findById(id));
+        return toResponse(findReadableById(id));
     }
 
     public DocumentResponse getCurrentVersion(String docNumber) {
-        return toResponse(documentRepository
+        Document doc = documentRepository
                 .findCurrentEffectiveByDocNumber(docNumber)
+                .filter(accessService::canRead)
                 .orElseThrow(() -> AppException.notFound(
-                        "No effective document found with number: " + docNumber)));
+                        "No effective document found with number: " + docNumber));
+        return toResponse(doc);
     }
 
     public List<VersionSummaryResponse> getVersionHistory(String docNumber) {
@@ -331,7 +338,7 @@ public class DocumentService {
              description = "Document file downloaded")
     @Transactional
     public ResponseEntity<InputStreamResource> download(Long id, HttpServletRequest request) {
-        Document doc = findById(id);
+        Document doc = findReadableById(id);
 
         if (doc.isTerminal()) {
             throw AppException.badRequest(
@@ -382,7 +389,7 @@ public class DocumentService {
                                                                  String reason,
                                                                  String signaturePassword,
                                                                  HttpServletRequest request) {
-        Document doc = findById(id);
+        Document doc = findReadableById(id);
 
         if (!doc.isTerminal()) {
             throw AppException.badRequest(
@@ -458,7 +465,7 @@ public class DocumentService {
                                                    com.qms.module.dms.enums.DocumentCopyType type,
                                                    String recipient,
                                                    HttpServletRequest request) {
-        Document doc = findById(id);
+        Document doc = findReadableById(id);
 
         if (doc.isTerminal()) {
             throw AppException.badRequest(
@@ -558,6 +565,11 @@ public class DocumentService {
     private Document findById(Long id) {
         return documentRepository.findById(id)
                 .orElseThrow(() -> AppException.notFound("Document", id));
+    }
+
+    /** Like {@link #findById} but 404s when the caller may not read the document. */
+    private Document findReadableById(Long id) {
+        return accessService.requireReadable(findById(id));
     }
 
     private String generateDocNumber(DocumentCategory category) {

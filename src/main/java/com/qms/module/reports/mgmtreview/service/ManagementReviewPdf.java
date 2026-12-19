@@ -38,10 +38,12 @@ public final class ManagementReviewPdf {
 
     private ManagementReviewPdf() { /* static */ }
 
-    public static byte[] render(String title, LocalDate from, LocalDate to, Map<String, Object> kpis) {
+    public static byte[] render(String title, LocalDate from, LocalDate to, Map<String, Object> kpis,
+                                com.lowagie.text.pdf.PdfPageEvent pageEvent) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 48, 48, 60, 48);
-            PdfWriter.getInstance(doc, out);
+            Document doc = new Document(PageSize.A4, 48, 48, 64, 48);
+            PdfWriter writer = PdfWriter.getInstance(doc, out);
+            if (pageEvent != null) writer.setPageEvent(pageEvent);
             doc.open();
 
             // Cover block

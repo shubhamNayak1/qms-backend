@@ -1,5 +1,7 @@
 package com.qms.module.qms.deviation.controller;
 
+import com.qms.module.qms.common.dto.request.WorkflowActionRequest;
+import com.qms.module.qms.common.workflow.QmsSignatureContext;
 import com.qms.common.enums.Priority;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.response.ApiResponse;
@@ -95,42 +97,63 @@ public class DeviationController {
 
     @PostMapping("/{id}/submit")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<DeviationResponse>> submit(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Submitted for approval", deviationService.submit(id, comment));
+    public ResponseEntity<ApiResponse<DeviationResponse>> submit(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "SUBMIT", () -> ApiResponse.ok("Submitted for approval", deviationService.submit(id, remark)));
     }
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<DeviationResponse>> approve(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Deviation approved", deviationService.approve(id, comment));
+    public ResponseEntity<ApiResponse<DeviationResponse>> approve(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "APPROVE", () -> ApiResponse.ok("Deviation approved", deviationService.approve(id, remark)));
     }
 
     @PostMapping("/{id}/reject")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<DeviationResponse>> reject(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Deviation rejected", deviationService.reject(id, comment));
+    public ResponseEntity<ApiResponse<DeviationResponse>> reject(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "REJECT", () -> ApiResponse.ok("Deviation rejected", deviationService.reject(id, remark)));
     }
 
     @PostMapping("/{id}/close")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<DeviationResponse>> close(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Deviation closed", deviationService.close(id, comment));
+    public ResponseEntity<ApiResponse<DeviationResponse>> close(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CLOSE", () -> ApiResponse.ok("Deviation closed", deviationService.close(id, remark)));
     }
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<DeviationResponse>> cancel(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Deviation cancelled", deviationService.cancel(id, comment));
+    public ResponseEntity<ApiResponse<DeviationResponse>> cancel(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CANCEL", () -> ApiResponse.ok("Deviation cancelled", deviationService.cancel(id, remark)));
     }
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<DeviationResponse>> reopen(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment,
-            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+            @RequestParam(required = false) String comment,
+            @RequestParam(required = false, name = "signaturePassword") String signaturePassword,
+            @RequestBody(required = false) WorkflowActionRequest body) {
         return ApiResponse.ok("Deviation reopened",
-                deviationService.reopen(id, comment, signaturePassword));
+                deviationService.reopen(id, WorkflowActionRequest.commentOf(body, comment), WorkflowActionRequest.passwordOf(body, signaturePassword)));
     }
 
     /**

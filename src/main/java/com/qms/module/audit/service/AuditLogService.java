@@ -245,8 +245,14 @@ public class AuditLogService {
                         row -> (Long) row[1]
                 ));
 
+        // Per-action counts (CREATE, APPROVE, ...). The field existed on the
+        // response but was never filled, so the UI could not show it.
+        Map<String, Long> actionBreakdown = auditLogRepository.countByActionGroupedSince(since).stream()
+                .collect(Collectors.toMap(row -> row[0].toString(), row -> (Long) row[1]));
+
         return AuditStatsResponse.builder()
                 .totalEvents(totalEvents)
+                .actionBreakdown(actionBreakdown)
                 .successEvents(totalEvents - failures)
                 .failureEvents(failures)
                 .loginEvents(loginEvents)

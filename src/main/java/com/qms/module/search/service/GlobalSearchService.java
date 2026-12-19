@@ -35,6 +35,7 @@ public class GlobalSearchService {
     private final DeviationRepository   deviationRepo;
     private final IncidentRepository    incidentRepo;
     private final DocumentRepository    docRepo;
+    private final com.qms.module.dms.service.DocumentAccessService docAccess;
 
     @Transactional(readOnly = true)
     public GlobalSearchResult search(String query, Set<String> kinds) {
@@ -76,7 +77,7 @@ public class GlobalSearchService {
                             "/qms/incident/" + i.getId())));
         }
         if (all || kinds.contains("DOC")) {
-            docRepo.findAll().stream()
+            docRepo.findAll(docAccess.readableSpec()).stream()
                     .filter(d -> !Boolean.TRUE.equals(d.getIsDeleted()))
                     .filter(d -> matches(d.getDocNumber(), d.getTitle(), like))
                     .limit(LIMIT_PER_KIND)

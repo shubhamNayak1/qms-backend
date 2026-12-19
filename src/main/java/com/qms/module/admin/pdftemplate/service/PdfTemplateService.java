@@ -1,37 +1,74 @@
 package com.qms.module.admin.pdftemplate.service;
 
+import com.lowagie.text.Chunk;
+import com.lowagie.text.Document;
+import com.lowagie.text.Element;
+import com.lowagie.text.Font;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.Image;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Phrase;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfWriter;
 import com.qms.common.exception.AppException;
 import com.qms.module.admin.pdftemplate.entity.PdfTemplate;
 import com.qms.module.admin.pdftemplate.repository.PdfTemplateRepository;
+import com.qms.module.org.service.OrgSecurityService;
+import com.qms.module.qms.common.export.TenantPdfBranding;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.Optional;
+import java.awt.Color;
+import java.io.ByteArrayOutputStream;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
 
 /**
- * Phase 4 Stage 9G — Admin-editable PDF templates.
+ * Admin-designed PDF templates.
  *
- * Upsert by module. {@link #resolve(String)} returns the row for a
- * module, falling back to the COMMON row (then a built-in safe
- * default) so the PDF writers never NPE regardless of admin state.
+ * One row per area (COMMON = default for every PDF, plus CAPA, DEVIATION,
+ * INCIDENT, MARKET_COMPLAINT, CHANGE_CONTROL, REPORTS, MANAGEMENT_REVIEW).
+ * {@link #resolve(String)} returns the row for an area, falling back to
+ * COMMON and then a built-in default, so PDF writers never fail on admin
+ * state. {@link #decorator} gives every writer the same page furniture
+ * (logo, header, footer, page numbers, watermark) from that row.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PdfTemplateService {
 
+    /** Areas that produce PDFs, in display order. */
+    public static final List<String> AREAS = List.of("COMMON", "CAPA", "DEVIATION", "INCIDENT",
+            "MARKET_COMPLAINT", "CHANGE_CONTROL", "REPORTS", "MANAGEMENT_REVIEW");
+
+    private static final int MAX_LOGO_BYTES = 500 * 1024;
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd-MMM-yyyy");
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private static final PdfTemplate SAFE_DEFAULT = PdfTemplate.builder()
             .module("COMMON")
-            .coverTitle("Baseras QMS report")
+            .coverTitle("QMS report")
             .coverSubtitle("Confidential — internal use only")
-            .headerLine("Baseras QMS")
-            .footerLine("Generated via Baseras QMS. 21 CFR Part 11 compliant. Do not distribute.")
+            .headerLeft("{company}").headerRight("{title}")
+            .footerLeft("Generated via the QMS. Do not distribute.").footerCenter("Printed by {user} on {date}")
             .includeCover(false)
             .enabled(true)
             .build();
 
     private final PdfTemplateRepository repo;
+    private final TenantPdfBranding tenantBranding;
+    private final OrgSecurityService orgSecurity;
+
+    /** Global kill-switch for watermarks (existing property). */
+    @Value("${qms.pdf.watermark-enabled:true}")
+    private boolean watermarkEnabled;
 
     @Transactional(readOnly = true)
     public List<PdfTemplate> listAll() {
@@ -55,21 +92,192 @@ public class PdfTemplateService {
         if (req.getModule() == null || req.getModule().isBlank())
             throw AppException.badRequest("module is required");
         String key = req.getModule().trim().toUpperCase();
-        PdfTemplate row = repo.findByModuleAndIsDeletedFalse(key).orElseGet(PdfTemplate::new);
+        if (!AREAS.contains(key)) throw AppException.badRequest("Unknown PDF area: " + key);
+        validate(req);
+        // Re-use a soft-deleted row: module is unique, so a new insert would fail.
+        PdfTemplate row = repo.findFirstByModule(key).orElseGet(PdfTemplate::new);
         row.setModule(key);
-        row.setCoverTitle(req.getCoverTitle());
-        row.setCoverSubtitle(req.getCoverSubtitle());
-        row.setHeaderLine(req.getHeaderLine());
-        row.setFooterLine(req.getFooterLine());
-        row.setIncludeCover(Boolean.TRUE.equals(req.getIncludeCover()));
-        row.setEnabled(req.getEnabled() == null ? Boolean.TRUE : req.getEnabled());
+        row.setIsDeleted(false);
+        copy(req, row);
         return repo.save(row);
+    }
+
+    private static void copy(PdfTemplate from, PdfTemplate to) {
+        to.setCoverTitle(from.getCoverTitle());
+        to.setCoverSubtitle(from.getCoverSubtitle());
+        to.setHeaderLine(from.getHeaderLine());
+        to.setFooterLine(from.getFooterLine());
+        to.setIncludeCover(Boolean.TRUE.equals(from.getIncludeCover()));
+        to.setEnabled(from.getEnabled() == null ? Boolean.TRUE : from.getEnabled());
+        to.setLogoData(blankToNull(from.getLogoData()));
+        to.setLogoPosition(oneOf(from.getLogoPosition(), "HEADER_LEFT", "NONE", "HEADER_LEFT", "HEADER_CENTER", "HEADER_RIGHT"));
+        to.setLogoHeight(clamp(from.getLogoHeight(), 28, 12, 48));
+        to.setHeaderLeft(from.getHeaderLeft());
+        to.setHeaderCenter(from.getHeaderCenter());
+        to.setHeaderRight(from.getHeaderRight());
+        to.setHeaderRule(from.getHeaderRule() == null || from.getHeaderRule());
+        to.setFooterLeft(from.getFooterLeft());
+        to.setFooterCenter(from.getFooterCenter());
+        to.setFooterRight(from.getFooterRight());
+        to.setFooterRule(from.getFooterRule() == null || from.getFooterRule());
+        to.setPageNumberPosition(oneOf(from.getPageNumberPosition(), "FOOTER_RIGHT",
+                "NONE", "FOOTER_LEFT", "FOOTER_CENTER", "FOOTER_RIGHT", "HEADER_RIGHT"));
+        to.setPageNumberFormat(oneOf(from.getPageNumberFormat(), "Page {n} of {total}",
+                "Page {n} of {total}", "Page {n}", "{n} / {total}", "{n}"));
+        to.setWatermarkType(oneOf(from.getWatermarkType(), "USER_STAMP", "NONE", "TEXT", "LOGO", "USER_STAMP"));
+        to.setWatermarkText(from.getWatermarkText());
+        to.setWatermarkOpacity(clamp(from.getWatermarkOpacity(), 18, 5, 60));
+        to.setWatermarkAngle(from.getWatermarkAngle() != null && from.getWatermarkAngle() == 0 ? 0 : 45);
+        to.setAccentColor(from.getAccentColor() == null || from.getAccentColor().isBlank() ? "#1F4E79" : from.getAccentColor());
+    }
+
+    private void validate(PdfTemplate t) {
+        if (t.getLogoData() != null && !t.getLogoData().isBlank()) decodeLogo(t.getLogoData());   // throws if bad
+        if (t.getAccentColor() != null && !t.getAccentColor().isBlank() && !t.getAccentColor().matches("#[0-9A-Fa-f]{6}"))
+            throw AppException.badRequest("Line colour must look like #1F4E79.");
+        if ("TEXT".equals(t.getWatermarkType()) && (t.getWatermarkText() == null || t.getWatermarkText().isBlank()))
+            throw AppException.badRequest("Enter the watermark text, or choose another watermark.");
     }
 
     @Transactional
     public void softDelete(Long id) {
         PdfTemplate row = repo.findById(id).orElseThrow(() -> AppException.notFound("PdfTemplate", id));
+        if ("COMMON".equals(row.getModule()))
+            throw AppException.badRequest("The default design cannot be removed. Change it instead.");
         row.setIsDeleted(true);
         repo.save(row);
+    }
+
+    // ── Page furniture for every PDF writer ───────────────────────────────
+
+    /**
+     * Header / footer / page number / watermark for one PDF, from the area's
+     * template. {@code title} and {@code record} fill the {title} and
+     * {record} placeholders.
+     */
+    @Transactional(readOnly = true)
+    public PdfTemplateDecorator decorator(String area, String title, String record) {
+        return decoratorFor(resolve(area), area, title, record);
+    }
+
+    private PdfTemplateDecorator decoratorFor(PdfTemplate tpl, String area, String title, String record) {
+        String user = orgSecurity.currentUser()
+                .map(u -> u.getFullName() == null || u.getFullName().isBlank() ? u.getUsername() : u.getFullName())
+                .orElse("SYSTEM");
+        String viewer = orgSecurity.currentUser().map(u -> u.getUsername()).orElse("SYSTEM");
+        Map<String, String> tokens = new HashMap<>();
+        tokens.put("company", tenantBranding.companyName());
+        tokens.put("title", title == null ? "" : title);
+        tokens.put("module", areaLabel(area));
+        tokens.put("record", record == null ? "" : record);
+        tokens.put("date", DATE.format(LocalDateTime.now()));
+        tokens.put("user", user);
+        return new PdfTemplateDecorator(tpl, logoFor(tpl), tokens, watermarkEnabled, viewer, STAMP.format(LocalDateTime.now()));
+    }
+
+    /** The template's logo, else the COMMON template's logo, else none. */
+    private Image logoFor(PdfTemplate tpl) {
+        String data = tpl.getLogoData();
+        if (data == null || data.isBlank()) {
+            data = repo.findByModuleAndIsDeletedFalse("COMMON").map(PdfTemplate::getLogoData).orElse(null);
+        }
+        if (data == null || data.isBlank()) return null;
+        try { return decodeLogo(data); }
+        catch (Exception e) { log.warn("PDF logo unreadable: {}", e.getMessage()); return null; }
+    }
+
+    private static Image decodeLogo(String dataUrl) {
+        String b64 = dataUrl.contains(",") ? dataUrl.substring(dataUrl.indexOf(',') + 1) : dataUrl;
+        byte[] bytes;
+        try { bytes = Base64.getDecoder().decode(b64.trim()); }
+        catch (IllegalArgumentException e) { throw AppException.badRequest("The logo file could not be read."); }
+        if (bytes.length > MAX_LOGO_BYTES) throw AppException.badRequest("The logo must be smaller than 500 KB.");
+        try { return Image.getInstance(bytes); }
+        catch (Exception e) { throw AppException.badRequest("The logo must be a PNG or JPEG image."); }
+    }
+
+    public static String areaLabel(String area) {
+        if (area == null) return "";
+        return switch (area.toUpperCase()) {
+            case "COMMON" -> "All documents";
+            case "CAPA" -> "CAPA";
+            case "DEVIATION" -> "Deviation";
+            case "INCIDENT" -> "Incident";
+            case "MARKET_COMPLAINT" -> "Market complaint";
+            case "CHANGE_CONTROL" -> "Change control";
+            case "REPORTS" -> "Reports";
+            case "MANAGEMENT_REVIEW" -> "Management review";
+            default -> area;
+        };
+    }
+
+    // ── Sample PDF (for the editor's "Download sample") ───────────────────
+
+    /** Two-page sample using the given (possibly unsaved) settings. */
+    public byte[] sample(PdfTemplate settings) {
+        validate(settings);
+        String area = settings.getModule() == null ? "COMMON" : settings.getModule().toUpperCase();
+        PdfTemplate tpl = new PdfTemplate();
+        tpl.setModule(area);
+        copy(settings, tpl);
+        String title = areaLabel(area) + " — sample";
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Document doc = new Document(PageSize.A4, 36, 36, 64, 48);
+            PdfWriter writer = PdfWriter.getInstance(doc, out);
+            writer.setPageEvent(decoratorFor(tpl, area, title, "CAPA-2026-0001"));
+            doc.open();
+            Font h1 = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16, new Color(33, 33, 33));
+            Font body = FontFactory.getFont(FontFactory.HELVETICA, 9, new Color(60, 60, 60));
+            Font th = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Color.WHITE);
+            if (Boolean.TRUE.equals(tpl.getIncludeCover()) && tpl.getCoverTitle() != null && !tpl.getCoverTitle().isBlank()) {
+                Paragraph c = new Paragraph(tpl.getCoverTitle(), FontFactory.getFont(FontFactory.HELVETICA_BOLD, 22));
+                c.setAlignment(Element.ALIGN_CENTER); c.setSpacingBefore(160);
+                doc.add(c);
+                if (tpl.getCoverSubtitle() != null) {
+                    Paragraph s = new Paragraph(tpl.getCoverSubtitle(), body);
+                    s.setAlignment(Element.ALIGN_CENTER);
+                    doc.add(s);
+                }
+                doc.newPage();
+            }
+            doc.add(new Paragraph(title, h1));
+            doc.add(new Paragraph("This sample shows how the header, footer, page numbers and watermark look. "
+                    + "The body of real documents is unchanged.", body));
+            doc.add(Chunk.NEWLINE);
+            PdfPTable t = new PdfPTable(new float[]{2, 4, 2, 2});
+            t.setWidthPercentage(100);
+            t.setHeaderRows(1);
+            for (String h : List.of("Record", "Title", "Status", "Due")) {
+                PdfPCell c = new PdfPCell(new Phrase(h, th));
+                c.setBackgroundColor(Color.decode(tpl.getAccentColor()));
+                c.setPadding(5);
+                t.addCell(c);
+            }
+            for (int i = 1; i <= 70; i++) {
+                for (String v : List.of("CAPA-2026-" + String.format("%04d", i), "Sample record " + i,
+                        i % 3 == 0 ? "Closed" : "Open", DATE.format(LocalDateTime.now().plusDays(i)))) {
+                    PdfPCell c = new PdfPCell(new Phrase(v, body));
+                    c.setPadding(4);
+                    c.setBorderColor(new Color(225, 225, 225));
+                    t.addCell(c);
+                }
+            }
+            doc.add(t);
+            doc.close();
+            return out.toByteArray();
+        } catch (AppException e) {
+            throw e;
+        } catch (Exception e) {
+            throw AppException.internalError("Could not build the sample PDF: " + e.getMessage());
+        }
+    }
+
+    // ── small helpers ─────────────────────────────────────────────────────
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s; }
+    private static int clamp(Integer v, int d, int lo, int hi) { return v == null ? d : Math.max(lo, Math.min(hi, v)); }
+    private static String oneOf(String v, String d, String... allowed) {
+        if (v == null) return d;
+        for (String a : allowed) if (a.equals(v)) return v;
+        return d;
     }
 }

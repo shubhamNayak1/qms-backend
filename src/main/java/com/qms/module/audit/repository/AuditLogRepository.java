@@ -48,6 +48,14 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long>, JpaSp
             """)
     List<Object[]> countByModuleSince(@Param("since") LocalDateTime since);
 
+    /** Event counts per action since a point in time (stats dashboard). */
+    @Query("""
+            SELECT a.action, COUNT(a) FROM AuditLog a
+            WHERE a.timestamp >= :since
+            GROUP BY a.action
+            """)
+    List<Object[]> countByActionGroupedSince(@Param("since") LocalDateTime since);
+
     @Query("""
             SELECT a.action, COUNT(a)
             FROM AuditLog a

@@ -1,5 +1,7 @@
 package com.qms.module.qms.incident.controller;
 
+import com.qms.module.qms.common.dto.request.WorkflowActionRequest;
+import com.qms.module.qms.common.workflow.QmsSignatureContext;
 import com.qms.common.enums.Priority;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.response.ApiResponse;
@@ -96,42 +98,63 @@ public class IncidentController {
 
     @PostMapping("/{id}/submit")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<IncidentResponse>> submit(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Submitted for approval", incidentService.submit(id, comment));
+    public ResponseEntity<ApiResponse<IncidentResponse>> submit(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "SUBMIT", () -> ApiResponse.ok("Submitted for approval", incidentService.submit(id, remark)));
     }
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<IncidentResponse>> approve(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Incident approved", incidentService.approve(id, comment));
+    public ResponseEntity<ApiResponse<IncidentResponse>> approve(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "APPROVE", () -> ApiResponse.ok("Incident approved", incidentService.approve(id, remark)));
     }
 
     @PostMapping("/{id}/reject")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<IncidentResponse>> reject(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Incident rejected", incidentService.reject(id, comment));
+    public ResponseEntity<ApiResponse<IncidentResponse>> reject(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "REJECT", () -> ApiResponse.ok("Incident rejected", incidentService.reject(id, remark)));
     }
 
     @PostMapping("/{id}/close")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<IncidentResponse>> close(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Incident closed", incidentService.close(id, comment));
+    public ResponseEntity<ApiResponse<IncidentResponse>> close(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CLOSE", () -> ApiResponse.ok("Incident closed", incidentService.close(id, remark)));
     }
 
     @PostMapping("/{id}/cancel")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<IncidentResponse>> cancel(@PathVariable Long id, @RequestParam(required = true) String comment) {
-        return ApiResponse.ok("Incident cancelled", incidentService.cancel(id, comment));
+    public ResponseEntity<ApiResponse<IncidentResponse>> cancel(
+            @PathVariable Long id,
+            @RequestParam(required = false) String comment,
+            @RequestBody(required = false) WorkflowActionRequest body) {
+        String remark = WorkflowActionRequest.commentOf(body, comment);
+        return QmsSignatureContext.signed(body, "CANCEL", () -> ApiResponse.ok("Incident cancelled", incidentService.cancel(id, remark)));
     }
 
     @PostMapping("/{id}/reopen")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<IncidentResponse>> reopen(
             @PathVariable Long id,
-            @RequestParam(required = true) String comment,
-            @RequestParam(required = true, name = "signaturePassword") String signaturePassword) {
+            @RequestParam(required = false) String comment,
+            @RequestParam(required = false, name = "signaturePassword") String signaturePassword,
+            @RequestBody(required = false) WorkflowActionRequest body) {
         return ApiResponse.ok("Incident reopened",
-                incidentService.reopen(id, comment, signaturePassword));
+                incidentService.reopen(id, WorkflowActionRequest.commentOf(body, comment), WorkflowActionRequest.passwordOf(body, signaturePassword)));
     }
 
     /**

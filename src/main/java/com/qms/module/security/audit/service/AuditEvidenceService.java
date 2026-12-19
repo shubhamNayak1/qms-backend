@@ -105,7 +105,7 @@ public class AuditEvidenceService {
     @SuppressWarnings("unchecked")
     private Map<String, Object> dumpRow(String table, Long id) {
         var rows = em.createNativeQuery(
-                "SELECT row_to_json(t)::text FROM " + table + " t WHERE t.id = :id")
+                "SELECT CAST(row_to_json(t) AS TEXT) FROM " + table + " t WHERE t.id = :id")
                 .setParameter("id", id).getResultList();
         if (rows.isEmpty() || rows.get(0) == null) return Map.of();
         String raw = rows.get(0).toString();

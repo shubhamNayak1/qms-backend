@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -36,62 +37,53 @@ public class QmsDashboardService {
     private final IncidentRepository         incidentRepository;
     private final ChangeControlRepository    changeControlRepository;
     private final MarketComplaintRepository  complaintRepository;
+    private final jakarta.persistence.EntityManager entityManager;
 
     public QmsDashboardResponse getDashboard() {
         LocalDate today = LocalDate.now();
 
+        // Counts are grouped by status in one query per module, then bucketed
+        // so every status lands somewhere: DRAFT/REOPENED = open, CLOSED and
+        // the CAPA effectiveness states = closed, every other non-terminal
+        // status = pending. The previous hand-picked status lists missed
+        // PENDING_REVIEW, PENDING_ATTACHMENTS, PENDING_VERIFICATION_REVIEW
+        // and others, so records sitting in those stages showed as 0.
+        Map<QmsStatus, Long> capaBy = countsByStatus("Capa");
+        Map<QmsStatus, Long> devBy  = countsByStatus("Deviation");
+        Map<QmsStatus, Long> incBy  = countsByStatus("Incident");
+        Map<QmsStatus, Long> ccBy   = countsByStatus("ChangeControl");
+        Map<QmsStatus, Long> mcBy   = countsByStatus("MarketComplaint");
+
         // ── CAPA ──────────────────────────────────────────────
-        long capaDraft       = capaRepository.countByStatusAndIsDeletedFalse(QmsStatus.DRAFT);
-        long capaPending     = capaRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_HOD)
-                             + capaRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_QA_REVIEW)
-                             + capaRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_DEPT_COMMENT)
-                             + capaRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_HEAD_QA);
-        long capaClosed      = capaRepository.countByStatusAndIsDeletedFalse(QmsStatus.CLOSED);
+        long capaDraft       = open(capaBy);
+        long capaPending     = pending(capaBy);
+        long capaClosed      = closed(capaBy);
         long capaOverdue     = capaRepository.countOverdue(today);
         long capaCritical    = capaRepository.countByPriorityAndIsDeletedFalse(Priority.CRITICAL);
 
         // ── Deviation ─────────────────────────────────────────
-        long devDraft        = deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.DRAFT);
-        long devPending      = deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_HOD)
-                             + deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_QA_REVIEW)
-                             + deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_RA_REVIEW)
-                             + deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_SITE_HEAD)
-                             + deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_INVESTIGATION)
-                             + deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_VERIFICATION);
-        long devClosed       = deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.CLOSED);
+        long devDraft        = open(devBy);
+        long devPending      = pending(devBy);
+        long devClosed       = closed(devBy);
         long devOverdue      = deviationRepository.countOverdue(today);
 
         // ── Incident ──────────────────────────────────────────
-        long incDraft        = incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.DRAFT);
-        long incPending      = incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_HOD)
-                             + incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_INVESTIGATION)
-                             + incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_ATTACHMENTS)
-                             + incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_VERIFICATION)
-                             + incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_HEAD_QA);
-        long incClosed       = incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.CLOSED);
+        long incDraft        = open(incBy);
+        long incPending      = pending(incBy);
+        long incClosed       = closed(incBy);
         long incOverdue      = incidentRepository.countOverdue(today);
         long incCritical     = incidentRepository.countBySeverityAndIsDeletedFalse("Critical");
 
         // ── Change Control ────────────────────────────────────
-        long ccDraft         = changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.DRAFT);
-        long ccPending       = changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_HOD)
-                             + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_QA_REVIEW)
-                             + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_DEPT_COMMENT)
-                             + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_RA_REVIEW)
-                             + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_SITE_HEAD)
-                             + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_CUSTOMER_COMMENT)
-                             + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_HEAD_QA)
-                             + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_VERIFICATION);
-        long ccClosed        = changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.CLOSED);
+        long ccDraft         = open(ccBy);
+        long ccPending       = pending(ccBy);
+        long ccClosed        = closed(ccBy);
         long ccOverdue       = changeControlRepository.countOverdue(today);
 
         // ── Market Complaint ──────────────────────────────────
-        long mcDraft         = complaintRepository.countByStatusAndIsDeletedFalse(QmsStatus.DRAFT);
-        long mcPending       = complaintRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_HOD)
-                             + complaintRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_INVESTIGATION)
-                             + complaintRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_ATTACHMENTS)
-                             + complaintRepository.countByStatusAndIsDeletedFalse(QmsStatus.PENDING_VERIFICATION);
-        long mcClosed        = complaintRepository.countByStatusAndIsDeletedFalse(QmsStatus.CLOSED);
+        long mcDraft         = open(mcBy);
+        long mcPending       = pending(mcBy);
+        long mcClosed        = closed(mcBy);
         long mcOverdue       = complaintRepository.countOverdue(today);
         long mcReportable    = complaintRepository.countByReportableToAuthorityTrueAndIsDeletedFalse();
 
@@ -106,17 +98,13 @@ public class QmsDashboardService {
         statusBreakdown.put("PENDING_REVIEW",  totalPending);
         statusBreakdown.put("CLOSED",          totalClosed);
         statusBreakdown.put("CANCELLED",
-                capaRepository.countByStatusAndIsDeletedFalse(QmsStatus.CANCELLED)
-              + deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.CANCELLED)
-              + incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.CANCELLED)
-              + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.CANCELLED)
-              + complaintRepository.countByStatusAndIsDeletedFalse(QmsStatus.CANCELLED));
+                get(capaBy, QmsStatus.CANCELLED) + get(devBy, QmsStatus.CANCELLED)
+              + get(incBy, QmsStatus.CANCELLED) + get(ccBy, QmsStatus.CANCELLED)
+              + get(mcBy, QmsStatus.CANCELLED));
         statusBreakdown.put("REJECTED",
-                capaRepository.countByStatusAndIsDeletedFalse(QmsStatus.REJECTED)
-              + deviationRepository.countByStatusAndIsDeletedFalse(QmsStatus.REJECTED)
-              + incidentRepository.countByStatusAndIsDeletedFalse(QmsStatus.REJECTED)
-              + changeControlRepository.countByStatusAndIsDeletedFalse(QmsStatus.REJECTED)
-              + complaintRepository.countByStatusAndIsDeletedFalse(QmsStatus.REJECTED));
+                get(capaBy, QmsStatus.REJECTED) + get(devBy, QmsStatus.REJECTED)
+              + get(incBy, QmsStatus.REJECTED) + get(ccBy, QmsStatus.REJECTED)
+              + get(mcBy, QmsStatus.REJECTED));
 
         Map<String, Long> priorityBreakdown = new LinkedHashMap<>();
         for (Priority p : Priority.values()) {
@@ -149,5 +137,48 @@ public class QmsDashboardService {
                 .statusBreakdown(statusBreakdown)
                 .priorityBreakdown(priorityBreakdown)
                 .build();
+    }
+    // ── Status bucketing ──────────────────────────────────────
+
+    private static final java.util.Set<QmsStatus> OPEN_STATUSES =
+            java.util.EnumSet.of(QmsStatus.DRAFT, QmsStatus.REOPENED);
+    private static final java.util.Set<QmsStatus> CLOSED_STATUSES =
+            java.util.EnumSet.of(QmsStatus.CLOSED, QmsStatus.EFFECTIVENESS_PENDING,
+                    QmsStatus.EFFECTIVENESS_REVIEW, QmsStatus.EFFECTIVENESS_VERIFIED);
+    private static final java.util.Set<QmsStatus> TERMINAL_OTHER =
+            java.util.EnumSet.of(QmsStatus.CANCELLED, QmsStatus.REJECTED,
+                    QmsStatus.DEVIATION_SPAWNED);
+
+    /** One GROUP BY query per module entity (JPQL entity name, not table). */
+    private Map<QmsStatus, Long> countsByStatus(String entityName) {
+        Map<QmsStatus, Long> out = new java.util.EnumMap<>(QmsStatus.class);
+        List<Object[]> rows = entityManager.createQuery(
+                "select r.status, count(r) from " + entityName
+                        + " r where r.isDeleted = false group by r.status", Object[].class)
+                .getResultList();
+        for (Object[] row : rows) {
+            if (row[0] instanceof QmsStatus st) out.put(st, ((Number) row[1]).longValue());
+        }
+        return out;
+    }
+
+    private static long get(Map<QmsStatus, Long> m, QmsStatus s) {
+        return m.getOrDefault(s, 0L);
+    }
+
+    private static long open(Map<QmsStatus, Long> m) {
+        return OPEN_STATUSES.stream().mapToLong(s -> get(m, s)).sum();
+    }
+
+    private static long closed(Map<QmsStatus, Long> m) {
+        return CLOSED_STATUSES.stream().mapToLong(s -> get(m, s)).sum();
+    }
+
+    private static long pending(Map<QmsStatus, Long> m) {
+        return m.entrySet().stream()
+                .filter(e -> !OPEN_STATUSES.contains(e.getKey())
+                          && !CLOSED_STATUSES.contains(e.getKey())
+                          && !TERMINAL_OTHER.contains(e.getKey()))
+                .mapToLong(Map.Entry::getValue).sum();
     }
 }

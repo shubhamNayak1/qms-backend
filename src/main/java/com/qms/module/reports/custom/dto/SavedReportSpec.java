@@ -17,6 +17,8 @@ import java.util.List;
  */
 @Data @NoArgsConstructor @AllArgsConstructor @Builder
 public class SavedReportSpec {
+    /** What the report is about — a ReportSources key (QMS, USERS, PERMISSIONS, DOCUMENTS, …). Null = QMS. */
+    private String source;
 
     /** Column keys to include in the output, in display order. */
     private List<String> columns;

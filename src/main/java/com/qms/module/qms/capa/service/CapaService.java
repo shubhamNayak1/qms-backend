@@ -58,6 +58,7 @@ public class CapaService {
     private final AuditValueSerializer     auditSerializer;
     private final QmsCapaAssessmentService assessmentService;
     private final EsignatureService        esignatureService;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final QmsCapaAssessmentRepository assessmentRepository;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.org.service.OrgSecurityService orgSecurity;
@@ -99,6 +100,7 @@ public class CapaService {
              entityType = "Capa", description = "CAPA record created")
     @Transactional
     public CapaResponse create(CapaRequest req) {
+        recordGuard.requireNotSystemAccount();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = auth != null ? auth.getName() : "SYSTEM";
 
@@ -106,10 +108,13 @@ public class CapaService {
         capa.setRecordNumber(recordNumberGenerator.generate(QmsRecordType.CAPA, TABLE));
         capa.setStatus(QmsStatus.DRAFT);
         capa.setRaisedByName(username);
+        recordGuard.stampRaiser(capa);
         recordMapper.applyRequest(req, capa);
         applyCapaFields(req, capa);
 
         Capa saved = capaRepository.save(capa);
+
+        recordGuard.logCreate(QmsRecordType.CAPA, saved, toResponse(saved));
         log.info("CAPA created: {} by {}", saved.getRecordNumber(), username);
         return toResponse(saved);
     }
@@ -119,6 +124,7 @@ public class CapaService {
     @Transactional
     public CapaResponse update(Long id, CapaRequest req) {
         Capa capa = findById(id);
+        java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(capa));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(capa)))
                 .build());
@@ -127,7 +133,9 @@ public class CapaService {
         }
         recordMapper.applyRequest(req, capa);
         applyCapaFields(req, capa);
-        return toResponse(capaRepository.save(capa));
+        CapaResponse auditAfter = toResponse(capaRepository.save(capa));
+        recordGuard.logUpdate(QmsRecordType.CAPA, capa, auditBefore, auditAfter);
+        return auditAfter;
     }
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.CAPA,
@@ -136,7 +144,7 @@ public class CapaService {
     @Transactional
     public CapaResponse transition(Long id, WorkflowRequest req) {
         Capa capa = findById(id);
-        esignatureService.requireIfTerminal(
+        esignatureService.requireForTransition(
                 req.getTargetStatus() == null ? null : req.getTargetStatus().name(),
                 req.getSignaturePassword(), req.getSignatureMeaning(),
                 QmsRecordType.CAPA.name(), capa.getId(), capa.getRecordNumber(), req.getComment());

@@ -41,20 +41,48 @@ public class CustomReportService {
     private final DynamicExcelExporter   xlsx;
     private final AuditLogService        audit;
     private final OrgSecurityService     orgSecurity;
+    private final ReportSources          sources;
+    private final com.qms.module.user.repository.UserRepository userRepository;
 
     // ── Field catalog ──────────────────────────────────────────
 
+    @Transactional(readOnly = true)
     public CustomReportFieldsResponse fieldCatalog() {
-        List<CustomReportFieldsResponse.Column> cols = CustomReportCompiler.COLUMNS.entrySet().stream()
-                .map(e -> CustomReportFieldsResponse.Column.builder()
-                        .key(e.getKey()).label(e.getValue()).build())
-                .collect(Collectors.toList());
+        ReportSources.Caller caller = sources.caller();
+        List<CustomReportFieldsResponse.SourceInfo> infos = new ArrayList<>();
+        List<CustomReportFieldsResponse.Column> qmsCols = List.of();
+        for (ReportSources.Source src : ReportSources.all()) {
+            var scope = sources.scope(src, caller);
+            if (scope.isEmpty()) continue;   // caller may not use this report type
+            List<CustomReportFieldsResponse.Column> cols = new ArrayList<>();
+            for (ReportSources.Col c : src.columns().values()) {
+                List<String> options = null;
+                if (c.pick()) {
+                    try { options = compiler.distinctValues(src, c, scope.get()); }
+                    catch (Exception ex) { options = List.of(); }
+                }
+                cols.add(CustomReportFieldsResponse.Column.builder()
+                        .key(c.key()).label(c.label()).type(c.type().name()).options(options).build());
+            }
+            if ("QMS".equals(src.key())) qmsCols = cols;
+            infos.add(CustomReportFieldsResponse.SourceInfo.builder()
+                    .key(src.key()).label(src.label()).area(src.area()).description(src.description())
+                    .columns(cols).defaultColumns(src.defaultColumns()).defaultSort(src.defaultSort()).build());
+        }
         return CustomReportFieldsResponse.builder()
-                .columns(cols)
+                .columns(qmsCols)
+                .sources(infos)
                 .operators(List.of("EQ","NEQ","IN","NOT_IN","LIKE","GT","GTE","LT","LTE","BETWEEN","IS_NULL","IS_NOT_NULL"))
                 .defaultLimit(CustomReportCompiler.DEFAULT_ROW_CAP)
                 .maxLimit(CustomReportCompiler.HARD_ROW_CAP)
                 .build();
+    }
+
+    /** The caller's row rule for this spec's source; 403 when they may not use it. */
+    private ReportSources.Scope scopeFor(SavedReportSpec spec) {
+        ReportSources.Source src = compiler.source(spec);
+        return sources.scope(src, sources.caller())
+                .orElseThrow(() -> AppException.forbidden("You don't have access to " + src.label() + " reports."));
     }
 
     // ── List / get ─────────────────────────────────────────────
@@ -62,10 +90,20 @@ public class CustomReportService {
     @Transactional(readOnly = true)
     public List<CustomReportDto> list() {
         Long uid = SecurityUtils.getCurrentUserId().orElseThrow(() -> AppException.forbidden("No session."));
-        List<CustomReport> rows = orgSecurity.isSuperAdmin()
-                ? repo.findAllVisible()
-                : repo.findVisibleTo(uid);
-        return rows.stream().map(r -> CustomReportDto.of(r, compiler.parse(r.getDefinition()))).toList();
+        boolean superAdmin = orgSecurity.isSuperAdmin();
+        List<CustomReport> rows = superAdmin ? repo.findAllVisible() : repo.findVisibleTo(uid);   // newest first
+        Map<Long, String> names = new HashMap<>();
+        Set<Long> owners = rows.stream().map(CustomReport::getOwnerId).filter(Objects::nonNull).collect(Collectors.toSet());
+        userRepository.findAllById(owners).forEach(u -> {
+            String n = ((u.getFirstName() == null ? "" : u.getFirstName()) + " " + (u.getLastName() == null ? "" : u.getLastName())).trim();
+            names.put(u.getId(), n.isEmpty() ? u.getUsername() : n);
+        });
+        return rows.stream().map(r -> {
+            CustomReportDto d = CustomReportDto.of(r, compiler.parse(r.getDefinition()));
+            d.setOwnerName(names.getOrDefault(r.getOwnerId(), r.getCreatedBy()));
+            d.setCanEdit(superAdmin || uid.equals(r.getOwnerId()));
+            return d;
+        }).toList();
     }
 
     @Transactional(readOnly = true)
@@ -79,6 +117,7 @@ public class CustomReportService {
     @Transactional
     public CustomReportDto save(Long id, SaveCustomReportRequest req) {
         Long uid = SecurityUtils.getCurrentUserId().orElseThrow(() -> AppException.forbidden("No session."));
+        scopeFor(req.getDefinition());   // may this person build this kind of report?
         String spec = compiler.serialize(req.getDefinition());
 
         CustomReport row;
@@ -132,23 +171,27 @@ public class CustomReportService {
     public List<Map<String, Object>> preview(SavedReportSpec spec, int limit) {
         if (limit <= 0) limit = 50;
         SavedReportSpec clone = SavedReportSpec.builder()
+                .source(spec.getSource())
                 .columns(spec.getColumns())
                 .filters(spec.getFilters())
                 .sort(spec.getSort())
                 .limit(Math.min(limit, 500))   // preview is always bounded hard
                 .build();
-        return compiler.execute(compiler.compile(clone));
+        return compiler.execute(compiler.compile(clone, scopeFor(clone)));
     }
 
     public enum Format { XLSX, CSV }
 
     public record Rendered(byte[] bytes, String mime, String filename) {}
 
-    @Transactional(readOnly = true)
+    // Not read-only: every run writes an audit entry, and an INSERT inside a
+    // read-only transaction made every download fail (rolled back).
+    @Transactional
     public Rendered run(Long id, Format fmt) {
         CustomReport r = loadForRead(id);
         SavedReportSpec spec = compiler.parse(r.getDefinition());
-        List<Map<String,Object>> rows = compiler.execute(compiler.compile(spec));
+        // Rows follow the access of the person running it, not the owner's.
+        List<Map<String,Object>> rows = compiler.execute(compiler.compile(spec, scopeFor(spec)));
 
         String base = safeFilename(r.getName());
         LocalDate today = LocalDate.now();

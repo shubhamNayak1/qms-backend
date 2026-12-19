@@ -1,8 +1,6 @@
 package com.qms.module.qms.common.export;
 
 import com.qms.common.exception.AppException;
-import com.qms.module.org.service.OrgSecurityService;
-import com.qms.module.user.entity.User;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Element;
@@ -19,7 +17,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,7 +45,7 @@ import java.util.*;
  *             dashboard the QA head prints for monthly review.
  *
  * Both formats: PDF / XLSX / CSV. Watermark on PDF via the shared
- * {@link PdfWatermark}.
+ * the admin PDF template (PdfTemplateDecorator).
  */
 @Slf4j
 @Service
@@ -68,12 +65,9 @@ public class QmsReportExportService {
     @PersistenceContext
     private EntityManager em;
 
-    private final OrgSecurityService orgSecurity;
     // Phase 4 Stage 9G — admin-editable PDF template per module.
     private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfTemplateService;
 
-    @Value("${qms.pdf.watermark-enabled:true}")
-    private boolean watermarkEnabled;
 
     public enum Format { PDF, XLSX, CSV }
     public enum Report { LOG, SUMMARY }
@@ -166,7 +160,7 @@ public class QmsReportExportService {
     private List<List<String>> oldestOpen(String table) {
         List<Object[]> rows = em.createNativeQuery(
                 "SELECT record_number, status, assigned_to_name, "
-              + "       EXTRACT(DAY FROM (NOW() - created_at))::int "
+              + "       CAST(EXTRACT(DAY FROM (NOW() - created_at)) AS INTEGER) "
               + "  FROM " + table
               + " WHERE is_deleted = FALSE "
               + "   AND closed_date IS NULL "
@@ -208,12 +202,10 @@ public class QmsReportExportService {
         // Phase 4 Stage 9G — admin-editable PDF template for this module.
         var tpl = pdfTemplateService.resolve(recordType);
         try (ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4.rotate(), 36, 36, 56, 36);
+            Document doc = new Document(PageSize.A4.rotate(), 36, 36, 64, 44);
             PdfWriter writer = PdfWriter.getInstance(doc, buf);
-            if (watermarkEnabled) {
-                String viewer = orgSecurity.currentUser().map(User::getUsername).orElse("SYSTEM");
-                writer.setPageEvent(new PdfWatermark(viewer));
-            }
+            // Logo, header, footer, page numbers and watermark come from the admin template.
+            writer.setPageEvent(pdfTemplateService.decorator(recordType, title, null));
             doc.open();
             Font titleFont   = new Font(Font.HELVETICA, 14, Font.BOLD, new Color(33, 33, 33));
             Font subtitleFont = new Font(Font.HELVETICA, 10, Font.ITALIC, new Color(96, 96, 96));
@@ -237,13 +229,6 @@ public class QmsReportExportService {
                     doc.add(sub);
                 }
                 doc.newPage();
-            }
-
-            // Header line (admin-editable).
-            if (tpl.getHeaderLine() != null && !tpl.getHeaderLine().isBlank()) {
-                Paragraph h = new Paragraph(tpl.getHeaderLine(), subtitleFont);
-                h.setSpacingAfter(6f);
-                doc.add(h);
             }
 
             Paragraph t = new Paragraph(title, titleFont);

@@ -43,6 +43,7 @@ public class ManagementReviewService {
     private final ManagementReviewRepository repo;
     private final JdbcTemplate jdbc;
     private final OrgSecurityService orgSecurity;
+    private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfTemplateService;
     @PersistenceContext
     private final EntityManager em;
 
@@ -79,7 +80,8 @@ public class ManagementReviewService {
         Map<String, Object> kpis = aggregateKpis(from, to);
 
         String title = "Management Review — " + from + " to " + to;
-        byte[] pdf = ManagementReviewPdf.render(title, from, to, kpis);
+        byte[] pdf = ManagementReviewPdf.render(title, from, to, kpis,
+                pdfTemplateService.decorator("MANAGEMENT_REVIEW", title, null));
 
         var me = orgSecurity.currentUser().orElse(null);
         ManagementReview row = ManagementReview.builder()
@@ -141,9 +143,9 @@ public class ManagementReviewService {
         // Raised + closed counts over the window.
         List<Object[]> totals = em.createNativeQuery(
                 "SELECT " +
-                "  SUM(CASE WHEN created_at::date BETWEEN :from AND :to THEN 1 ELSE 0 END) AS raised, " +
+                "  SUM(CASE WHEN CAST(created_at AS DATE) BETWEEN :from AND :to THEN 1 ELSE 0 END) AS raised, " +
                 "  SUM(CASE WHEN closed_date      BETWEEN :from AND :to THEN 1 ELSE 0 END) AS closed, " +
-                "  SUM(CASE WHEN created_at::date <= :to AND (closed_date IS NULL OR closed_date > :to) THEN 1 ELSE 0 END) AS still_open, " +
+                "  SUM(CASE WHEN CAST(created_at AS DATE) <= :to AND (closed_date IS NULL OR closed_date > :to) THEN 1 ELSE 0 END) AS still_open, " +
                 "  AVG(CASE WHEN closed_date BETWEEN :from AND :to THEN days_open END) AS avg_close_days " +
                 "FROM bi_qms_records")
                 .setParameter("from", from).setParameter("to", to)
@@ -157,7 +159,7 @@ public class ManagementReviewService {
         // Per-module (raised | closed) rows.
         List<Object[]> perModule = em.createNativeQuery(
                 "SELECT record_type, " +
-                "  SUM(CASE WHEN created_at::date BETWEEN :from AND :to THEN 1 ELSE 0 END) AS raised, " +
+                "  SUM(CASE WHEN CAST(created_at AS DATE) BETWEEN :from AND :to THEN 1 ELSE 0 END) AS raised, " +
                 "  SUM(CASE WHEN closed_date      BETWEEN :from AND :to THEN 1 ELSE 0 END) AS closed " +
                 "FROM bi_qms_records " +
                 "GROUP BY record_type " +
@@ -180,7 +182,7 @@ public class ManagementReviewService {
 
         // Risk posture breakdown.
         List<Object[]> riskPosture = em.createNativeQuery(
-                "SELECT risk_level, COUNT(*)::int AS n, AVG(rpn)::numeric(10,2) AS avg_rpn " +
+                "SELECT risk_level, CAST(COUNT(*) AS INTEGER) AS n, CAST(AVG(rpn) AS NUMERIC(10,2)) AS avg_rpn " +
                 "FROM qms_risk " +
                 "WHERE is_deleted = FALSE AND status <> 'CLOSED' " +
                 "GROUP BY risk_level " +
@@ -192,9 +194,9 @@ public class ManagementReviewService {
 
         // Oldest 10 items still open at period end.
         List<Object[]> oldestOpen = em.createNativeQuery(
-                "SELECT record_type, record_number, title, status, ROUND(days_open::numeric) AS days " +
+                "SELECT record_type, record_number, title, status, ROUND(CAST(days_open AS NUMERIC)) AS days " +
                 "FROM bi_qms_records " +
-                "WHERE created_at::date <= :to " +
+                "WHERE CAST(created_at AS DATE) <= :to " +
                 "  AND (closed_date IS NULL OR closed_date > :to) " +
                 "ORDER BY days_open DESC NULLS LAST " +
                 "LIMIT 10")
