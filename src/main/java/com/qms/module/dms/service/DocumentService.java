@@ -346,7 +346,7 @@ public class DocumentService {
         }
 
         // For cloud storage: redirect to signed URL instead of streaming through app
-        String signedUrl = storageService.getSignedUrl(doc.getStorageKey(), signedUrlTtl);
+        String signedUrl = storageService.getSignedUrl(doc.getStorageKey(), signedUrlTtl, doc.getOriginalFilename());
         if (signedUrl != null) {
             // Cloud: log the download and return redirect URL in header
             recordDownload(doc, request);

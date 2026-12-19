@@ -63,6 +63,15 @@ public interface StorageService {
     }
 
     /**
+     * Same as {@link #getSignedUrl(String, int)}, but the URL makes the
+     * browser save the file under {@code downloadName} instead of showing
+     * the storage key.
+     */
+    default String getSignedUrl(String storageKey, int ttlSeconds, String downloadName) {
+        return getSignedUrl(storageKey, ttlSeconds);
+    }
+
+    /**
      * Return the strategy name for logging and health checks.
      */
     String getStrategyName();
