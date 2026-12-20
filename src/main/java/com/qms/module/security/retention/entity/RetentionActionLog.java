@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class RetentionActionLog {
 
+    /** PURGE stays only so log rows written before purge was removed still load. */
     public enum Action { ARCHIVE, PURGE }
 
     @Id

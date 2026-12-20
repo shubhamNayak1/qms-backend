@@ -26,10 +26,9 @@ import java.util.Map;
  *   ARCHIVE — flip is_archived = true on rows whose status is terminal
  *             (CLOSED / CANCELLED) and whose closed_date is older than
  *             retention_days.
- *   PURGE   — irreversible hard-delete of the row and its child tables
- *             (comments, attachments, signatures, change log). Reserved
- *             for data that is clearly out of regulatory lookback; use
- *             with care.
+ *
+ * There is no purge: records are never deleted (21 CFR Part 11 / company
+ * rule). Archived records stay in the database, read-only.
  *
  * legal_hold on a policy short-circuits the sweep for that record_type.
  *
@@ -110,7 +109,6 @@ public class RetentionPolicyService {
 
             int n = switch (p.getAction()) {
                 case ARCHIVE -> archive(table, p);
-                case PURGE   -> purge(table, p);
                 default      -> 0;
             };
             if (n > 0) {
@@ -145,39 +143,6 @@ public class RetentionPolicyService {
                     .action(RetentionActionLog.Action.ARCHIVE)
                     .policyId(p.getId())
                     .build());
-        }
-        return ids.size();
-    }
-
-    private int purge(String table, RetentionPolicy p) {
-        var ids = em.createNativeQuery(
-                "SELECT id, record_number FROM " + table
-              + " WHERE is_deleted = FALSE"
-              + "   AND status IN ('CLOSED','CANCELLED')"
-              + "   AND closed_date IS NOT NULL"
-              + "   AND closed_date < (CURRENT_DATE - :days * INTERVAL '1 day')")
-                .setParameter("days", p.getRetentionDays())
-                .getResultList();
-
-        for (Object row : ids) {
-            Object[] arr = (Object[]) row;
-            Long id = ((Number) arr[0]).longValue();
-            String num = arr[1] == null ? null : arr[1].toString();
-            // Log BEFORE delete — once the row is gone there's no second chance.
-            actionLog.save(RetentionActionLog.builder()
-                    .recordType(p.getRecordType())
-                    .recordId(id)
-                    .recordNumber(num)
-                    .action(RetentionActionLog.Action.PURGE)
-                    .policyId(p.getId())
-                    .build());
-            // Cascade through dependent tables — order matters.
-            em.createNativeQuery("DELETE FROM qms_record_change_log WHERE record_type = :t AND record_id = :id")
-              .setParameter("t", p.getRecordType()).setParameter("id", id).executeUpdate();
-            em.createNativeQuery("DELETE FROM qms_esignatures WHERE record_type = :t AND record_id = :id")
-              .setParameter("t", p.getRecordType()).setParameter("id", id).executeUpdate();
-            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id")
-              .setParameter("id", id).executeUpdate();
         }
         return ids.size();
     }

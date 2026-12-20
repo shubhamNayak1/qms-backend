@@ -44,7 +44,7 @@ public class RetentionPolicyController {
 
     @PostMapping("/run-now")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Trigger the retention sweep immediately (ARCHIVE + PURGE)")
+    @Operation(summary = "Trigger the retention sweep immediately (archives matching records; nothing is deleted)")
     public ResponseEntity<ApiResponse<Map<String, Integer>>> runNow() {
         return ApiResponse.ok("Sweep complete", service.runSweep());
     }
