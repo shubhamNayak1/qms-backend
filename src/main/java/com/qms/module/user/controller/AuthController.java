@@ -136,9 +136,10 @@ public class AuthController {
     })
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> eSign(
             @Valid @RequestBody ESignRequest request) {
-        String reason = request.getComment() == null ? "" : request.getComment().trim();
-        if (reason.length() < 3)
-            throw com.qms.common.exception.AppException.badRequest("Give a reason for this change (at least 3 characters).");
+        // Password only: the reason is optional. When the user already gave one
+        // (void reason, workflow remark) the UI passes it on for the audit trail.
+        String reason = request.getComment() == null || request.getComment().isBlank()
+                ? null : request.getComment().trim();
         authService.verifyESignature(
                 request.getUsername(),
                 request.getPassword(),
