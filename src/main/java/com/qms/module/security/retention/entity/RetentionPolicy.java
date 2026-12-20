@@ -10,7 +10,8 @@ import lombok.*;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class RetentionPolicy extends BaseEntity {
 
-    public enum Action { NOOP, ARCHIVE, PURGE }
+    /** Nothing is ever deleted: the strongest action is ARCHIVE (record kept, flagged archived). */
+    public enum Action { NOOP, ARCHIVE }
 
     @Column(name = "record_type", nullable = false, length = 40) private String recordType;
 

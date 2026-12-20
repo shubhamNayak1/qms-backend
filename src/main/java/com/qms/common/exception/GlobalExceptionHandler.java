@@ -40,6 +40,20 @@ public class GlobalExceptionHandler {
         return ApiResponse.error(HttpStatus.METHOD_NOT_ALLOWED, msg);
     }
 
+    /** Unreadable body (bad JSON, or a value that is not allowed, e.g. a removed enum value): 400, not 500. */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Object>> handleUnreadable(
+            org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        Throwable c = ex.getMostSpecificCause();
+        if (c instanceof com.fasterxml.jackson.databind.exc.InvalidFormatException ife
+                && ife.getTargetType() != null && ife.getTargetType().isEnum()) {
+            String field = ife.getPath().isEmpty() ? "value" : ife.getPath().get(ife.getPath().size() - 1).getFieldName();
+            return ApiResponse.error(HttpStatus.BAD_REQUEST, "'" + ife.getValue() + "' is not allowed for " + field
+                    + ". Allowed: " + java.util.Arrays.toString(ife.getTargetType().getEnumConstants()) + ".");
+        }
+        return ApiResponse.error(HttpStatus.BAD_REQUEST, "The request body could not be read.");
+    }
+
     /** No endpoint at this path for any method: 404, not 500 (a DELETE gets the no-delete message). */
     @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
     public ResponseEntity<ApiResponse<Object>> handleNoResource(
