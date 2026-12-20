@@ -1,13 +1,11 @@
-FROM maven:3.9-eclipse-temurin-17-alpine AS build
-WORKDIR /app
-COPY pom.xml .
-RUN mvn dependency:go-offline -q
-COPY src ./src
-RUN mvn clean package -Dmaven.test.skip=true -q
-
+# Runtime image only. The jar is built off the server by scripts/deploy-eb.sh
+# and shipped in the deploy bundle as app.jar: the 2 GB Elastic Beanstalk
+# instance must never run Maven (a cold Maven build there stalled the server
+# for 14 minutes and took production down). Deploying a plain source zip now
+# fails at once with "app.jar not found" instead.
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
-COPY --from=build /app/target/qms-backend-1.0.0.jar app.jar
+COPY app.jar app.jar
 EXPOSE 8080
 
 # JVM memory is sized relative to the container's cgroup memory limit, so
