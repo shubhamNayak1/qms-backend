@@ -94,7 +94,7 @@ public class SignatureGateFilter extends OncePerRequestFilter {
             res.setContentType("application/json");
             res.setCharacterEncoding("UTF-8");
             res.getWriter().write("{\"success\":false,\"code\":\"ESIGN_REQUIRED\","
-                    + "\"message\":\"This change needs your electronic signature: re-enter your password and give a reason.\","
+                    + "\"message\":\"This change needs your electronic signature: re-enter your password.\","
                     + "\"timestamp\":\"" + LocalDateTime.now() + "\"}");
             return;
         }
