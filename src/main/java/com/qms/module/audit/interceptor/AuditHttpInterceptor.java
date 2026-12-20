@@ -103,7 +103,9 @@ public class AuditHttpInterceptor implements HandlerInterceptor {
                    .sessionId(p.getSessionId());
         });
 
-        auditLogService.log(builder.build());
+        com.qms.module.audit.entity.AuditLog entry = builder.build();
+        com.qms.security.esign.SignatureContext.applyTo(entry);
+        auditLogService.log(entry);
     }
 
     private String extractIp(HttpServletRequest req) {

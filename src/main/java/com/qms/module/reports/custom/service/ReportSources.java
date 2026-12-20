@@ -286,13 +286,15 @@ public class ReportSources {
                 """
                 SELECT a.event_timestamp, a.username, a.user_full_name AS full_name, a.user_department AS department,
                        a.user_role AS role, a.action, a.module, a.entity_type, a.entity_id, a.description,
+                       a.signature_meaning, a.signature_reason,
                        a.outcome, a.error_message, a.ip_address
                   FROM audit_logs a""",
                 cols(d("event_timestamp", "When"), t("username", "Username"), t("full_name", "Name"),
                      p("department", "Department"), p("role", "Role"), p("action", "Action"), p("module", "Area"),
                      t("entity_type", "Record type"), n("entity_id", "Record ID"), t("description", "What happened"),
+                     t("signature_meaning", "Signed for"), t("signature_reason", "Reason given"),
                      p("outcome", "Outcome"), t("error_message", "Error"), t("ip_address", "IP address")),
-                List.of("event_timestamp", "full_name", "department", "action", "module", "description", "outcome"),
+                List.of("event_timestamp", "full_name", "department", "action", "module", "description", "signature_reason", "outcome"),
                 "event_timestamp"));
     }
 

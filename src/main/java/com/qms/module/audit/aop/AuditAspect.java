@@ -83,6 +83,7 @@ public class AuditAspect {
 
             AuditLog entry = buildEntry(audited, joinPoint, args,
                     result, caught, oldValueJson, durationMs);
+            com.qms.security.esign.SignatureContext.applyTo(entry);   // signer's reason (request thread)
 
             auditLogService.log(entry);
 

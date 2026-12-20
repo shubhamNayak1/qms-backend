@@ -29,6 +29,7 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtAuthEntryPoint jwtAuthEntryPoint;
     private final UserDetailsService userDetailsService;
+    private final com.qms.security.esign.SignatureGrantStore signatureGrantStore;
 
     private static final String[] PUBLIC_URLS = {
             // Auth endpoints that do NOT require a token
@@ -102,7 +103,10 @@ public class SecurityConfig {
             )
 
             // Register JWT filter before Spring's username/password filter
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            // 21 CFR Part 11: every change must carry a fresh e-signature token
+            .addFilterAfter(new com.qms.security.esign.SignatureGateFilter(signatureGrantStore),
+                    JwtAuthenticationFilter.class);
 
         return http.build();
     }
