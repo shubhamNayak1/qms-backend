@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final com.qms.security.esign.SignatureGrantStore signatureGrantStore;
     private final UserService userService;
 
     // ─────────────────────────────────────────────────────────
@@ -133,14 +134,23 @@ public class AuthController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "Username doesn't match the logged-in user")
     })
-    public ResponseEntity<ApiResponse<Void>> eSign(
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> eSign(
             @Valid @RequestBody ESignRequest request) {
+        String reason = request.getComment() == null ? "" : request.getComment().trim();
+        if (reason.length() < 3)
+            throw com.qms.common.exception.AppException.badRequest("Give a reason for this change (at least 3 characters).");
         authService.verifyESignature(
                 request.getUsername(),
                 request.getPassword(),
                 request.getMeaning(),
-                request.getComment());
-        return ApiResponse.noContent("Signature verified");
+                reason);
+        var me = (com.qms.security.UserPrincipal) org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication().getPrincipal();
+        // Token the change request carries in X-ESign-Token (see SignatureGateFilter).
+        String token = signatureGrantStore.issue(me.getId(), me.getUsername(), request.getMeaning(), reason);
+        return ApiResponse.ok("Signature verified", java.util.Map.of(
+                "signatureToken", token,
+                "expiresInSeconds", com.qms.security.esign.SignatureGrantStore.TTL_SECONDS));
     }
 
     // ─────────────────────────────────────────────────────────

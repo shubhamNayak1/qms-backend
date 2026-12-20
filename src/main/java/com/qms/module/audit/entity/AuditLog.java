@@ -144,6 +144,14 @@ public class AuditLog {
     private String correlationId;
 
     /** JWT session identifier (jti claim) for grouping all events in a user session. */
+    /** 21 CFR Part 11: the reason the signer gave for this change (from the e-signature). */
+    @Column(name = "signature_reason", length = 1000)
+    private String signatureReason;
+
+    /** What was signed (e.g. "Disable role QA"). */
+    @Column(name = "signature_meaning", length = 200)
+    private String signatureMeaning;
+
     @Column(name = "session_id", length = 100)
     private String sessionId;
 

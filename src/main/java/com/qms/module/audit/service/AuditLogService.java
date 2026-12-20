@@ -344,6 +344,8 @@ public class AuditLogService {
                 .requestUri(log.getRequestUri())
                 .correlationId(log.getCorrelationId())
                 .sessionId(log.getSessionId())
+                .signatureReason(log.getSignatureReason())
+                .signatureMeaning(log.getSignatureMeaning())
                 .timestamp(log.getTimestamp())
                 .durationMs(log.getDurationMs())
                 .build();

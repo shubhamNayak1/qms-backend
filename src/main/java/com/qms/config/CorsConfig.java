@@ -23,7 +23,7 @@ public class CorsConfig {
         config.setAllowedOriginPatterns(Arrays.asList(allowedOrigins.split(",")));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With",
-                "Accept", "Origin", "Access-Control-Request-Method",
+                "Accept", "Origin", "X-ESign-Token", "Access-Control-Request-Method",
                 "Access-Control-Request-Headers"));
         // X-Download-URL carries the pre-signed S3 link for DMS downloads; without
         // exposing it a cross-origin frontend can't read it and saves an empty file.

@@ -52,6 +52,10 @@ public class AuditLogResponse {
     private String      requestUri;
     private String      correlationId;
     private String      sessionId;
+    /** Reason the signer gave (21 CFR Part 11 e-signature). */
+    private String      signatureReason;
+    /** What was signed. */
+    private String      signatureMeaning;
 
     // ── Timing ───────────────────────────────────────────────
     private LocalDateTime timestamp;

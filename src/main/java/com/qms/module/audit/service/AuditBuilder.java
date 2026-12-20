@@ -121,7 +121,9 @@ public class AuditBuilder {
 
     /** Persists the log entry asynchronously. */
     public void save() {
-        service.log(inner.build());
+        com.qms.module.audit.entity.AuditLog entry = inner.build();
+        com.qms.security.esign.SignatureContext.applyTo(entry);   // signer's reason (request thread)
+        service.log(entry);
     }
 
     private static String truncate(String s, int max) {

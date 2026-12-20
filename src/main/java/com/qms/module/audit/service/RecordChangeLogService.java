@@ -148,9 +148,12 @@ public class RecordChangeLogService {
                 .changeKind(kind)
                 .changedAt(at)
                 .changedById(actor.id).changedByName(actor.name)
-                .reason(reason).electronicSigId(esignId)
+                .reason(cap(reason != null && !reason.isBlank() ? reason : com.qms.security.esign.SignatureContext.reason(), 400))
+                .electronicSigId(esignId)
                 .build();
     }
+
+    private static String cap(String s, int n) { return s == null || s.length() <= n ? s : s.substring(0, n); }
 
     private record Actor(Long id, String name) {}
 
