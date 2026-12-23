@@ -62,7 +62,13 @@ public enum WorkflowPosition {
         REQUIRED.put(QmsStatus.PENDING_INVESTIGATION,   QA_REVIEWER);
         REQUIRED.put(QmsStatus.PENDING_VERIFICATION,    QA_REVIEWER);
         REQUIRED.put(QmsStatus.CLOSED,                  QA_HEAD);
-        // DRAFT, CANCELLED, REJECTED, REOPENED, PENDING_ATTACHMENTS,
+        // Accepting (or bouncing) an effectiveness check is QA's call.
+        REQUIRED.put(QmsStatus.EFFECTIVENESS_PENDING,   QA_REVIEWER);
+        REQUIRED.put(QmsStatus.EFFECTIVENESS_VERIFIED,  QA_REVIEWER);
+        // Normally reached from Head QA approval (see requiredFor); this covers
+        // an edited workflow that sends another stage here.
+        REQUIRED.put(QmsStatus.PENDING_ATTACHMENTS,     QA_REVIEWER);
+        // DRAFT, CANCELLED, REJECTED, REOPENED,
         // PENDING_CUSTOMER_COMMENT — left unrestricted so the existing
         // graph rules govern them. SUPER_ADMIN can always force-move.
     }
@@ -98,6 +104,17 @@ public enum WorkflowPosition {
         if (from == QmsStatus.PENDING_DEPT_COMMENT && to == QmsStatus.PENDING_INVESTIGATION) {
             return HOD_OF_COMMENTING_DEPT;
         }
+        // Bringing a finished record back to life is Head QA's decision.
+        if (isReopen(from, to)) return QA_HEAD;
+        // Nothing leaves Head QA approval without Head QA, whatever the next stage is.
+        if (from == QmsStatus.PENDING_HEAD_QA) return QA_HEAD;
+        // Only the person at the current stage may reject.
+        if (to == QmsStatus.REJECTED) {
+            return switch (from) {
+                case PENDING_ATTACHMENTS, EFFECTIVENESS_REVIEW -> QA_REVIEWER;
+                default -> requiredFor(from, QmsStatus.DRAFT);
+            };
+        }
         // "Resend to Initiator" — any reviewer state → DRAFT. The actor at
         // the SOURCE state is the one allowed to bounce the record back
         // (per Round-2 tester feedback: every reviewer stage gets a Resend
@@ -121,6 +138,16 @@ public enum WorkflowPosition {
             }
         }
         return requiredFor(to);
+    }
+
+    /** Finished statuses; taking a record out of one of these to be worked on again is a reopen. */
+    public static boolean isReopen(QmsStatus from, QmsStatus to) {
+        if (to != QmsStatus.DRAFT && to != QmsStatus.REOPENED) return false;
+        return switch (from) {
+            case CLOSED, CANCELLED, DEVIATION_SPAWNED, EFFECTIVENESS_PENDING,
+                 EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED -> true;
+            default -> false;
+        };
     }
 
     /**
@@ -147,5 +174,29 @@ public enum WorkflowPosition {
             return DEPT_REVIEWER_OF_RECORD_DEPT;
         }
         return requiredFor(from, to);
+    }
+
+    /**
+     * The same rule for the workflow that is live now. The rules above name the
+     * person by the step a record goes TO, which only fits the built-in order.
+     * When an edited workflow adds a move, or makes another move the next step,
+     * it is made by whoever normally sends a record on from the step it is at.
+     *
+     * @param liveNext the live workflow's next step from {@code from}
+     */
+    public static WorkflowPosition requiredFor(QmsRecordType type, QmsStatus from, QmsStatus to,
+                                               java.util.Optional<QmsStatus> liveNext) {
+        WorkflowPosition usual = requiredFor(type, from, to);
+        // Ending, rejecting, reopening and sending back to draft keep their own rules.
+        if (to == QmsStatus.CLOSED || to == QmsStatus.REJECTED || to == QmsStatus.CANCELLED
+                || to == QmsStatus.DRAFT || to == QmsStatus.REOPENED || isReopen(from, to)) return usual;
+        java.util.Optional<QmsStatus> builtInNext = WorkflowTransition.primaryApprovalTarget(type, from);
+        boolean builtIn = WorkflowTransition.isAllowed(type, from, to);
+        boolean newNext = liveNext.filter(n -> n == to).isPresent() && !builtInNext.equals(liveNext);
+        if (builtIn && !newNext) return usual;
+        // A CAPA's verification is filled in by the department's HOD; the built-in move has no rule to copy.
+        if (type == QmsRecordType.CAPA && from == QmsStatus.PENDING_VERIFICATION) return HOD_OF_RECORD_DEPT;
+        WorkflowPosition sender = builtInNext.map(n -> requiredFor(type, from, n)).orElse(null);
+        return sender != null ? sender : usual;
     }
 }

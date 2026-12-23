@@ -109,6 +109,7 @@ public class DeviationService {
     @Transactional
     public DeviationResponse update(Long id, DeviationRequest req) {
         Deviation d = findById(id);
+        workflowEngine.requireCanEdit(d);
         java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(d));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(d)))
@@ -302,6 +303,10 @@ public class DeviationService {
         if (req.getRegulatoryReportable()    != null) d.setRegulatoryReportable(req.getRegulatoryReportable());
         if (req.getSiteHeadRequired()        != null) d.setSiteHeadRequired(req.getSiteHeadRequired());
         if (req.getCustomerCommentRequired() != null) d.setCustomerCommentRequired(req.getCustomerCommentRequired());
+        if (req.getRegulatorySubmissionRequired() != null) d.setRegulatorySubmissionRequired(req.getRegulatorySubmissionRequired());
+        if (req.getRegulatorySubmissionReference() != null)
+            d.setRegulatorySubmissionReference(req.getRegulatorySubmissionReference().isBlank()
+                    ? null : req.getRegulatorySubmissionReference().trim());
         if (req.getInvestigationSummary()    != null) d.setInvestigationSummary(HtmlSanitizer.sanitize(req.getInvestigationSummary()));
 
         // Stage 15A (Batch-7) — investigation technique + INV-number
@@ -412,6 +417,7 @@ public class DeviationService {
     @Transactional
     public DeviationResponse completeInvestigationPhase(Long id, String phase, String narrative) {
         Deviation d = findById(id);
+        workflowEngine.requireCanEdit(d);
         if (d.isTerminal()) {
             throw AppException.badRequest("Cannot edit investigation on a " + d.getStatus() + " Deviation");
         }
@@ -492,6 +498,8 @@ public class DeviationService {
         r.setRegulatoryReportable(d.getRegulatoryReportable());
         r.setSiteHeadRequired(d.getSiteHeadRequired());
         r.setCustomerCommentRequired(d.getCustomerCommentRequired());
+        r.setRegulatorySubmissionRequired(d.getRegulatorySubmissionRequired());
+        r.setRegulatorySubmissionReference(d.getRegulatorySubmissionReference());
         r.setInvestigationSummary(d.getInvestigationSummary());
         // Stage 15A (Batch-7) — technique code + stamped INV-number.
         r.setInvestigationTechniqueCode(d.getInvestigationTechniqueCode());

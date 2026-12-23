@@ -130,6 +130,7 @@ public class ChangeControlService {
     @Transactional
     public ChangeControlResponse update(Long id, ChangeControlRequest req) {
         ChangeControl cc = findById(id);
+        workflowEngine.requireCanEdit(cc);
         java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(cc));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(cc)))

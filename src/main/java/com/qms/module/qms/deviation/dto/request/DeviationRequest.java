@@ -47,6 +47,8 @@ public class DeviationRequest extends QmsBaseRequest {
 
     @Schema(description = "Set at the 2nd QA Review pass — routes through PENDING_CUSTOMER_COMMENT (parallel with RA) when true")
     private Boolean customerCommentRequired;
+    private Boolean regulatorySubmissionRequired;
+    private String  regulatorySubmissionReference;
 
     @Schema(description = "Closure cover-sheet narrative captured at PENDING_VERIFICATION")
     private String  investigationSummary;

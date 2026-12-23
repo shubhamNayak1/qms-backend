@@ -3,6 +3,7 @@ package com.qms.module.admin.workflow.controller;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.admin.workflow.entity.WorkflowDefinition;
 import com.qms.module.admin.workflow.entity.WorkflowTransition;
+import com.qms.module.admin.workflow.service.CurrentWorkflowService;
 import com.qms.module.admin.workflow.service.WorkflowDesignerService;
 import com.qms.common.enums.QmsRecordType;
 import com.qms.common.enums.QmsStatus;
@@ -26,6 +27,7 @@ public class WorkflowDesignerController {
 
     private final WorkflowDesignerService service;
     private final WorkflowRuleResolver    rules;
+    private final CurrentWorkflowService  currentWorkflow;
 
     @GetMapping
     @PreAuthorize("hasRole('SUPER_ADMIN')")
@@ -39,11 +41,21 @@ public class WorkflowDesignerController {
         return ApiResponse.ok(service.get(id));
     }
 
+    @GetMapping("/current/{recordType}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Operation(summary = "The whole workflow that is live for a record type: every stage and its moves, "
+                       + "from the active version or the built-in flow.")
+    public ResponseEntity<ApiResponse<CurrentWorkflowService.CurrentWorkflow>> current(@PathVariable String recordType) {
+        return ApiResponse.ok(currentWorkflow.current(recordType));
+    }
+
     @PostMapping("/drafts")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Draft a new version for a record type. Auto-increments version.")
-    public ResponseEntity<ApiResponse<WorkflowDefinition>> draft(@RequestBody WorkflowDefinition req) {
-        return ApiResponse.created("Draft created", service.createDraft(req));
+    @Operation(summary = "Save a draft with all its changes in one call. Without an id it creates the next "
+                       + "version as a copy of the live workflow first. All changes are saved, or none.")
+    public ResponseEntity<ApiResponse<CurrentWorkflowService.SavedDraft>> saveDraft(
+            @RequestBody CurrentWorkflowService.DraftRequest req) {
+        return ApiResponse.ok("Draft saved", currentWorkflow.saveDraft(req));
     }
 
     @PostMapping("/{id}/activate")
@@ -57,32 +69,30 @@ public class WorkflowDesignerController {
         return ApiResponse.ok(service.activate(id, signaturePassword, reason));
     }
 
+    @PostMapping("/current/{recordType}/use-built-in")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Operation(summary = "Switch off the active version so the built-in workflow applies again. "
+                       + "Requires signaturePassword + reason (Part-11 attestation).")
+    public ResponseEntity<ApiResponse<Void>> useBuiltIn(
+            @PathVariable String recordType,
+            @RequestParam String signaturePassword,
+            @RequestParam String reason) {
+        service.useBuiltIn(recordType, signaturePassword, reason);
+        return ApiResponse.ok("Built-in workflow is in use", null);
+    }
+
     @GetMapping("/{id}/transitions")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<WorkflowTransition>>> transitions(@PathVariable Long id) {
         return ApiResponse.ok(service.transitions(id));
     }
 
-    @PostMapping("/{id}/transitions")
+    @GetMapping("/{id}/fields")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<WorkflowTransition>> saveTransition(@PathVariable("id") Long definitionId,
-                                                                            @RequestBody WorkflowTransition req) {
-        return ApiResponse.ok(service.saveTransition(definitionId, req));
-    }
-
-    /** Transitions are never deleted. */
-    @PatchMapping("/transitions/{id}/disable")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> disableTransition(@PathVariable Long id) {
-        service.disableTransition(id);
-        return ApiResponse.ok("Transition disabled", null);
-    }
-
-    @PatchMapping("/transitions/{id}/enable")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> enableTransition(@PathVariable Long id) {
-        service.enableTransition(id);
-        return ApiResponse.ok("Transition enabled", null);
+    @Operation(summary = "The form of every step in this version: which fields show and which are required.")
+    public ResponseEntity<ApiResponse<java.util.Map<String, List<WorkflowDesignerService.StageField>>>> fields(
+            @PathVariable Long id) {
+        return ApiResponse.ok(service.fields(id));
     }
 
     @GetMapping("/active/{recordType}")

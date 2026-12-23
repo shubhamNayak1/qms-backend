@@ -108,6 +108,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse update(Long id, IncidentRequest req) {
         Incident i = findById(id);
+        workflowEngine.requireCanEdit(i);
         java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(i));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(i)))

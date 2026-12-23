@@ -44,6 +44,10 @@ public class WorkflowRuleResolver {
 
     public enum Source { STORE, HARDCODED }
 
+    /** Never the result of "Approve" unless the action label says so. */
+    private static final Set<QmsStatus> NOT_FORWARD = EnumSet.of(
+            QmsStatus.DRAFT, QmsStatus.REJECTED, QmsStatus.CANCELLED, QmsStatus.REOPENED);
+
     private final WorkflowDesignerService designer;
 
     // ── Rule lookups ──
@@ -72,8 +76,10 @@ public class WorkflowRuleResolver {
     /**
      * When the store is active: the first store transition in sort_order
      * whose action label looks like a "forward / approve / submit" is the
-     * canonical forward target. Falling back to the first row keeps the
-     * resolver useful even when action labels are free-text.
+     * canonical forward target. Falling back to the first row that moves the
+     * record on keeps the resolver useful even when action labels are free-text.
+     * "Approve" never means reject, cancel, reopen or send back to draft, and a
+     * closed record has nothing left to approve.
      *
      * When no store is active: the hard-coded PRIMARY_FORWARD map decides.
      */
@@ -83,7 +89,9 @@ public class WorkflowRuleResolver {
             return store.stream()
                     .filter(t -> isForwardLabel(t.getActionLabel()))
                     .findFirst()
-                    .or(() -> store.stream().findFirst())
+                    .or(() -> from == QmsStatus.CLOSED ? Optional.empty() : store.stream()
+                            .filter(t -> !NOT_FORWARD.contains(safeStatus(t.getToStatus())))
+                            .findFirst())
                     .map(t -> safeStatus(t.getToStatus()));
         }
         return WorkflowTransition.primaryApprovalTarget(type, from);
@@ -100,6 +108,19 @@ public class WorkflowRuleResolver {
     }
 
     // ── Store-sourced extras ──
+
+    /** True when the live workflow has this move but an admin turned its button off. */
+    public boolean isSwitchedOff(QmsRecordType type, QmsStatus from, QmsStatus to) {
+        return designer.activeFor(type.name()).map(d -> designer.transitions(d.getId()).stream()
+                .anyMatch(t -> Boolean.TRUE.equals(t.getIsDeleted())
+                        && matchesStatus(t.getFromStatus(), from) && matchesStatus(t.getToStatus(), to)))
+                .orElse(false);
+    }
+
+    /** Fields the live workflow requires on top of the built-in mandatory ones. */
+    public List<WorkflowDesignerService.StageField> extraRequiredFields(QmsRecordType type, QmsStatus from) {
+        return designer.liveStageFields(type, from).stream().filter(f -> f.required() && !f.locked()).toList();
+    }
 
     public Optional<com.qms.module.admin.workflow.entity.WorkflowTransition>
             findStoreTransition(QmsRecordType type, QmsStatus from, QmsStatus to) {

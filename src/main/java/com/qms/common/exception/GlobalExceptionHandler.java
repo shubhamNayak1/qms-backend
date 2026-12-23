@@ -91,6 +91,24 @@ public class GlobalExceptionHandler {
                 "File size exceeds the maximum allowed limit (50 MB)");
     }
 
+    /** Sign-in refused: say why, instead of "unexpected error". */
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    public ResponseEntity<ApiResponse<Object>> handleSignIn(
+            org.springframework.security.core.AuthenticationException ex, HttpServletRequest req) {
+        if (ex instanceof org.springframework.security.authentication.InternalAuthenticationServiceException) {
+            return handleGeneric(ex, req);    // a real fault (e.g. database down), not a wrong password
+        }
+        log.warn("Sign-in refused on {}: {}", req.getRequestURI(), ex.getMessage());
+        if (ex instanceof org.springframework.security.authentication.LockedException) {
+            return ApiResponse.error(HttpStatus.FORBIDDEN, "This account is temporarily locked after too many "
+                    + "wrong passwords. Try again later or ask an administrator to unlock it.");
+        }
+        if (ex instanceof org.springframework.security.authentication.DisabledException) {
+            return ApiResponse.error(HttpStatus.FORBIDDEN, AppException.accountDisabled().getMessage());
+        }
+        return ApiResponse.error(HttpStatus.UNAUTHORIZED, "Incorrect username or password.");
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Object>> handleAccessDenied() {
         return ApiResponse.error(HttpStatus.FORBIDDEN, "Access denied");

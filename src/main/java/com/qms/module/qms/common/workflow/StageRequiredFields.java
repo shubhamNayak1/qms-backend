@@ -80,6 +80,22 @@ final class StageRequiredFields {
         }
     }
 
+    /** Fields an admin made required. Skipped when the switch a field belongs to is off. */
+    static void checkExtra(QmsRecord record, List<com.qms.module.admin.workflow.service.WorkflowDesignerService.StageField> fields,
+                           QmsStatus to, boolean isReturn) {
+        // Unlike check(), going on to department comments counts as forward: the record does not come back here.
+        if (isReturn || to == QmsStatus.DRAFT || to == QmsStatus.REJECTED || to == QmsStatus.CANCELLED) return;
+        BeanWrapperImpl bean = new BeanWrapperImpl(record);
+        List<String> missing = fields.stream()
+                .filter(f -> f.dependsOn() == null || Boolean.TRUE.equals(bean.getPropertyValue(f.dependsOn())))
+                .filter(f -> isBlank(bean.getPropertyValue(f.key())))
+                .map(f -> f.label()).toList();
+        if (!missing.isEmpty()) {
+            throw AppException.badRequest("Fill in " + String.join(", ", missing)
+                    + " before forwarding this record.");
+        }
+    }
+
     private static boolean isBlank(Object v) {
         if (v == null) return true;
         if (v instanceof String s) {

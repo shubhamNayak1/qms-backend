@@ -63,6 +63,7 @@ import java.util.List;
 public class QmsDepartmentAttachmentService {
 
     private final QmsDepartmentAttachmentRepository  attachmentRepository;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final QmsAttachmentVersionRepository     versionRepository;
     // Batch C RED-5 — action-item-linked attachments.
     private final QmsDepartmentActionItemRepository  actionItemRepository;
@@ -105,6 +106,7 @@ public class QmsDepartmentAttachmentService {
     public QmsDepartmentAttachmentResponse request(QmsRecordType recordType,
                                                     Long recordId,
                                                     QmsDepartmentAttachmentRequest req) {
+        recordGuard.requireQa("ask a department for files");
         if (req.getDepartmentId() == null) {
             throw AppException.badRequest("departmentId is required when inviting a department.");
         }
@@ -300,6 +302,7 @@ public class QmsDepartmentAttachmentService {
     @Transactional
     public QmsDepartmentAttachmentResponse decide(Long rowId,
                                                    QmsDepartmentAttachmentDecision decision) {
+        recordGuard.requireHeadQa("approve or reject department files");
         QmsDepartmentAttachment row = requireRow(rowId);
         if (row.getAttachmentRef() == null || row.getAttachmentRef().isBlank()) {
             throw AppException.badRequest(
@@ -334,6 +337,7 @@ public class QmsDepartmentAttachmentService {
      */
     @Transactional
     public void voidRow(Long rowId, String reason) {
+        recordGuard.requireHeadQa("void a request for department files");
         String r = voids.requireReason(reason);
         QmsDepartmentAttachment row = requireRow(rowId);
         if ("APPROVED".equalsIgnoreCase(row.getStatus())) {

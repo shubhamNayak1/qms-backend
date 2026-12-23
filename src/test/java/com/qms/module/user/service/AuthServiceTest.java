@@ -55,14 +55,16 @@ class AuthServiceTest {
     @BeforeEach
     void setUp() {
         // Inject @Value fields
-        ReflectionTestUtils.setField(authService, "maxFailedAttempts", 5);
-        ReflectionTestUtils.setField(authService, "lockDurationMinutes", 30);
+        LoginAttemptService attempts = new LoginAttemptService(userRepository);
+        ReflectionTestUtils.setField(attempts, "maxFailedAttempts", 5);
+        ReflectionTestUtils.setField(attempts, "lockDurationMinutes", 30);
+        ReflectionTestUtils.setField(authService, "loginAttempts", attempts);
 
         // Phase 4 Stage 7I — default happy-path stubs for the new
         // collaborators. Tests that want to assert the step-up / IP
         // gate can override these.
-        lenient().when(ipWhitelistService.isAllowedPreAuth(anyString())).thenReturn(true);
-        lenient().when(ipWhitelistService.isAllowed(anyString(), anyLong(), any())).thenReturn(true);
+        lenient().when(ipWhitelistService.isAllowedPreAuth(any())).thenReturn(true);
+        lenient().when(ipWhitelistService.isAllowed(any(), any(), any())).thenReturn(true);
         lenient().when(totpService.isEnabled(anyLong())).thenReturn(false);
 
         Role employeeRole = Role.builder().name("EMPLOYEE").displayName("Employee")
@@ -124,7 +126,7 @@ class AuthServiceTest {
             assertThatThrownBy(() -> authService.login(req, mock(HttpServletRequest.class)))
                     .isInstanceOf(BadCredentialsException.class);
 
-            verify(userRepository).updateFailedAttempts(eq(1L), eq(1));
+            verify(userRepository).save(argThat(u -> u.getFailedLoginAttempts() == 1 && u.getLockedUntil() == null));
         }
 
         @Test
@@ -141,9 +143,27 @@ class AuthServiceTest {
                     .thenThrow(new BadCredentialsException("Bad credentials"));
 
             assertThatThrownBy(() -> authService.login(req, mock(HttpServletRequest.class)))
-                    .isInstanceOf(BadCredentialsException.class);
+                    .isInstanceOf(org.springframework.security.authentication.LockedException.class);
 
             verify(userRepository).save(argThat(u -> u.getLockedUntil() != null));
+        }
+
+        @Test
+        @DisplayName("an expired lock starts a fresh count")
+        void login_expiredLock_startsAgain() {
+            activeUser.setFailedLoginAttempts(5);
+            activeUser.setLockedUntil(java.time.LocalDateTime.now().minusMinutes(1));
+
+            LoginRequest req = new LoginRequest();
+            req.setUsernameOrEmail("john.doe");
+            req.setPassword("WrongPassword");
+            when(userRepository.findByUsernameOrEmail("john.doe")).thenReturn(Optional.of(activeUser));
+            when(authenticationManager.authenticate(any()))
+                    .thenThrow(new BadCredentialsException("Bad credentials"));
+
+            assertThatThrownBy(() -> authService.login(req, mock(HttpServletRequest.class)))
+                    .isInstanceOf(BadCredentialsException.class);
+            verify(userRepository).save(argThat(u -> u.getFailedLoginAttempts() == 1 && u.getLockedUntil() == null));
         }
     }
 

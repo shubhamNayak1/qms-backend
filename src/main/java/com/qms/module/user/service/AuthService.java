@@ -18,7 +18,6 @@ import com.qms.security.UserPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.LockedException;
@@ -50,11 +49,7 @@ public class AuthService {
     private final com.qms.module.security.device.service.DeviceRecognitionService deviceService;
     private final com.qms.module.security.ipwhitelist.service.IpWhitelistService ipWhitelistService;
 
-    @Value("${app.security.max-failed-attempts:5}")
-    private int maxFailedAttempts;
-
-    @Value("${app.security.lock-duration-minutes:30}")
-    private int lockDurationMinutes;
+    private final LoginAttemptService loginAttempts;
 
     // ─── Login ───────────────────────────────────────────────
 
@@ -168,7 +163,7 @@ public class AuthService {
                             hasCode ? "bad totp code" : "bad recovery code");
                     // Count a bad TOTP as a failed login attempt so the
                     // lockout counter catches brute-forcing.
-                    handleFailedLogin(req.getUsernameOrEmail());
+                    loginAttempts.recordFailure(req.getUsernameOrEmail());
                     throw new AppException(
                             org.springframework.http.HttpStatus.UNAUTHORIZED,
                             "LOGIN_TOTP_INVALID",
@@ -220,8 +215,10 @@ public class AuthService {
             publishFailedLoginContext(req.getUsernameOrEmail(),
                     "BAD_CREDENTIALS", "wrong password");
             // Increment failed attempts and potentially lock the account
-            handleFailedLogin(req.getUsernameOrEmail());
-            throw ex; // re-throw for GlobalExceptionHandler to produce correct 401
+            if (loginAttempts.recordFailure(req.getUsernameOrEmail())) {
+                throw new LockedException("Account is temporarily locked");
+            }
+            throw ex; // GlobalExceptionHandler answers 401
         } catch (LockedException ex) {
             publishFailedLoginContext(req.getUsernameOrEmail(),
                     "ACCOUNT_LOCKED", "account is temporarily locked");
@@ -415,24 +412,6 @@ public class AuthService {
             log.warn("Login attempt on locked account: '{}'", user.getUsername());
             throw new LockedException("Account is temporarily locked");
         }
-    }
-
-    @Transactional
-    protected void handleFailedLogin(String usernameOrEmail) {
-        userRepository.findByUsernameOrEmail(usernameOrEmail).ifPresent(user -> {
-            int attempts = user.getFailedLoginAttempts() + 1;
-            // Set the incremented value on the entity before save — avoids the stale-entity
-            // overwrite that would occur if we called updateFailedAttempts (JPQL) then save().
-            user.setFailedLoginAttempts(attempts);
-
-            if (attempts >= maxFailedAttempts) {
-                LocalDateTime lockUntil = LocalDateTime.now().plusMinutes(lockDurationMinutes);
-                user.setLockedUntil(lockUntil);
-                log.warn("Account '{}' locked until {} after {} failed attempts",
-                        user.getUsername(), lockUntil, attempts);
-            }
-            userRepository.save(user);
-        });
     }
 
     private TokenResponse buildTokenResponse(UserPrincipal principal,
