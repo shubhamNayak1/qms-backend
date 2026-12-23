@@ -783,7 +783,8 @@ public class QmsWorkflowEngine {
             throw AppException.badRequest(
                     "This " + typeLabel + " is " + daysSinceCreation +
                     " days old and cannot be closed without an approved target-date extension. " +
-                    "Request an extension from the Target Date Extension panel and have Head QA approve it first.");
+                    "Request an extension from the Target Date Extension panel and have it approved first. " +
+                    "The first extension is decided by the department HOD or QA, later ones by the Site Head.");
         }
     }
 
@@ -813,7 +814,8 @@ public class QmsWorkflowEngine {
             throw AppException.badRequest(
                     "This Market Complaint is " + daysSinceCreation +
                     " days old and cannot be closed without an approved target-date extension. " +
-                    "Request an extension from the Target Date Extension panel and have Head QA approve it first.");
+                    "Request an extension from the Target Date Extension panel and have it approved first. " +
+                    "The first extension is decided by the department HOD or QA, later ones by the Site Head.");
         }
     }
 
