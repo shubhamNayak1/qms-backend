@@ -109,6 +109,11 @@ public class WorkflowRuleResolver {
 
     // ── Store-sourced extras ──
 
+    /** Fields the live workflow requires on top of the built-in mandatory ones. */
+    public List<WorkflowDesignerService.StageField> extraRequiredFields(QmsRecordType type, QmsStatus from) {
+        return designer.liveStageFields(type, from).stream().filter(f -> f.required() && !f.locked()).toList();
+    }
+
     public Optional<com.qms.module.admin.workflow.entity.WorkflowTransition>
             findStoreTransition(QmsRecordType type, QmsStatus from, QmsStatus to) {
         return fetchStoreTransitions(type, from).stream()

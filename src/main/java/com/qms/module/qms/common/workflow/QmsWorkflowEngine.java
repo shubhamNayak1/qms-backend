@@ -171,6 +171,8 @@ public class QmsWorkflowEngine {
         // cancel) is e-signed. The signature is verified and stored here, in
         // the same transaction and only after every guard above has passed.
         StageRequiredFields.check(record, current, newStatus, isReturn);
+        StageRequiredFields.checkExtra(record, workflowRules.extraRequiredFields(record.getRecordType(), current),
+                newStatus, isReturn);
 
         QmsSignatureContext.Signature sig = QmsSignatureContext.consume();
         if (sig != null) {

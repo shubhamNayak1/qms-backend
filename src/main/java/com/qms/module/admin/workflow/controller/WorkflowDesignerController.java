@@ -92,6 +92,23 @@ public class WorkflowDesignerController {
         return ApiResponse.ok(service.saveTransition(definitionId, req));
     }
 
+    @GetMapping("/{id}/fields")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Operation(summary = "The form of every step in this version: which fields show and which are required.")
+    public ResponseEntity<ApiResponse<java.util.Map<String, List<WorkflowDesignerService.StageField>>>> fields(
+            @PathVariable Long id) {
+        return ApiResponse.ok(service.fields(id));
+    }
+
+    @PutMapping("/{id}/fields")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Operation(summary = "Show, hide or require one non-mandatory field on a step. Drafts only.")
+    public ResponseEntity<ApiResponse<Void>> saveField(@PathVariable Long id,
+                                                       @RequestBody WorkflowDesignerService.FieldSetting req) {
+        service.saveField(id, req);
+        return ApiResponse.ok("Field setting saved", null);
+    }
+
     /** Transitions are never deleted. */
     @PatchMapping("/transitions/{id}/disable")
     @PreAuthorize("hasRole('SUPER_ADMIN')")

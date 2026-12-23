@@ -76,7 +76,8 @@ public class CurrentWorkflowService {
     public record Move(String toStatus, String actionLabel, MoveKind kind,
                        String performedBy, String roleGate, boolean requireEsign) {}
 
-    public record Stage(String status, String source, List<Move> moves) {}
+    public record Stage(String status, String source, List<Move> moves,
+                        List<WorkflowDesignerService.StageField> fields) {}
 
     public record CurrentWorkflow(String recordType, String source, Long definitionId, Integer version,
                                   String name, LocalDateTime activatedAt, String activatedByName,
@@ -89,7 +90,8 @@ public class CurrentWorkflowService {
 
         List<Stage> stages = new ArrayList<>();
         for (QmsStatus from : statuses(type)) {
-            stages.add(new Stage(from.name(), rules.effectiveSource(type, from).name(), moves(type, from)));
+            stages.add(new Stage(from.name(), rules.effectiveSource(type, from).name(), moves(type, from),
+                    designer.stageFields(active == null ? null : active.getId(), type, from)));
         }
 
         List<String> path = new ArrayList<>();
@@ -122,7 +124,8 @@ public class CurrentWorkflowService {
     public record RecordWorkflow(String source, Integer version, boolean nextChanged,
                                  List<RouteStage> route, List<ScreenMove> moves,
                                  boolean canReopen, boolean canReject,
-                                 boolean headQa, boolean qa) {}
+                                 boolean headQa, boolean qa,
+                                 List<WorkflowDesignerService.StageField> fields) {}
 
     @Transactional(readOnly = true)
     public RecordWorkflow forRecord(QmsRecord record) {
@@ -144,7 +147,8 @@ public class CurrentWorkflowService {
                 route(live), moves,
                 at == CLOSED && engine.canMove(record, DRAFT),
                 engine.canMove(record, REJECTED),
-                recordGuard.isHeadQa(), recordGuard.isQa());
+                recordGuard.isHeadQa(), recordGuard.isQa(),
+                designer.stageFields(live.definitionId(), type, at));
     }
 
     /** Main route plus the side stages it can go on to, each placed after the stage that leads to it. */
@@ -201,6 +205,7 @@ public class CurrentWorkflowService {
             }
         }
         txRepo.saveAll(rows);
+        if (live.definitionId() != null) designer.copyFields(live.definitionId(), draft.getId());
         return draft;
     }
 

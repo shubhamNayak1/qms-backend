@@ -1,5 +1,11 @@
 package com.qms.module.admin.workflow.service;
 
+import com.qms.common.enums.QmsRecordType;
+import com.qms.common.enums.QmsStatus;
+import com.qms.module.admin.workflow.entity.WorkflowFieldRule;
+import com.qms.module.qms.common.workflow.StageFormFields;
+import java.util.*;
+
 import com.qms.common.exception.AppException;
 import com.qms.common.util.ZoneIds;
 import com.qms.module.admin.workflow.entity.WorkflowDefinition;
@@ -12,8 +18,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.Optional;
 
 /**
  * Phase 3 Block #16 — admin workflow designer.
@@ -36,6 +40,7 @@ public class WorkflowDesignerService {
 
     private final WorkflowDefinitionRepository defRepo;
     private final WorkflowTransitionRepository txRepo;
+    private final com.qms.module.admin.workflow.repository.WorkflowFieldRuleRepository fieldRepo;
     private final OrgSecurityService           orgSecurity;
     // Phase 4 Stage 9D — activation is a Part-11 attestation.
     private final com.qms.module.qms.common.service.EsignatureService esignatureService;
@@ -144,6 +149,102 @@ public class WorkflowDesignerService {
                 "WORKFLOW_USE_BUILT_IN", "built-in", reason);
         active.setActive(false);
         defRepo.save(active);
+    }
+
+    // ── Form fields ──
+
+    /**
+     * A field as one workflow version sets it.
+     *
+     * @param locked     cannot be changed (mandatory, or not driven by these settings)
+     * @param canRequire false for yes/no switches
+     */
+    public record StageField(String key, String label, boolean locked, boolean canRequire,
+                             String dependsOn, boolean visible, boolean required) {}
+
+    /** The form of one step. definitionId null = the built-in workflow. */
+    @Transactional(readOnly = true)
+    public List<StageField> stageFields(Long definitionId, QmsRecordType type, QmsStatus status) {
+        List<StageFormFields.FormField> form = StageFormFields.of(type, status);
+        if (form.isEmpty()) return List.of();
+        Map<String, WorkflowFieldRule> rules = new HashMap<>();
+        if (definitionId != null) {
+            fieldRepo.findAllByDefinitionIdAndStatus(definitionId, status.name())
+                    .forEach(r -> rules.put(r.getFieldKey(), r));
+        }
+        Set<String> hidden = new HashSet<>();
+        List<StageField> out = new ArrayList<>();
+        for (StageFormFields.FormField f : form) {
+            WorkflowFieldRule rule = f.locked() ? null : rules.get(f.key());
+            boolean canRequire = f.kind() == StageFormFields.Kind.OPTIONAL;
+            // A field that belongs to a hidden switch is hidden with it.
+            boolean visible = (rule == null || rule.isVisible()) && !hidden.contains(f.dependsOn());
+            if (!visible) hidden.add(f.key());
+            boolean required = f.kind() == StageFormFields.Kind.MANDATORY
+                    || (canRequire && visible && rule != null && rule.isRequired());
+            out.add(new StageField(f.key(), f.label(), f.locked(), canRequire, f.dependsOn(), visible, required));
+        }
+        return out;
+    }
+
+    /** The form of one step in the workflow that is live now. */
+    @Transactional(readOnly = true)
+    public List<StageField> liveStageFields(QmsRecordType type, QmsStatus status) {
+        return stageFields(activeFor(type.name()).map(WorkflowDefinition::getId).orElse(null), type, status);
+    }
+
+    /** Every step's form in one version. */
+    @Transactional(readOnly = true)
+    public Map<String, List<StageField>> fields(Long definitionId) {
+        QmsRecordType type = QmsRecordType.valueOf(get(definitionId).getRecordType());
+        Map<String, List<StageField>> out = new TreeMap<>();
+        StageFormFields.statuses(type).forEach(s -> out.put(s.name(), stageFields(definitionId, type, s)));
+        return out;
+    }
+
+    public record FieldSetting(String status, String fieldKey, boolean visible, boolean required) {}
+
+    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.UPDATE,
+             module = com.qms.common.enums.AuditModule.SYSTEM,
+             entityType = "WorkflowFieldRule", entityIdArgIndex = 0,
+             description = "Workflow form field setting changed")
+    @Transactional
+    public WorkflowFieldRule saveField(Long definitionId, FieldSetting req) {
+        WorkflowDefinition def = get(definitionId);
+        if (def.isActive()) {
+            throw AppException.badRequest("Cannot edit the forms of an active definition. Draft a new version first.");
+        }
+        QmsRecordType type = QmsRecordType.valueOf(def.getRecordType());
+        StageFormFields.FormField field = StageFormFields.statuses(type).stream()
+                .filter(s -> s.name().equals(req.status()))
+                .flatMap(s -> StageFormFields.of(type, s).stream())
+                .filter(f -> f.key().equals(req.fieldKey())).findFirst()
+                .orElseThrow(() -> AppException.badRequest("This step has no such field."));
+        if (field.locked()) {
+            throw AppException.badRequest(field.label() + " cannot be changed on this step.");
+        }
+        if (req.required() && field.kind() != StageFormFields.Kind.OPTIONAL) {
+            throw AppException.badRequest(field.label() + " is a yes/no field, so it cannot be required.");
+        }
+        if (req.required() && !req.visible()) {
+            throw AppException.badRequest("A hidden field cannot be required.");
+        }
+        WorkflowFieldRule row = fieldRepo
+                .findByDefinitionIdAndStatusAndFieldKey(definitionId, req.status(), req.fieldKey())
+                .orElseGet(() -> WorkflowFieldRule.builder().definitionId(definitionId)
+                        .status(req.status()).fieldKey(req.fieldKey()).build());
+        row.setVisible(req.visible());
+        row.setRequired(req.required());
+        return fieldRepo.save(row);
+    }
+
+    /** A new draft starts with the form settings of the version it copies. */
+    @Transactional
+    public void copyFields(Long fromDefinitionId, Long toDefinitionId) {
+        fieldRepo.saveAll(fieldRepo.findAllByDefinitionId(fromDefinitionId).stream()
+                .map(r -> WorkflowFieldRule.builder().definitionId(toDefinitionId).status(r.getStatus())
+                        .fieldKey(r.getFieldKey()).visible(r.isVisible()).required(r.isRequired()).build())
+                .toList());
     }
 
     // ── Transitions ──
