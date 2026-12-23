@@ -24,7 +24,9 @@ class CurrentWorkflowServiceTest {
     private final WorkflowDesignerService designer = mock(WorkflowDesignerService.class);
     private final WorkflowTransitionRepository txRepo = mock(WorkflowTransitionRepository.class);
     private final WorkflowRuleResolver rules = new WorkflowRuleResolver(designer);
-    private final CurrentWorkflowService service = new CurrentWorkflowService(designer, rules, txRepo);
+    private final com.qms.module.qms.common.workflow.QmsWorkflowEngine engine =
+            mock(com.qms.module.qms.common.workflow.QmsWorkflowEngine.class);
+    private final CurrentWorkflowService service = new CurrentWorkflowService(designer, rules, txRepo, engine);
 
     /** Rows of the active version; empty means the built-in flow is live. */
     private final List<WorkflowTransition> active = new ArrayList<>();
@@ -78,5 +80,39 @@ class CurrentWorkflowServiceTest {
 
     private static WorkflowTransition row(String from, String to, String label, int order) {
         return WorkflowTransition.builder().fromStatus(from).toStatus(to).actionLabel(label).sortOrder(order).build();
+    }
+
+    @Test
+    void recordScreenFollowsAnEditedFlow() {
+        service.draftFromCurrent(WorkflowDefinition.builder().recordType("MARKET_COMPLAINT").name("copy").build());
+        active.addAll(copied);
+        when(designer.activeFor("MARKET_COMPLAINT")).thenReturn(Optional.of(
+                WorkflowDefinition.builder().recordType("MARKET_COMPLAINT").version(3).build()));
+        // HOD now goes straight to Head QA; the copied label still names the old step.
+        active.stream().filter(t -> t.getFromStatus().equals("PENDING_HOD")
+                && t.getToStatus().equals("PENDING_INVESTIGATION")).findFirst().orElseThrow()
+                .setToStatus("PENDING_HEAD_QA");
+
+        var record = com.qms.module.qms.complaint.entity.MarketComplaint.builder().build();
+        record.setRecordType(QmsRecordType.MARKET_COMPLAINT);
+        record.setStatus(QmsStatus.PENDING_HOD);
+        var wf = service.forRecord(record);
+
+        assertThat(wf.source()).isEqualTo("CUSTOM");
+        assertThat(wf.nextChanged()).isTrue();
+        assertThat(wf.route()).extracting(CurrentWorkflowService.RouteStage::status)
+                .containsExactly("DRAFT", "PENDING_REVIEW", "PENDING_HOD", "PENDING_HEAD_QA", "CLOSED");
+        assertThat(wf.moves().get(0).toStatus()).isEqualTo("PENDING_HEAD_QA");
+        assertThat(wf.moves().get(0).label()).isEqualTo("Forward to Head QA approval");
+    }
+
+    @Test
+    void anAdminsOwnLabelIsKept() {
+        active.add(WorkflowTransition.builder().fromStatus("PENDING_HOD").toStatus("PENDING_HEAD_QA")
+                .actionLabel("Fast-track to Head QA").sortOrder(1).build());
+        var record = com.qms.module.qms.complaint.entity.MarketComplaint.builder().build();
+        record.setRecordType(QmsRecordType.MARKET_COMPLAINT);
+        record.setStatus(QmsStatus.PENDING_HOD);
+        assertThat(service.forRecord(record).moves().get(0).label()).isEqualTo("Fast-track to Head QA");
     }
 }

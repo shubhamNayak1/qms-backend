@@ -6,6 +6,8 @@ import com.qms.common.exception.AppException;
 import com.qms.module.admin.workflow.entity.WorkflowDefinition;
 import com.qms.module.admin.workflow.entity.WorkflowTransition;
 import com.qms.module.admin.workflow.repository.WorkflowTransitionRepository;
+import com.qms.module.qms.common.entity.QmsRecord;
+import com.qms.module.qms.common.workflow.QmsWorkflowEngine;
 import com.qms.module.qms.common.workflow.WorkflowPosition;
 import com.qms.module.qms.common.workflow.WorkflowRuleResolver;
 import lombok.RequiredArgsConstructor;
@@ -58,9 +60,14 @@ public class CurrentWorkflowService {
             Map.entry(EFFECTIVENESS_REVIEW, "effectiveness review"),
             Map.entry(EFFECTIVENESS_VERIFIED, "effectiveness verified"));
 
+    /** Not a step of the route: outcomes and post-closure checks. */
+    private static final Set<QmsStatus> OFF_ROUTE = EnumSet.of(DRAFT, REJECTED, CANCELLED, REOPENED,
+            DEVIATION_SPAWNED, EFFECTIVENESS_PENDING, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED);
+
     private final WorkflowDesignerService      designer;
     private final WorkflowRuleResolver         rules;
     private final WorkflowTransitionRepository txRepo;
+    private final QmsWorkflowEngine            engine;
 
     /** FORWARD = what "Approve" does; OPTION = another way on; BACK / REJECT / CANCEL as named. */
     public enum MoveKind { FORWARD, OPTION, BACK, REJECT, CANCEL }
@@ -98,6 +105,77 @@ public class CurrentWorkflowService {
                 active == null ? null : active.getActivatedAt(),
                 active == null ? null : active.getActivatedByName(),
                 path, stages);
+    }
+
+    /** A move as the record screen shows it. */
+    public record ScreenMove(String toStatus, MoveKind kind, String label, String toName) {}
+
+    /** One stage of the live route, in order. Optional = the main route does not pass through it. */
+    public record RouteStage(String status, boolean optional) {}
+
+    /**
+     * What a record screen needs to follow the live workflow.
+     *
+     * @param nextChanged the forward step from this status differs from the built-in one
+     */
+    public record RecordWorkflow(String source, Integer version, boolean nextChanged,
+                                 List<RouteStage> route, List<ScreenMove> moves,
+                                 boolean canReopen, boolean canReject) {}
+
+    @Transactional(readOnly = true)
+    public RecordWorkflow forRecord(QmsRecord record) {
+        QmsRecordType type = record.getRecordType();
+        QmsStatus at = record.getStatus();
+        CurrentWorkflow live = current(type.name());
+
+        List<ScreenMove> moves = moves(type, at).stream().map(m -> {
+            QmsStatus to = QmsStatus.valueOf(m.toStatus());
+            return new ScreenMove(m.toStatus(), m.kind(), screenLabel(m.actionLabel(), at, to, m.kind()),
+                    to == CLOSED ? "Closed" : NAMES.getOrDefault(to, to.name()));
+        }).toList();
+
+        Optional<QmsStatus> next    = rules.primaryApprovalTarget(type, at);
+        Optional<QmsStatus> builtIn = com.qms.module.qms.common.workflow.WorkflowTransition
+                .primaryApprovalTarget(type, at);
+
+        return new RecordWorkflow(live.source(), live.version(), !next.equals(builtIn),
+                route(live), moves,
+                at == CLOSED && engine.canMove(record, DRAFT),
+                engine.canMove(record, REJECTED));
+    }
+
+    /** Main route plus the side stages it can go on to, each placed after the stage that leads to it. */
+    private static List<RouteStage> route(CurrentWorkflow live) {
+        Map<String, List<Move>> byStage = new HashMap<>();
+        live.stages().forEach(s -> byStage.put(s.status(), s.moves()));
+        List<String> order = new ArrayList<>(live.mainPath());
+        for (int i = 0; i < order.size(); i++) {
+            String from = order.get(i);
+            if (from.equals(CLOSED.name())) continue;
+            int at = i;
+            for (Move m : byStage.getOrDefault(from, List.of())) {
+                if (m.kind() != MoveKind.FORWARD && m.kind() != MoveKind.OPTION) continue;
+                if (OFF_ROUTE.contains(QmsStatus.valueOf(m.toStatus())) || order.contains(m.toStatus())) continue;
+                order.add(++at, m.toStatus());
+            }
+        }
+        return order.stream().map(s -> new RouteStage(s, !live.mainPath().contains(s))).toList();
+    }
+
+    /**
+     * The admin's own label, unless it is a generated one that names another
+     * step: copying the live flow and changing only the target leaves such a
+     * label behind, and a button must not name the wrong stage.
+     */
+    static String screenLabel(String stored, QmsStatus from, QmsStatus to, MoveKind kind) {
+        String generated = label(from, to, kind);
+        if (stored == null || stored.isBlank()) return generated;
+        String text = stored.trim();
+        boolean stale = Arrays.stream(QmsStatus.values()).filter(s -> s != to)
+                .anyMatch(s -> Arrays.stream(MoveKind.values())
+                        .anyMatch(k -> k != MoveKind.REJECT && k != MoveKind.CANCEL
+                                && label(from, s, k).equalsIgnoreCase(text)));
+        return stale ? generated : text;
     }
 
     /** New draft holding a copy of the live workflow, ready to edit. */

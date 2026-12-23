@@ -98,6 +98,15 @@ public enum WorkflowPosition {
         if (from == QmsStatus.PENDING_DEPT_COMMENT && to == QmsStatus.PENDING_INVESTIGATION) {
             return HOD_OF_COMMENTING_DEPT;
         }
+        // Bringing a finished record back to life is Head QA's decision.
+        if (isReopen(from, to)) return QA_HEAD;
+        // Only the person at the current stage may reject.
+        if (to == QmsStatus.REJECTED) {
+            return switch (from) {
+                case PENDING_ATTACHMENTS, EFFECTIVENESS_REVIEW -> QA_REVIEWER;
+                default -> requiredFor(from, QmsStatus.DRAFT);
+            };
+        }
         // "Resend to Initiator" — any reviewer state → DRAFT. The actor at
         // the SOURCE state is the one allowed to bounce the record back
         // (per Round-2 tester feedback: every reviewer stage gets a Resend
@@ -121,6 +130,16 @@ public enum WorkflowPosition {
             }
         }
         return requiredFor(to);
+    }
+
+    /** Finished statuses; taking a record out of one of these to be worked on again is a reopen. */
+    public static boolean isReopen(QmsStatus from, QmsStatus to) {
+        if (to != QmsStatus.DRAFT && to != QmsStatus.REOPENED) return false;
+        return switch (from) {
+            case CLOSED, CANCELLED, DEVIATION_SPAWNED, EFFECTIVENESS_PENDING,
+                 EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED -> true;
+            default -> false;
+        };
     }
 
     /**

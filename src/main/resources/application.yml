@@ -97,6 +97,7 @@ springdoc:
 security:
   rate-limit:
     login-per-min:  ${RL_LOGIN_PM:10}
+    esign-per-min:  ${RL_ESIGN_PM:20}   # per signed-in user
     forgot-per-min: ${RL_FORGOT_PM:5}
     reset-per-min:  ${RL_RESET_PM:10}
     search-per-min: ${RL_SEARCH_PM:60}

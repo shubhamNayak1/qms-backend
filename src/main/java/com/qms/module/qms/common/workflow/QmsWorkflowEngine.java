@@ -439,7 +439,37 @@ public class QmsWorkflowEngine {
      * have verified the captured fields.
      */
     public void submit(QmsRecord record, String comment) {
-        transition(record, QmsStatus.PENDING_REVIEW, comment);
+        // Follow an edited workflow whose first step is not peer review.
+        QmsStatus target = record.getStatus() != QmsStatus.DRAFT ? QmsStatus.PENDING_REVIEW
+                : workflowRules.primaryApprovalTarget(record.getRecordType(), QmsStatus.DRAFT)
+                        .orElse(QmsStatus.PENDING_REVIEW);
+        transition(record, target, comment);
+    }
+
+    /**
+     * May the signed-in user make this move now, going by the workflow and the
+     * role rules? The screens use it to hide buttons that would be refused.
+     * Checks on the record's content (required fields, open comments) are left
+     * to {@link #transition}, which explains them when they fail.
+     */
+    public boolean canMove(QmsRecord record, QmsStatus target) {
+        QmsStatus from = record.getStatus();
+        if (target == null || from == target) return false;
+        boolean isReturn = isReturnToPriorStage(record, target) && !isTerminalStatus(target);
+        try {
+            recordGuard.requireNotSystemAccount();
+            if (isReturn) {
+                requirePosition(record, from, QmsStatus.DRAFT);
+                return true;
+            }
+            if (!workflowRules.isAllowed(record.getRecordType(), from, target)) return false;
+            requirePosition(record, from, target);
+            requireNotOwnRecord(record, from, target);
+            workflowRules.enforceStoreRoleGate(record.getRecordType(), from, target);
+            return true;
+        } catch (AppException refused) {
+            return false;
+        }
     }
 
     /**
@@ -649,6 +679,13 @@ public class QmsWorkflowEngine {
             case SITE_HEAD              -> orgSecurity.isCurrentUserSiteHead();
         };
 
+        if (!ok && WorkflowPosition.isReopen(from, target)) {
+            throw AppException.forbidden("Only Head QA can reopen this record.");
+        }
+        if (!ok && target == QmsStatus.REJECTED) {
+            throw AppException.forbidden(
+                    "Only the person responsible for the current stage can reject this record. Required: " + required);
+        }
         if (!ok) {
             throw AppException.forbidden(
                     "Your role does not permit moving this record to " + target +
@@ -712,19 +749,23 @@ public class QmsWorkflowEngine {
     private void requireDeptCommentsComplete(QmsRecord record, QmsStatus from, QmsStatus to) {
         if (from != QmsStatus.PENDING_DEPT_COMMENT) return;
 
-        boolean isForward =
-                (record.getRecordType() == com.qms.common.enums.QmsRecordType.CHANGE_CONTROL
-                    && to == QmsStatus.PENDING_RA_REVIEW)
-             || (record.getRecordType() == com.qms.common.enums.QmsRecordType.MARKET_COMPLAINT
-                    && to == QmsStatus.PENDING_INVESTIGATION);
+        // Any move that carries the record on, so an edited workflow that goes
+        // to another stage from here cannot skip the open comments.
+        boolean isForward = switch (to) {
+            case DRAFT, PENDING_REVIEW, PENDING_HOD, PENDING_QA_REVIEW, REJECTED, CANCELLED -> false;
+            default -> true;
+        };
         if (!isForward) return;
 
         long pendingCount = deptCommentRepository
                 .countByRecordTypeAndRecordIdAndStatusAndIsDeletedFalse(
                         record.getRecordType(), record.getId(), "PENDING");
         if (pendingCount > 0) {
-            String forwardLabel = (to == QmsStatus.PENDING_RA_REVIEW)
-                    ? "RA Evaluation" : "QA Investigation";
+            String forwardLabel = switch (to) {
+                case PENDING_RA_REVIEW     -> "RA Evaluation";
+                case PENDING_INVESTIGATION -> "QA Investigation";
+                default                    -> "the next stage";
+            };
             throw AppException.badRequest(
                     "Cannot forward to " + forwardLabel + " while " + pendingCount +
                     " department comment(s) are still pending. " +
@@ -753,14 +794,22 @@ public class QmsWorkflowEngine {
              || record.getRecordType() == com.qms.common.enums.QmsRecordType.CAPA
              || record.getRecordType() == com.qms.common.enums.QmsRecordType.CHANGE_CONTROL;
         if (!applies) return;
-        if (from != QmsStatus.PENDING_ATTACHMENTS || to != QmsStatus.PENDING_VERIFICATION) return;
+        if (from != QmsStatus.PENDING_ATTACHMENTS) return;
+        boolean isForward = switch (to) {
+            case PENDING_VERIFICATION -> true;
+            case DRAFT, REJECTED, CANCELLED -> false;
+            // Another stage: only an edited workflow sends the record on to one from here.
+            default -> !isReturnToPriorStage(record, to);
+        };
+        if (!isForward) return;
 
         long unapproved = deptAttachmentRepository
                 .countByRecordTypeAndRecordIdAndStatusNotAndIsDeletedFalse(
                         record.getRecordType(), record.getId(), "APPROVED");
         if (unapproved > 0) {
             String nextLabel;
-            switch (record.getRecordType()) {
+            if (to != QmsStatus.PENDING_VERIFICATION) nextLabel = "the next stage";
+            else switch (record.getRecordType()) {
                 case DEVIATION -> nextLabel = "Investigation Summary";
                 case CAPA      -> nextLabel = "Verification/Add";
                 default        -> nextLabel = "Verification";

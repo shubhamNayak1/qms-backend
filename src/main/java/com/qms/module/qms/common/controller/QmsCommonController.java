@@ -59,6 +59,18 @@ public class QmsCommonController {
     private final QmsDepartmentActionItemService deptActionItemService;
     private final TargetDateExtensionService     extensionService;
     private final EsignatureService              esignatureService;
+    private final com.qms.module.qms.common.service.QmsRecordLookupService              recordLookup;
+    private final com.qms.module.admin.workflow.service.CurrentWorkflowService          currentWorkflow;
+
+    @GetMapping("/workflow")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Live workflow for this record: route, next moves, and what the caller may do")
+    public ResponseEntity<ApiResponse<com.qms.module.admin.workflow.service.CurrentWorkflowService.RecordWorkflow>> workflow(
+            @PathVariable String recordType,
+            @PathVariable Long   recordId) {
+        return ApiResponse.ok(currentWorkflow.forRecord(
+                recordLookup.findByTypeAndId(parseType(recordType), recordId)));
+    }
 
     // ─────────────────────────────────────────────────────────
     //  Line items — repeating "existing/proposed/justification" rows
