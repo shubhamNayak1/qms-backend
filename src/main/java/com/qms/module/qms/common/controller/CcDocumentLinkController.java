@@ -27,6 +27,7 @@ import java.util.List;
 public class CcDocumentLinkController {
 
     private final CcDocumentLinkService linkService;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     @GetMapping("/api/v1/qms/change-controls/{ccId}/documents")
     @PreAuthorize("isAuthenticated()")
@@ -47,10 +48,11 @@ public class CcDocumentLinkController {
     }
 
     @PostMapping("/api/v1/qms/change-controls/{ccId}/documents/{docId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Link a document to a change control")
     public ResponseEntity<ApiResponse<CcDocumentLinkResponse>>
             link(@PathVariable Long ccId, @PathVariable Long docId) {
+        access.require(com.qms.common.enums.QmsRecordType.CHANGE_CONTROL, com.qms.module.qms.common.access.QmsAction.LINK_DOCUMENTS);
         return ApiResponse.created("Document linked",
                 CcDocumentLinkResponse.from(linkService.link(ccId, docId)));
     }

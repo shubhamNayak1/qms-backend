@@ -76,6 +76,7 @@ public class StatusBucketService {
     private EntityManager em;
 
     private final OrgSecurityService orgSecurity;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     /** One record type, {@code mine} or {@code all} scope. */
     @Transactional(readOnly = true)
@@ -83,7 +84,7 @@ public class StatusBucketService {
         String table = TABLES.get(recordType == null ? "" : recordType.toUpperCase());
         if (table == null) throw AppException.badRequest("Unknown recordType: " + recordType);
 
-        boolean mineOnly = resolveMineOnly(scope);
+        boolean mineOnly = resolveMineOnly(scope, com.qms.module.qms.common.access.QmsAccess.typeOf(recordType));
         Long me = mineOnly ? currentUserId() : null;
 
         Map<String, Long> out = new LinkedHashMap<>();
@@ -126,7 +127,7 @@ public class StatusBucketService {
     public Map<String, Map<String, Long>> bucketsAllModules(String scope) {
         // Resolve once so the authz check (for scope=all) happens before
         // any SQL runs, even if the first bucketsFor would have thrown.
-        resolveMineOnly(scope);
+        resolveMineOnly(scope, null);
         Map<String, Map<String, Long>> out = new LinkedHashMap<>();
         for (String rt : TABLES.keySet()) {
             try {
@@ -143,16 +144,17 @@ public class StatusBucketService {
 
     /**
      * Returns true when scope == mine, false when scope == all.
-     * "all" needs a QA role (QA_HEAD / QA_REVIEWER) or SUPER_ADMIN;
-     * anyone else asking for "all" gets a 403 up front.
+     * "all" is for people whose permissions reach every department for this
+     * record type (any of them when {@code type} is null); others get a 403.
      */
-    private boolean resolveMineOnly(String scope) {
+    private boolean resolveMineOnly(String scope, com.qms.common.enums.QmsRecordType type) {
         if (scope == null || "mine".equalsIgnoreCase(scope)) return true;
         if ("all".equalsIgnoreCase(scope)) {
-            if (orgSecurity.isSuperAdmin()
-                    || orgSecurity.isCurrentUserQaHead()
-                    || orgSecurity.isCurrentUserQaReviewer()) return false;
-            throw AppException.forbidden("scope=all requires a QA role.");
+            var me = access.me();
+            boolean all = type != null ? me.seesAll(type)
+                    : com.qms.module.qms.common.access.QmsAction.recordTypes().stream().anyMatch(me::seesAll);
+            if (all) return false;
+            throw AppException.forbidden("scope=all needs a QMS permission that covers every department.");
         }
         throw AppException.badRequest("Unknown scope: " + scope + " (mine|all)");
     }

@@ -31,6 +31,7 @@ import java.util.Map;
 public class DeviationController {
 
     private final DeviationService deviationService;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final GenericQmsPdfReportService pdfReportService;
 
     @GetMapping(value = "/{id}/report.pdf", produces = "application/pdf")
@@ -79,6 +80,7 @@ public class DeviationController {
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Report a new deviation")
     public ResponseEntity<ApiResponse<DeviationResponse>> create(@Valid @RequestBody DeviationRequest req) {
+        access.require(com.qms.common.enums.QmsRecordType.DEVIATION, com.qms.module.qms.common.access.QmsAction.CREATE);
         return ApiResponse.created("Deviation created", deviationService.create(req));
     }
 

@@ -52,6 +52,8 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     // ─── System-user aware counts ────────────────────────────
     // SUPER_ADMIN rows (is_system = true) are hidden from dashboards and
     // audit — these counts exclude them.
+    List<User> findAllByIsDeletedFalse();
+
     long countByIsSystemFalseAndIsDeletedFalse();
 
     long countByIsSystemFalseAndIsDeletedFalseAndIsActive(boolean isActive);

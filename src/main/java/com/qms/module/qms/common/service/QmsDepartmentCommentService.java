@@ -36,6 +36,7 @@ public class QmsDepartmentCommentService {
     private final QmsDepartmentCommentRepository repository;
     private final DepartmentRepository           departmentRepository;
     private final QmsRecordLookupService         recordLookup;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final OrgSecurityService             orgSecurity;
     private final QmsRowVoids                    voids;
 
@@ -71,15 +72,8 @@ public class QmsDepartmentCommentService {
     @Transactional
     public QmsDepartmentCommentResponse request(QmsRecordType recordType, Long recordId,
                                                  QmsDepartmentCommentRequest req) {
-        recordLookup.findByTypeAndId(recordType, recordId);
-
-        // Allow only QA Reviewer / QA Head / SUPER_ADMIN to route a record for comment.
-        if (!orgSecurity.isSuperAdmin()
-                && !orgSecurity.isCurrentUserQaReviewer()
-                && !orgSecurity.isCurrentUserQaHead()) {
-            throw AppException.forbidden(
-                    "Only QA Reviewer / QA Head can request a department comment.");
-        }
+        access.requireOn(recordLookup.findByTypeAndId(recordType, recordId),
+                com.qms.module.qms.common.access.QmsAction.QA_INVITE_DEPARTMENTS);
 
         // Idempotent: if a row for this dept already exists and is still PENDING,
         // return it instead of duplicating.
@@ -115,13 +109,8 @@ public class QmsDepartmentCommentService {
         QmsDepartmentComment row = repository.findByIdAndIsDeletedFalse(commentRowId)
                 .orElseThrow(() -> AppException.notFound("QmsDepartmentComment", commentRowId));
 
-        // Position check: actor must be the HOD of the department this row belongs to,
-        // or a SUPER_ADMIN override.
-        if (!orgSecurity.isSuperAdmin()
-                && !orgSecurity.isCurrentUserHodOf(row.getDepartmentId())) {
-            throw AppException.forbidden(
-                    "Only the HOD of the requested department can fill this comment.");
-        }
+        access.requireInDepartment(row.getRecordType(),
+                com.qms.module.qms.common.access.QmsAction.DEPT_COMMENT, row.getDepartmentId());
 
         if (req.getComment() == null || req.getComment().isBlank()) {
             throw AppException.badRequest("Comment text is required.");
@@ -180,12 +169,7 @@ public class QmsDepartmentCommentService {
             throw AppException.badRequest(
                     "Cannot void a department comment request once it is " + row.getStatus() + ".");
         }
-        if (!orgSecurity.isSuperAdmin()
-                && !orgSecurity.isCurrentUserQaReviewer()
-                && !orgSecurity.isCurrentUserQaHead()) {
-            throw AppException.forbidden(
-                    "Only the QA Reviewer / QA Head can void a department comment request.");
-        }
+        access.require(row.getRecordType(), com.qms.module.qms.common.access.QmsAction.QA_INVITE_DEPARTMENTS);
         row.setIsDeleted(true);
         row.setVoidReason(r);
         row.setVoidedBy(voids.who());

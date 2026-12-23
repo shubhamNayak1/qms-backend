@@ -21,8 +21,6 @@ import com.qms.module.qms.capa.repository.CapaRepository;
 import com.qms.module.qms.changecontrol.repository.ChangeControlRepository;
 import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.complaint.repository.MarketComplaintRepository;
-import com.qms.module.qms.common.repository.QmsDepartmentAttachmentRepository;
-import com.qms.module.qms.common.repository.QmsDepartmentCommentRepository;
 import com.qms.module.qms.deviation.repository.DeviationRepository;
 import com.qms.module.qms.incident.repository.IncidentRepository;
 import com.qms.module.org.service.OrgSecurityService;
@@ -54,8 +52,7 @@ public class NotificationService {
     private final UserRepository                  userRepository;
     private final PasswordPolicyService           passwordPolicyService;
     private final OrgSecurityService              orgSecurityService;
-    private final QmsDepartmentCommentRepository  deptCommentRepository;
-    private final QmsDepartmentAttachmentRepository deptAttachmentRepository;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     // QMS
     private final CapaRepository               capaRepository;
@@ -88,6 +85,12 @@ public class NotificationService {
             QmsStatus.PENDING_HOD,
             QmsStatus.PENDING_SITE_HEAD
     );
+
+    /** Statuses in which a record waits for somebody. */
+    private static final List<QmsStatus> WAITING_STATUSES = Arrays.stream(QmsStatus.values())
+            .filter(s -> s.name().startsWith("PENDING_") || s == QmsStatus.DRAFT || s == QmsStatus.REOPENED
+                    || s == QmsStatus.EFFECTIVENESS_PENDING || s == QmsStatus.EFFECTIVENESS_REVIEW)
+            .toList();
 
     private static final List<QmsStatus> QA_REVIEW_STATUSES = List.of(
             QmsStatus.PENDING_QA_REVIEW,
@@ -310,295 +313,40 @@ public class NotificationService {
     }
 
     /**
-     * Positional notification routing — surfaces records to the user based on
-     * their structural position in the org tree (HOD of dept, RA member, Site
-     * Head, QA Head, QA Reviewer). Complements {@link #buildQmsNotifications}
-     * which only handles per-user assignments and the legacy flat-role queues.
-     *
-     * Without this, a regular dept HOD never gets notified about PENDING_HOD
-     * records on their own dept, and HODs invited to comment never see
-     * PENDING_DEPT_COMMENT records — both are bugs reported in the field.
-     *
-     * Routing:
-     *   DRAFT (Market Complaint)    → Department Reviewer of complainant's dept
-     *                                  (Employee drafts, Reviewer submits per spec)
-     *   PENDING_HOD                 → HOD of record's originating department
-     *   PENDING_DEPT_COMMENT        → HOD of any dept with a PENDING comment row
-     *   PENDING_INVESTIGATION       → QA Reviewer or QA Head
-     *                                  (MC: investigation hub; DEV: investigation step)
-     *   PENDING_RA_REVIEW           → any member of an RA-typed department
-     *   PENDING_QA_REVIEW           → QA Reviewer or QA Head
-     *   PENDING_VERIFICATION        → QA Reviewer / QA Head + originating dept HOD
-     *                                  (DEV: HOD writes the Investigation Summary)
-     *   PENDING_SITE_HEAD           → Site Head
-     *   PENDING_HEAD_QA             → QA Head
-     *   PENDING_CUSTOMER_COMMENT    → QA Reviewer / QA Head
-     *                                  (proxy actor — they paste the customer
-     *                                   feedback once the customer responds)
-     *   PENDING_VERIFICATION_REVIEW → QA Reviewer / QA Head
-     *                                  (CAPA: dual-actor split between dept
-     *                                   HOD's verification and QA's review)
-     *   PENDING_ATTACHMENTS         → QA Head + originating dept HOD +
-     *                                  any member or HOD of an invited
-     *                                  department (dept-attachment row
-     *                                  with status != APPROVED)
-     *   EFFECTIVENESS_PENDING       → originating dept HOD + responsible
-     *                                   dept members (CAPA post-closure)
-     *   EFFECTIVENESS_REVIEW        → QA Reviewer / QA Head
-     *                                  (CAPA post-closure cycle accept/reject)
+     * Records waiting for this person: those at a stage they hold the QMS
+     * permission for (see QmsActor.isNext), so giving or taking a permission
+     * changes what they are asked to do. Records already listed by the
+     * assignment-based items are left out.
      */
     private List<NotificationItem> buildPositionalQmsNotifications(User user,
                                                                     LocalDate today,
                                                                     List<NotificationItem> existing) {
-        List<NotificationItem> items = new ArrayList<>();
         Set<String> alreadyShown = existing.stream()
                 .filter(n -> n.getId() != null && n.getModule() != null)
                 .map(n -> n.getModule() + ":" + n.getId())
                 .collect(Collectors.toSet());
 
-        boolean isQaHead     = orgSecurityService.isUserQaHead(user);
-        boolean isQaReviewer = orgSecurityService.isUserQaReviewer(user);
-        boolean isRa         = orgSecurityService.isUserRa(user);
-        boolean isSiteHead   = orgSecurityService.isUserSiteHead(user);
-        boolean isDeptRev    = Boolean.TRUE.equals(user.getIsDeptReviewer());
-
-        // DRAFT (MC only) → Department Reviewer of the complainant's dept.
-        // Other modules don't have a separate "submit" actor — Employee
-        // saves DRAFT and submits in one go — so we don't surface DRAFTs
-        // to dept reviewers there.
-        if (isDeptRev && user.getDepartmentId() != null) {
-            Stream.of(marketComplaintRepository.findByStatusIn(List.of(QmsStatus.DRAFT)))
-                  .flatMap(List::stream)
-                  .filter(r -> user.getDepartmentId().equals(r.getDepartmentId()))
-                  .filter(r -> !alreadyShown.contains(r.getRecordType().name() + ":" + r.getId()))
-                  .forEach(r -> {
-                      String module = r.getRecordType().name();
-                      items.add(buildSubmitItem(r, module, resolveQmsLink(module), today));
-                      alreadyShown.add(module + ":" + r.getId());
-                  });
-        }
-
-        // Round-L (2026-06-26): PENDING_REVIEW → dept reviewers of record's
-        // originating dept. Surfaces newly-submitted drafts to the four-eyes
-        // peer reviewer in the same department.
-        addPositionalItems(items, alreadyShown, today,
-                List.of(QmsStatus.PENDING_REVIEW),
-                r -> r.getDepartmentId() != null
-                        && orgSecurityService.isDeptReviewerOfDepartment(user.getId(), r.getDepartmentId()));
-
-        // PENDING_HOD → HOD of record's department
-        addPositionalItems(items, alreadyShown, today,
-                List.of(QmsStatus.PENDING_HOD),
-                r -> r.getDepartmentId() != null
-                        && orgSecurityService.isHodOfDepartment(user.getId(), r.getDepartmentId()));
-
-        // PENDING_DEPT_COMMENT → HOD of any dept with a PENDING comment row
-        addPositionalItems(items, alreadyShown, today,
-                List.of(QmsStatus.PENDING_DEPT_COMMENT),
-                r -> isUserHodOfAnyPendingComment(user, r));
-
-        // PENDING_RA_REVIEW → RA users
-        if (isRa) {
-            addPositionalItems(items, alreadyShown, today,
-                    List.of(QmsStatus.PENDING_RA_REVIEW), r -> true);
-        }
-
-        // PENDING_QA_REVIEW + PENDING_VERIFICATION + PENDING_INVESTIGATION
-        // + PENDING_CUSTOMER_COMMENT + PENDING_VERIFICATION_REVIEW
-        // + EFFECTIVENESS_REVIEW
-        // → QA Reviewer / QA Head. MC's investigation hub lives at
-        // PENDING_INVESTIGATION; the customer-comment branch is proxied by
-        // QA (they paste the customer feedback once received). The CAPA
-        // verification-review and effectiveness-review queues sit with QA
-        // too — the dual-actor verification split + the post-closure
-        // effectiveness loop both need QA's attention here.
-        if (isQaReviewer || isQaHead) {
-            addPositionalItems(items, alreadyShown, today,
-                    List.of(QmsStatus.PENDING_QA_REVIEW,
-                            QmsStatus.PENDING_INVESTIGATION,
-                            QmsStatus.PENDING_CUSTOMER_COMMENT,
-                            QmsStatus.PENDING_VERIFICATION_REVIEW,
-                            QmsStatus.EFFECTIVENESS_REVIEW),
-                    r -> true);
-            // PENDING_VERIFICATION is QA's only for Change Control; for CAPA,
-            // Deviation and Incident the originating-dept HOD verifies (see
-            // WorkflowTransition) and QA comes in at the next step.
-            addPositionalItems(items, alreadyShown, today,
-                    List.of(QmsStatus.PENDING_VERIFICATION),
-                    r -> r.getRecordType() == com.qms.common.enums.QmsRecordType.CHANGE_CONTROL);
-        }
-
-        // EFFECTIVENESS_PENDING (CAPA-only) → originating-department HOD +
-        // anyone in the responsible dept. The dept-HOD path is the same
-        // member-of-record-dept check we use for PENDING_VERIFICATION on
-        // Deviation/Incident; for the wider responsible dept we also surface
-        // it to anyone whose departmentId matches the record's.
-        addPositionalItems(items, alreadyShown, today,
-                List.of(QmsStatus.EFFECTIVENESS_PENDING),
-                r -> r.getDepartmentId() != null
-                        && (orgSecurityService.isHodOfDepartment(user.getId(), r.getDepartmentId())
-                            || (user.getDepartmentId() != null
-                                && user.getDepartmentId().equals(r.getDepartmentId()))));
-
-        // PENDING_VERIFICATION (Deviation) — also surface to the
-        // originating-department HOD because they write the Investigation
-        // Summary at this stage. QA already saw it via the block above;
-        // the dedup keeps each user seeing the record only once.
-        addPositionalItems(items, alreadyShown, today,
-                List.of(QmsStatus.PENDING_VERIFICATION),
-                r -> r.getRecordType() != com.qms.common.enums.QmsRecordType.CHANGE_CONTROL
-                        && r.getDepartmentId() != null
-                        && orgSecurityService.isHodOfDepartment(user.getId(), r.getDepartmentId()));
-
-        // DRAFT / REOPENED → the person who raised it still has to finish
-        // and submit it (the dashboard counts these as "On you" too).
+        var me = access.me();
+        var open = access.openWork();
+        List<NotificationItem> items = new ArrayList<>();
         Stream.of(
-                capaRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED)),
-                deviationRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED)),
-                incidentRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED)),
-                changeControlRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED)),
-                marketComplaintRepository.findByStatusIn(List.of(QmsStatus.DRAFT, QmsStatus.REOPENED))
+                capaRepository.findByStatusIn(WAITING_STATUSES),
+                deviationRepository.findByStatusIn(WAITING_STATUSES),
+                incidentRepository.findByStatusIn(WAITING_STATUSES),
+                changeControlRepository.findByStatusIn(WAITING_STATUSES),
+                marketComplaintRepository.findByStatusIn(WAITING_STATUSES)
         ).flatMap(List::stream)
-         .filter(r -> user.getId().equals(r.getRaisedById()))
-         .filter(r -> !alreadyShown.contains(r.getRecordType().name() + ":" + r.getId()))
+         .map(r -> (QmsRecord) r)
+         .filter(r -> me.isNext(r.getRecordType(), r.getStatus(), r.getDepartmentId(), r.getRaisedById(),
+                 open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId())))
+         .filter(r -> alreadyShown.add(r.getRecordType().name() + ":" + r.getId()))
          .forEach(r -> {
              String module = r.getRecordType().name();
-             items.add(buildQmsItem(r, module, resolveQmsLink(module), today));
-             alreadyShown.add(module + ":" + r.getId());
+             boolean draft = r.getStatus() == QmsStatus.DRAFT || r.getStatus() == QmsStatus.REOPENED;
+             items.add(draft ? buildQmsItem(r, module, resolveQmsLink(module), today)
+                             : buildApprovalItem(r, module, resolveQmsLink(module), today));
          });
-
-        // PENDING_ATTACHMENTS routes to three audiences:
-        //   1. QA Head — approves each row.
-        //   2. Originating-dept HOD — coordinates the uploads on behalf of
-        //      the record's home department.
-        //   3. Any dept (HOD or member) that has a non-APPROVED row in
-        //      qms_department_attachments for this record. This is the
-        //      attachment-side equivalent of isUserHodOfAnyPendingComment
-        //      we use for PENDING_DEPT_COMMENT, but broader: dept members
-        //      can fill an attachment too, not just the HOD.
-        if (isQaHead) {
-            addPositionalItems(items, alreadyShown, today,
-                    List.of(QmsStatus.PENDING_ATTACHMENTS), r -> true);
-        }
-        addPositionalItems(items, alreadyShown, today,
-                List.of(QmsStatus.PENDING_ATTACHMENTS),
-                r -> (r.getDepartmentId() != null
-                        && orgSecurityService.isHodOfDepartment(user.getId(), r.getDepartmentId()))
-                     || isUserInAnyPendingAttachmentDept(user, r));
-
-        // PENDING_SITE_HEAD → Site Head
-        if (isSiteHead) {
-            addPositionalItems(items, alreadyShown, today,
-                    List.of(QmsStatus.PENDING_SITE_HEAD), r -> true);
-        }
-
-        // PENDING_HEAD_QA → QA Head
-        if (isQaHead) {
-            addPositionalItems(items, alreadyShown, today,
-                    List.of(QmsStatus.PENDING_HEAD_QA), r -> true);
-        }
-
         return items;
-    }
-
-    /**
-     * Builds a "submit this draft" notification — surfaced to the
-     * Department Reviewer who's responsible for moving Market Complaints
-     * out of DRAFT into PENDING_HOD.
-     */
-    private <T extends QmsRecord> NotificationItem buildSubmitItem(T r, String module,
-                                                                     String baseLink,
-                                                                     LocalDate today) {
-        String moduleLabel = module.replace("_", " ");
-        return NotificationItem.builder()
-                .id(r.getId())
-                .recordNumber(r.getRecordNumber())
-                .title(r.getTitle())
-                .message(moduleLabel + " " + r.getRecordNumber()
-                        + " is in DRAFT and is awaiting submission for HOD review.")
-                .severity(NotificationSeverity.WARNING)
-                .category(NotificationCategory.QMS)
-                .module(module)
-                .status(r.getStatus().name())
-                .priority(r.getPriority() != null ? r.getPriority().name() : null)
-                .dueDate(r.getDueDate())
-                .overdue(r.getDueDate() != null && r.getDueDate().isBefore(today))
-                .actionRequired("Review the draft and submit it for HOD review")
-                .link(baseLink + "/" + r.getId())
-                .createdAt(r.getCreatedAt())
-                .build();
-    }
-
-    /**
-     * Helper: pulls records across all 5 sub-modules for the given statuses,
-     * filters by the supplied predicate, and adds approval-style notification
-     * items for any that haven't already been added (dedup keyed by
-     * module + id).
-     */
-    private void addPositionalItems(List<NotificationItem> sink,
-                                     Set<String> alreadyShown,
-                                     LocalDate today,
-                                     List<QmsStatus> statuses,
-                                     java.util.function.Predicate<QmsRecord> matches) {
-        Stream.of(
-                capaRepository.findByStatusIn(statuses),
-                deviationRepository.findByStatusIn(statuses),
-                incidentRepository.findByStatusIn(statuses),
-                changeControlRepository.findByStatusIn(statuses),
-                marketComplaintRepository.findByStatusIn(statuses)
-        ).flatMap(List::stream)
-         .filter(matches)
-         .filter(r -> !alreadyShown.contains(r.getRecordType().name() + ":" + r.getId()))
-         .forEach(r -> {
-             String module = r.getRecordType().name();
-             sink.add(buildApprovalItem(r, module, resolveQmsLink(module), today));
-             alreadyShown.add(module + ":" + r.getId());
-         });
-    }
-
-    /**
-     * True when the given user is the HOD of any department that currently
-     * holds a PENDING dept-comment row on this record. Drives PENDING_DEPT_COMMENT
-     * notifications for the cross-functional review fan-out.
-     */
-    private boolean isUserHodOfAnyPendingComment(User user, QmsRecord record) {
-        if (user == null || user.getId() == null) return false;
-        var pendingRows = deptCommentRepository
-                .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByCreatedAtAsc(
-                        record.getRecordType(), record.getId())
-                .stream()
-                .filter(r -> "PENDING".equalsIgnoreCase(r.getStatus()))
-                .toList();
-        for (var row : pendingRows) {
-            if (orgSecurityService.isHodOfDepartment(user.getId(), row.getDepartmentId())) return true;
-        }
-        return false;
-    }
-
-    /**
-     * True when the given user belongs to any department that currently has
-     * a non-APPROVED attachment row on this record. Drives PENDING_ATTACHMENTS
-     * notifications: any member of an invited department needs to see the
-     * record so they can upload the file (the canFill check on the UI side
-     * uses the same membership rule).
-     */
-    private boolean isUserInAnyPendingAttachmentDept(User user, QmsRecord record) {
-        if (user == null || user.getId() == null || user.getDepartmentId() == null) return false;
-        var openRows = deptAttachmentRepository
-                .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByCreatedAtAsc(
-                        record.getRecordType(), record.getId())
-                .stream()
-                .filter(r -> !"APPROVED".equalsIgnoreCase(r.getStatus()))
-                .toList();
-        for (var row : openRows) {
-            if (user.getDepartmentId().equals(row.getDepartmentId())) return true;
-            // The HOD-of-the-row case is already covered by the dedicated
-            // isHodOfDepartment branch in the caller, but include it here
-            // too in case the user is the HOD of an invited dept that's
-            // different from the record's originating dept.
-            if (orgSecurityService.isHodOfDepartment(user.getId(), row.getDepartmentId())) return true;
-        }
-        return false;
     }
 
     private <T extends QmsRecord> NotificationItem buildQmsItem(T r, String module,

@@ -48,8 +48,8 @@ import java.util.List;
 public class QmsCapaAssessmentService {
 
     private final QmsCapaAssessmentRepository assessmentRepository;
-    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final CapaRepository              capaRepository;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final OrgSecurityService          orgSecurity;
     // Phase 4 Stage 7H — EC 12-point questionnaire completeness gate.
     private final com.qms.module.qms.capa.ec.service.CapaEcService ecService;
@@ -126,6 +126,8 @@ public class QmsCapaAssessmentService {
     @Transactional
     public QmsCapaAssessmentResponse submit(Long rowId, QmsCapaAssessmentRequest req) {
         QmsCapaAssessment row = requireRow(rowId);
+        access.requireInDepartment(com.qms.common.enums.QmsRecordType.CAPA, com.qms.module.qms.common.access.QmsAction.DEPT_EFFECTIVENESS_SUBMIT,
+                requireCapa(row.getCapaId()).getDepartmentId());
         if (!"PENDING".equalsIgnoreCase(row.getStatus())
             && !"REJECTED".equalsIgnoreCase(row.getStatus())) {
             throw AppException.badRequest("Assessment cycle is in status " + row.getStatus()
@@ -162,7 +164,7 @@ public class QmsCapaAssessmentService {
              description = "QA Reviewer decided a CAPA effectiveness cycle")
     @Transactional
     public QmsCapaAssessmentResponse review(Long rowId, QmsCapaAssessmentReviewRequest req) {
-        recordGuard.requireQa("accept or reject an effectiveness check");
+        access.require(com.qms.common.enums.QmsRecordType.CAPA, com.qms.module.qms.common.access.QmsAction.QA_EFFECTIVENESS_REVIEW);
         QmsCapaAssessment row = requireRow(rowId);
         if (!"SUBMITTED".equalsIgnoreCase(row.getStatus())) {
             throw AppException.badRequest("Only SUBMITTED rows can be reviewed; this row is "

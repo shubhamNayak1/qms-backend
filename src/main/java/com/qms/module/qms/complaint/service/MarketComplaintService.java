@@ -54,7 +54,7 @@ public class MarketComplaintService {
     private final QmsRecordMapper           recordMapper;
     private final AuditValueSerializer      auditSerializer;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
-    private final com.qms.module.org.service.OrgSecurityService orgSecurity;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     public PageResponse<MarketComplaintResponse> search(QmsStatus status, Priority priority,
                                                          String category, Long assignedTo,
@@ -63,7 +63,7 @@ public class MarketComplaintService {
 
         Specification<MarketComplaint> spec = MarketComplaintSpecification.filter(status,priority,category,assignedTo,reportableOnly,search);
         spec = spec.and(com.qms.module.qms.common.repository.QmsVisibilitySpecification
-                .visibleToCurrentUser(orgSecurity,
+                .visibleToCurrentUser(access,
                         com.qms.common.enums.QmsRecordType.MARKET_COMPLAINT));
         var pageResult = complaintRepository.findAll(spec,
                 PageRequest.of(page, size, Sort.by("createdAt").descending()));
@@ -208,6 +208,7 @@ public class MarketComplaintService {
     public com.qms.module.qms.capa.dto.response.CapaResponse spawnCapa(
             Long id, String preliminaryInvestigation) {
         MarketComplaint mc = findById(id);
+        access.requireOn(mc, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
         if (mc.getCapaReference() != null && !mc.getCapaReference().isBlank()) {
             log.info("Market Complaint {} already linked to CAPA {}; skipping spawn.",
                     mc.getRecordNumber(), mc.getCapaReference());

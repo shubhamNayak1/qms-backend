@@ -26,6 +26,8 @@ import java.util.List;
 public class PermissionController {
 
     private final PermissionService permissionService;
+    private final com.qms.module.user.repository.UserRepository users;
+    private final com.qms.security.EffectivePermissions effectivePermissions;
 
     // ─────────────────────────────────────────────────────────
     // GET /api/v1/permissions
@@ -48,6 +50,21 @@ public class PermissionController {
     @Operation(summary = "Get all permissions as a flat list (for role assignment UI)")
     public ResponseEntity<ApiResponse<List<PermissionResponse>>> getAllFlat() {
         return ApiResponse.ok(permissionService.getAllFlat());
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // GET /api/v1/permissions/positions
+    // ─────────────────────────────────────────────────────────
+    @GetMapping("/positions")
+    @Operation(summary = "Positions (department head, reviewer, Head QA …) per user, with the role whose QMS permissions each one brings")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<java.util.Map<Long, List<com.qms.security.EffectivePermissions.HeldPosition>>>> positions() {
+        java.util.Map<Long, List<com.qms.security.EffectivePermissions.HeldPosition>> out = new java.util.HashMap<>();
+        users.findAllByIsDeletedFalse().forEach(u -> {
+            var held = effectivePermissions.positionsOf(u);
+            if (!held.isEmpty()) out.put(u.getId(), held);
+        });
+        return ApiResponse.ok(out);
     }
 
     // ─────────────────────────────────────────────────────────

@@ -31,6 +31,7 @@ import java.util.Map;
 public class MarketComplaintController {
 
     private final MarketComplaintService complaintService;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final GenericQmsPdfReportService pdfReportService;
 
     @GetMapping(value = "/{id}/report.pdf", produces = "application/pdf")
@@ -79,6 +80,7 @@ public class MarketComplaintController {
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Log a new market complaint received from a customer")
     public ResponseEntity<ApiResponse<MarketComplaintResponse>> create(@Valid @RequestBody MarketComplaintRequest req) {
+        access.require(com.qms.common.enums.QmsRecordType.MARKET_COMPLAINT, com.qms.module.qms.common.access.QmsAction.CREATE);
         return ApiResponse.created("Market Complaint created", complaintService.create(req));
     }
 

@@ -26,6 +26,7 @@ import java.util.*;
 public class EffectivePermissionsService {
 
     private final UserRepository users;
+    private final com.qms.security.EffectivePermissions effective;
 
     @Transactional(readOnly = true)
     public EffectivePermissionsDto resolve(Long userId) {
@@ -33,12 +34,11 @@ public class EffectivePermissionsService {
                 .orElseThrow(() -> AppException.notFound("User", userId));
 
         List<RoleRow> rows = new ArrayList<>();
-        Set<String> union = new TreeSet<>();
+        Set<String> union = new TreeSet<>(effective.of(u));
         for (Role r : u.getRoles()) {
             Set<String> perms = new TreeSet<>();
             for (Permission p : r.getPermissions()) {
                 perms.add(p.getName());
-                union.add(p.getName());
             }
             rows.add(RoleRow.builder()
                     .roleId(r.getId())

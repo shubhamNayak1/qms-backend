@@ -199,7 +199,7 @@ public final class WorkflowTransition {
 
         // ── CHANGE_CONTROL ────────────────────────────────────
         // Round-2 tester feedback: every reviewer stage allows Resend to
-        // Initiator (→ DRAFT). The position rule (WorkflowPosition) gates
+        // Initiator (→ DRAFT). The permission check (QmsAccess) gates
         // who's authorised at each source.
         // Round-L peer-review gate (see CAPA notes).
         CC_T.put(DRAFT,                    Set.of(PENDING_REVIEW, CANCELLED));
@@ -215,7 +215,9 @@ public final class WorkflowTransition {
         // bounce the record back if QA needs to re-evaluate before
         // forwarding to RA), and supports REJECTED / CANCELLED escape hatches.
         CC_T.put(PENDING_DEPT_COMMENT,     Set.of(PENDING_RA_REVIEW, PENDING_QA_REVIEW, DRAFT, REJECTED, CANCELLED));
-        CC_T.put(PENDING_RA_REVIEW,        Set.of(PENDING_SITE_HEAD, PENDING_HEAD_QA, DRAFT, REJECTED, CANCELLED));
+        // Straight to the customer when no Site Head concurrence is needed.
+        CC_T.put(PENDING_RA_REVIEW,        Set.of(PENDING_SITE_HEAD, PENDING_CUSTOMER_COMMENT, PENDING_HEAD_QA,
+                                                   DRAFT, REJECTED, CANCELLED));
         CC_T.put(PENDING_SITE_HEAD,        Set.of(PENDING_CUSTOMER_COMMENT, PENDING_HEAD_QA, DRAFT, REJECTED, CANCELLED));
         CC_T.put(PENDING_CUSTOMER_COMMENT, Set.of(PENDING_HEAD_QA, DRAFT));
         // Round-3 R28: Head QA approve now routes to PENDING_ATTACHMENTS

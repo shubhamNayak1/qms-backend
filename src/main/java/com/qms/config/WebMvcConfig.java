@@ -6,7 +6,16 @@ import org.springframework.format.FormatterRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
+@lombok.RequiredArgsConstructor
 public class WebMvcConfig implements WebMvcConfigurer {
+
+    private final com.qms.module.qms.common.access.QmsRecordViewInterceptor recordView;
+
+    /** Nobody reaches anything on a QMS record they may not see. */
+    @Override
+    public void addInterceptors(org.springframework.web.servlet.config.annotation.InterceptorRegistry registry) {
+        registry.addInterceptor(recordView).addPathPatterns("/api/v1/qms/**", "/api/v1/audit/record/**");
+    }
 
     @Override
     public void addFormatters(FormatterRegistry registry) {

@@ -78,7 +78,7 @@ public final class StageFormFields {
             PENDING_CUSTOMER_COMMENT, List.of(
                 optional("customerRepresentative", "Customer Representative"),
                 optional("customerComment", "Customer Response / Feedback")),
-            PENDING_SITE_HEAD, List.of(optional("comments", "Comments / Concurrence")),
+            // No Site Head form: their remark is stored with the signature; "comments" holds the RA's.
             PENDING_VERIFICATION, List.of(
                 optional("investigationPhase", "Investigation phase"),
                 optional("investigationTechniqueCode", "Investigation technique"),
@@ -143,7 +143,7 @@ public final class StageFormFields {
                 toggle("regulatorySubmissionRequired", "Regulatory Assessment Required"),
                 when("regulatorySubmissionRequired", "regulatorySubmissionReference", "Submission Reference / Dossier"),
                 when("regulatorySubmissionRequired", "regulatorySubmissionCountry", "Any Specify Country")),
-            PENDING_SITE_HEAD, List.of(must("comments", "Concurrence / Remark")),
+            // No Site Head form: their remark is stored with the signature; "comments" holds QA's post remark.
             PENDING_CUSTOMER_COMMENT, List.of(
                 must("customerRepresentative", "Customer Representative"),
                 must("customerComment", "Customer Comments")),

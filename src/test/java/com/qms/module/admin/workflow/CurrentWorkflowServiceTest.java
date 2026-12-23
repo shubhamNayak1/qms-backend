@@ -26,8 +26,9 @@ class CurrentWorkflowServiceTest {
     private final WorkflowRuleResolver rules = new WorkflowRuleResolver(designer);
     private final com.qms.module.qms.common.workflow.QmsWorkflowEngine engine =
             mock(com.qms.module.qms.common.workflow.QmsWorkflowEngine.class);
+    private final com.qms.module.qms.common.access.QmsAccess access = mock(com.qms.module.qms.common.access.QmsAccess.class);
     private final CurrentWorkflowService service = new CurrentWorkflowService(designer, rules, txRepo, engine,
-            mock(com.qms.module.qms.common.service.QmsRecordGuard.class));
+            access);
 
     /** Rows of the active version; empty means the built-in flow is live. */
     private final List<WorkflowTransition> active = new ArrayList<>();
@@ -35,6 +36,7 @@ class CurrentWorkflowServiceTest {
 
     @BeforeEach
     void setUp() {
+        when(access.rightsOn(any())).thenReturn(new com.qms.module.qms.common.access.QmsAccess.Rights(Set.of(), Set.of()));
         when(designer.transitionsFor(any(), any())).thenAnswer(i -> active.stream()
                 .filter(t -> t.getFromStatus().equals(i.getArgument(1)))
                 .sorted(Comparator.comparing(WorkflowTransition::getSortOrder)).toList());

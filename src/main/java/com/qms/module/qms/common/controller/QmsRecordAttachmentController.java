@@ -42,6 +42,14 @@ public class QmsRecordAttachmentController {
 
     private final QmsRecordAttachmentRepository repository;
     private final OrgSecurityService orgSecurity;
+    private final com.qms.module.qms.common.access.QmsAccess access;
+    private final com.qms.module.qms.common.service.QmsRecordLookupService records;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
+
+    /** A record's files follow the record: whoever may open it may open them. */
+    private void requireView(QmsRecordType type, Long recordId) {
+        if (recordId != null && type != null && com.qms.module.qms.common.access.QmsAction.covers(type)) access.requireView(records.findByTypeAndId(type, recordId));
+    }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("isAuthenticated()")
@@ -88,6 +96,9 @@ public class QmsRecordAttachmentController {
             }
         }
 
+        recordGuard.requireNotSystemAccount();
+        requireView(type, recordId);
+
         User actor = orgSecurity.currentUser().orElse(null);
         QmsRecordAttachment att = QmsRecordAttachment.builder()
                 .recordType(type)
@@ -126,6 +137,7 @@ public class QmsRecordAttachmentController {
         } catch (IllegalArgumentException e) {
             throw AppException.badRequest("Unknown record type: " + recordType);
         }
+        requireView(type, recordId);
         java.util.List<Map<String, Object>> rows = repository
                 .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByUploadedAtAsc(type, recordId)
                 .stream()
@@ -150,6 +162,7 @@ public class QmsRecordAttachmentController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> metadata(@PathVariable Long id) {
         QmsRecordAttachment a = repository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> AppException.notFound("Attachment not found: " + id));
+        requireView(a.getRecordType(), a.getRecordId());
         Map<String, Object> out = new HashMap<>();
         out.put("id", a.getId());
         out.put("fileName",    a.getFileName());
@@ -167,6 +180,7 @@ public class QmsRecordAttachmentController {
     public ResponseEntity<byte[]> download(@PathVariable Long id) {
         QmsRecordAttachment a = repository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> AppException.notFound("Attachment not found: " + id));
+        requireView(a.getRecordType(), a.getRecordId());
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(a.getContentType() != null
                 ? MediaType.parseMediaType(a.getContentType())

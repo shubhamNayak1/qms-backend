@@ -31,6 +31,7 @@ import java.util.Map;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final GenericQmsPdfReportService pdfReportService;
 
     @GetMapping(value = "/{id}/report.pdf", produces = "application/pdf")
@@ -80,6 +81,7 @@ public class IncidentController {
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Report a new incident — any authenticated user can report")
     public ResponseEntity<ApiResponse<IncidentResponse>> create(@Valid @RequestBody IncidentRequest req) {
+        access.require(com.qms.common.enums.QmsRecordType.INCIDENT, com.qms.module.qms.common.access.QmsAction.CREATE);
         return ApiResponse.created("Incident reported", incidentService.create(req));
     }
 

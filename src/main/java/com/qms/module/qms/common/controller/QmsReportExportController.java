@@ -29,6 +29,7 @@ import java.time.LocalDate;
 public class QmsReportExportController {
 
     private final QmsReportExportService service;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     @GetMapping("/log")
     @PreAuthorize("isAuthenticated()")
@@ -39,6 +40,7 @@ public class QmsReportExportController {
             @RequestParam(defaultValue = "xlsx") String format,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        access.requireExport(recordType);
         Format fmt = parseFormat(format);
         byte[] bytes = service.exportLog(recordType, from, to, fmt);
         return respond(bytes, fmt, service.filename(
@@ -52,6 +54,7 @@ public class QmsReportExportController {
     public ResponseEntity<byte[]> summary(
             @PathVariable String recordType,
             @RequestParam(defaultValue = "pdf") String format) {
+        access.requireExport(recordType);
         Format fmt = parseFormat(format);
         byte[] bytes = service.exportSummary(recordType, fmt);
         return respond(bytes, fmt, service.filename(

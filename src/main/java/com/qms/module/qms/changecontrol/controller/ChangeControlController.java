@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.*;
 public class ChangeControlController {
 
     private final ChangeControlService changeControlService;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     // Round-N (2026-07-04) tester CC-Point-2 · new "Report" ask.
     private final com.qms.module.qms.changecontrol.export.ChangeControlPdfReportService pdfReportService;
 
@@ -76,6 +77,7 @@ public class ChangeControlController {
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Raise a new Change Control request")
     public ResponseEntity<ApiResponse<ChangeControlResponse>> create(@Valid @RequestBody ChangeControlRequest req) {
+        access.require(com.qms.common.enums.QmsRecordType.CHANGE_CONTROL, com.qms.module.qms.common.access.QmsAction.CREATE);
         return ApiResponse.created("Change Control created", changeControlService.create(req));
     }
 
