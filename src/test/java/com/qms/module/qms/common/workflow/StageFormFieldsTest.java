@@ -48,7 +48,9 @@ class StageFormFieldsTest {
                 for (var f : StageFormFields.of(type, s)) {
                     String at = type + " " + s + " " + f.key();
                     boolean exists = bean.isReadableProperty(f.key());
-                    if (!exists && !f.locked()) wrong.add(at + " does not exist");
+                    // A screen-only choice: "required" simply means the risk assessment text is filled in.
+                    if (f.key().equals("riskAssessmentRequired")) continue;
+                    if (!exists) wrong.add(at + " does not exist");
                     if (exists && f.kind() == StageFormFields.Kind.SWITCH
                             && bean.getPropertyType(f.key()) != Boolean.class) wrong.add(at + " is not yes/no");
                     if (f.dependsOn() != null && !bean.isReadableProperty(f.dependsOn())) wrong.add(at + " depends on nothing");

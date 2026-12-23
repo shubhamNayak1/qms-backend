@@ -23,6 +23,8 @@ public class DeviationResponse extends QmsBaseResponse {
     private Boolean       regulatoryReportable;
     private Boolean       siteHeadRequired;
     private Boolean       customerCommentRequired;
+    private Boolean regulatorySubmissionRequired;
+    private String  regulatorySubmissionReference;
     private String        investigationSummary;
     // Stage 15A (Batch-7) — surfaced for the detail drawer & reports.
     private String        investigationTechniqueCode;

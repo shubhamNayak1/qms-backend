@@ -303,6 +303,10 @@ public class DeviationService {
         if (req.getRegulatoryReportable()    != null) d.setRegulatoryReportable(req.getRegulatoryReportable());
         if (req.getSiteHeadRequired()        != null) d.setSiteHeadRequired(req.getSiteHeadRequired());
         if (req.getCustomerCommentRequired() != null) d.setCustomerCommentRequired(req.getCustomerCommentRequired());
+        if (req.getRegulatorySubmissionRequired() != null) d.setRegulatorySubmissionRequired(req.getRegulatorySubmissionRequired());
+        if (req.getRegulatorySubmissionReference() != null)
+            d.setRegulatorySubmissionReference(req.getRegulatorySubmissionReference().isBlank()
+                    ? null : req.getRegulatorySubmissionReference().trim());
         if (req.getInvestigationSummary()    != null) d.setInvestigationSummary(HtmlSanitizer.sanitize(req.getInvestigationSummary()));
 
         // Stage 15A (Batch-7) — investigation technique + INV-number
@@ -494,6 +498,8 @@ public class DeviationService {
         r.setRegulatoryReportable(d.getRegulatoryReportable());
         r.setSiteHeadRequired(d.getSiteHeadRequired());
         r.setCustomerCommentRequired(d.getCustomerCommentRequired());
+        r.setRegulatorySubmissionRequired(d.getRegulatorySubmissionRequired());
+        r.setRegulatorySubmissionReference(d.getRegulatorySubmissionReference());
         r.setInvestigationSummary(d.getInvestigationSummary());
         // Stage 15A (Batch-7) — technique code + stamped INV-number.
         r.setInvestigationTechniqueCode(d.getInvestigationTechniqueCode());

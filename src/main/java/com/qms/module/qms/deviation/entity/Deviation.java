@@ -101,6 +101,13 @@ public class Deviation extends QmsRecord {
     @Builder.Default
     private Boolean customerCommentRequired = false;
 
+    /** RA evaluation answer. Null = not recorded. */
+    @Column(name = "regulatory_submission_required")
+    private Boolean regulatorySubmissionRequired;
+
+    @Column(name = "regulatory_submission_reference", columnDefinition = "TEXT")
+    private String regulatorySubmissionReference;
+
     /**
      * Closure cover-sheet narrative captured at PENDING_VERIFICATION by
      * the originating dept HOD — the final summary printed for closure.

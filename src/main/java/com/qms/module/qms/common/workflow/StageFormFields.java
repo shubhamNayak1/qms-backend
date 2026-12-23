@@ -59,7 +59,8 @@ public final class StageFormFields {
                 optional("qrmOutcome", "QRM Outcome"))),
         QmsRecordType.DEVIATION, Map.of(
             DRAFT, List.of(must("title", "Title"), fixed("priority", "Priority"), fixed("deviationType", "Deviation Type"),
-                fixed("productBatch", "Product / Batch"), fixed("processArea", "Process Area"),
+                fixed("productBatch", "Product / Batch"), fixed("batchNumber", "Batch No."), fixed("arNumber", "AR No."),
+                fixed("equipmentNo", "Equipment No."), fixed("documentNo", "Document / SOP No."), fixed("processArea", "Process Area"),
                 fixed("description", "Description")),
             PENDING_HOD, List.of(
                 must("riskAssessment", "Risk Assessment"),
@@ -71,9 +72,8 @@ public final class StageFormFields {
                 toggle("siteHeadRequired", "Site Head Required"),
                 toggle("customerCommentRequired", "Customer Comment Required")),
             PENDING_RA_REVIEW, List.of(
-                // Shown on the screen, but the server has nowhere to store these two for a deviation yet.
-                fixed("regulatorySubmissionRequired", "Regulatory Submission Required"),
-                fixed("regulatorySubmissionReference", "Submission Reference"),
+                toggle("regulatorySubmissionRequired", "Regulatory Submission Required"),
+                when("regulatorySubmissionRequired", "regulatorySubmissionReference", "Submission Reference"),
                 optional("comments", "Comments / Concurrence")),
             PENDING_CUSTOMER_COMMENT, List.of(
                 optional("customerRepresentative", "Customer Representative"),
@@ -104,8 +104,8 @@ public final class StageFormFields {
             PENDING_VERIFICATION, List.of(must("verificationNarrative", "Verification Narrative"))),
         QmsRecordType.MARKET_COMPLAINT, Map.of(
             DRAFT, List.of(must("title", "Title"), fixed("priority", "Priority"), fixed("customerName", "Customer Name"),
-                fixed("productMaterial", "Product / Material"), fixed("batchNumber", "Batch Number"),
-                fixed("complaintDescription", "Complaint Description")),
+                fixed("productName", "Product / Material"), fixed("batchNumber", "Batch Number"),
+                fixed("description", "Complaint Description")),
             PENDING_INVESTIGATION, List.of(
                 must("impactAssessment", "Impact Assessment"),
                 must("investigationFindings", "Investigation Findings"),
