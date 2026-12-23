@@ -51,9 +51,11 @@ public class WorkflowDesignerController {
 
     @PostMapping("/drafts")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Draft a new version as a copy of the live workflow. Auto-increments version.")
-    public ResponseEntity<ApiResponse<WorkflowDefinition>> draft(@RequestBody WorkflowDefinition req) {
-        return ApiResponse.created("Draft created", currentWorkflow.draftFromCurrent(req));
+    @Operation(summary = "Save a draft with all its changes in one call. Without an id it creates the next "
+                       + "version as a copy of the live workflow first. All changes are saved, or none.")
+    public ResponseEntity<ApiResponse<CurrentWorkflowService.SavedDraft>> saveDraft(
+            @RequestBody CurrentWorkflowService.DraftRequest req) {
+        return ApiResponse.ok("Draft saved", currentWorkflow.saveDraft(req));
     }
 
     @PostMapping("/{id}/activate")
@@ -85,43 +87,12 @@ public class WorkflowDesignerController {
         return ApiResponse.ok(service.transitions(id));
     }
 
-    @PostMapping("/{id}/transitions")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<WorkflowTransition>> saveTransition(@PathVariable("id") Long definitionId,
-                                                                            @RequestBody WorkflowTransition req) {
-        return ApiResponse.ok(service.saveTransition(definitionId, req));
-    }
-
     @GetMapping("/{id}/fields")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     @Operation(summary = "The form of every step in this version: which fields show and which are required.")
     public ResponseEntity<ApiResponse<java.util.Map<String, List<WorkflowDesignerService.StageField>>>> fields(
             @PathVariable Long id) {
         return ApiResponse.ok(service.fields(id));
-    }
-
-    @PutMapping("/{id}/fields")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Show, hide or require one non-mandatory field on a step. Drafts only.")
-    public ResponseEntity<ApiResponse<Void>> saveField(@PathVariable Long id,
-                                                       @RequestBody WorkflowDesignerService.FieldSetting req) {
-        service.saveField(id, req);
-        return ApiResponse.ok("Field setting saved", null);
-    }
-
-    /** Transitions are never deleted. */
-    @PatchMapping("/transitions/{id}/disable")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> disableTransition(@PathVariable Long id) {
-        service.disableTransition(id);
-        return ApiResponse.ok("Transition disabled", null);
-    }
-
-    @PatchMapping("/transitions/{id}/enable")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Void>> enableTransition(@PathVariable Long id) {
-        service.enableTransition(id);
-        return ApiResponse.ok("Transition enabled", null);
     }
 
     @GetMapping("/active/{recordType}")

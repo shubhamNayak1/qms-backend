@@ -5,9 +5,11 @@ import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
 import com.qms.module.admin.workflow.entity.WorkflowDefinition;
 import com.qms.module.admin.workflow.entity.WorkflowFieldRule;
+import com.qms.module.admin.workflow.entity.WorkflowTransition;
 import com.qms.module.admin.workflow.repository.*;
 import com.qms.module.admin.workflow.service.WorkflowDesignerService;
 import com.qms.module.admin.workflow.service.WorkflowDesignerService.FieldSetting;
+import com.qms.module.admin.workflow.service.WorkflowDesignerService.MoveSetting;
 import com.qms.module.admin.workflow.service.WorkflowDesignerService.StageField;
 import com.qms.module.qms.capa.entity.Capa;
 import com.qms.module.qms.changecontrol.entity.ChangeControl;
@@ -28,8 +30,9 @@ class StageFormFieldsTest {
 
     private final WorkflowDefinitionRepository defs = mock(WorkflowDefinitionRepository.class);
     private final WorkflowFieldRuleRepository rules = mock(WorkflowFieldRuleRepository.class);
+    private final WorkflowTransitionRepository moves = mock(WorkflowTransitionRepository.class);
     private final WorkflowDesignerService service =
-            new WorkflowDesignerService(defs, mock(WorkflowTransitionRepository.class), rules, null, null);
+            new WorkflowDesignerService(defs, moves, rules, null, null);
 
     private static final Map<QmsRecordType, QmsRecord> RECORDS = Map.of(
             QmsRecordType.CAPA, new Capa(), QmsRecordType.DEVIATION, new Deviation(),
@@ -77,6 +80,30 @@ class StageFormFieldsTest {
         draft(true);
         assertThatThrownBy(() -> service.saveField(5L, new FieldSetting("PENDING_SITE_HEAD", "comments", true, true)))
                 .hasMessageContaining("active");
+    }
+
+    private static MoveSetting move(String from, String to, boolean off) {
+        return new MoveSetting(from, to, "Go to " + to, null, true, 10, off);
+    }
+
+    @Test
+    void oneSaveAppliesEverythingOrNothing() {
+        draft(false);
+        when(moves.findAllByDefinitionIdOrderBySortOrderAsc(5L)).thenReturn(new ArrayList<>(List.of(
+                WorkflowTransition.builder().fromStatus("DRAFT").toStatus("PENDING_REVIEW").actionLabel("Submit").sortOrder(10).build())));
+        List<String> changes = service.saveContent(5L,
+                List.of(move("DRAFT", "PENDING_REVIEW", true), move("DRAFT", "PENDING_HOD", false)),
+                List.of(new FieldSetting("PENDING_SITE_HEAD", "comments", true, true)));
+        assertThat(changes).hasSize(4).anyMatch(c -> c.contains("turned off")).anyMatch(c -> c.contains("added"))
+                .anyMatch(c -> c.contains("comments: required"));
+
+        assertThatThrownBy(() -> service.saveContent(5L, List.of(move("DRAFT", "PENDING_REVIEW", true)), List.of()))
+                .hasMessageContaining("at least one button");
+        assertThatThrownBy(() -> service.saveContent(5L,
+                List.of(move("DRAFT", "PENDING_HOD", false), move("DRAFT", "PENDING_HOD", false)), List.of()))
+                .hasMessageContaining("two buttons");
+        assertThatThrownBy(() -> service.saveContent(5L, List.of(move("DRAFT", "PENDING_INVESTIGATION", false)), List.of()))
+                .hasMessageContaining("statuses used by");
     }
 
     @Test

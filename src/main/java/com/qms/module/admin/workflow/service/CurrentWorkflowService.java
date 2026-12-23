@@ -185,7 +185,31 @@ public class CurrentWorkflowService {
         return stale ? generated : text;
     }
 
-    /** New draft holding a copy of the live workflow, ready to edit. */
+    /** Everything the designer sends when the admin presses Save. id null = a new version. */
+    public record DraftRequest(Long id, String recordType, String name, String narrative,
+                               List<WorkflowDesignerService.MoveSetting> moves,
+                               List<WorkflowDesignerService.FieldSetting> fields) {}
+
+    public record SavedDraft(Long id, String recordType, Integer version, String name, List<String> changes) {
+        /** The audit trail reads the id through this. */
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public Long getId() { return id; }
+    }
+
+    /** One save, one signature: creates the version if it is new and applies every change together. */
+    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.UPDATE,
+             module = com.qms.common.enums.AuditModule.SYSTEM,
+             entityType = "WorkflowDefinition", description = "Workflow draft saved")
+    @Transactional
+    public SavedDraft saveDraft(DraftRequest req) {
+        WorkflowDefinition draft = req.id() != null ? designer.get(req.id())
+                : draftFromCurrent(WorkflowDefinition.builder().recordType(req.recordType())
+                        .name(req.name()).narrative(req.narrative()).build());
+        List<String> changes = designer.saveContent(draft.getId(), req.moves(), req.fields());
+        return new SavedDraft(draft.getId(), draft.getRecordType(), draft.getVersion(), draft.getName(), changes);
+    }
+
+    /** New draft holding a copy of the live workflow. */
     @Transactional
     public WorkflowDefinition draftFromCurrent(WorkflowDefinition req) {
         CurrentWorkflow live = current(req.getRecordType());

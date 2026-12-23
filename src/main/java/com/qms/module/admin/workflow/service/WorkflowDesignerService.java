@@ -204,10 +204,6 @@ public class WorkflowDesignerService {
 
     public record FieldSetting(String status, String fieldKey, boolean visible, boolean required) {}
 
-    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.UPDATE,
-             module = com.qms.common.enums.AuditModule.SYSTEM,
-             entityType = "WorkflowFieldRule", entityIdArgIndex = 0,
-             description = "Workflow form field setting changed")
     @Transactional
     public WorkflowFieldRule saveField(Long definitionId, FieldSetting req) {
         WorkflowDefinition def = get(definitionId);
@@ -247,81 +243,89 @@ public class WorkflowDesignerService {
                 .toList());
     }
 
-    // ── Transitions ──
+    // ── Saving a draft ──
 
+    /** One button of a step. A step has at most one button to each other step. */
+    public record MoveSetting(String fromStatus, String toStatus, String actionLabel, String roleGate,
+                              boolean requireEsign, Integer sortOrder, boolean disabled) {}
+
+    /**
+     * Applies all changes made in the designer to a draft: every one is saved, or none.
+     * Buttons are never deleted; one that is switched off stays listed and is ignored by records.
+     *
+     * @return what changed, in words, for the audit trail
+     */
     @Transactional
-    public WorkflowTransition saveTransition(Long definitionId, WorkflowTransition req) {
+    public List<String> saveContent(Long definitionId, List<MoveSetting> moves, List<FieldSetting> fields) {
         WorkflowDefinition def = get(definitionId);
         if (def.isActive()) {
-            throw AppException.badRequest("Cannot edit transitions on an active definition. Draft a new version first.");
+            throw AppException.badRequest("Cannot edit an active workflow. Draft a new version first.");
         }
-        requireKnownMove(def.getRecordType(), req);
-        boolean taken = txRepo.findAllByDefinitionIdOrderBySortOrderAsc(definitionId).stream()
-                .anyMatch(t -> !t.getId().equals(req.getId())
-                        && t.getFromStatus().equals(req.getFromStatus())
-                        && t.getToStatus().equals(req.getToStatus()));
-        if (taken) {
-            throw AppException.badRequest("This version already has a transition between these two statuses. "
-                    + "Edit it, or enable it if it is disabled.");
+        Map<String, WorkflowTransition> rows = new LinkedHashMap<>();
+        transitions(definitionId).forEach(t -> rows.put(t.getFromStatus() + ">" + t.getToStatus(), t));
+        List<String> changes = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+
+        for (MoveSetting m : moves == null ? List.<MoveSetting>of() : moves) {
+            requireKnownMove(def.getRecordType(), m);
+            String key = m.fromStatus() + ">" + m.toStatus();
+            if (!seen.add(key)) {
+                throw AppException.badRequest("There are two buttons from " + m.fromStatus() + " to " + m.toStatus() + ".");
+            }
+            WorkflowTransition row = rows.get(key);
+            String label = m.actionLabel().trim();
+            String gate = m.roleGate() == null || m.roleGate().isBlank() ? null : m.roleGate().trim();
+            String at = m.fromStatus() + " to " + m.toStatus() + ": ";
+            if (row == null) {
+                row = WorkflowTransition.builder().definitionId(definitionId)
+                        .fromStatus(m.fromStatus()).toStatus(m.toStatus()).build();
+                rows.put(key, row);
+                changes.add(at + "button \"" + label + "\" added");
+            } else {
+                if (!label.equals(row.getActionLabel())) {
+                    changes.add(at + "button \"" + row.getActionLabel() + "\" renamed \"" + label + "\"");
+                }
+                String oldGate = row.getRoleGate() == null || row.getRoleGate().isBlank() ? null : row.getRoleGate();
+                if (!Objects.equals(oldGate, gate)) changes.add(at + "extra role " + oldGate + " changed to " + gate);
+                if (m.disabled() != Boolean.TRUE.equals(row.getIsDeleted())) {
+                    changes.add(at + "button turned " + (m.disabled() ? "off" : "on"));
+                }
+                if (m.sortOrder() != null && !m.sortOrder().equals(row.getSortOrder())) changes.add(at + "order changed");
+            }
+            row.setActionLabel(label);
+            row.setRoleGate(gate);
+            row.setRequireEsign(m.requireEsign());
+            row.setSortOrder(m.sortOrder() == null ? 0 : m.sortOrder());
+            row.setIsDeleted(m.disabled());
         }
-        WorkflowTransition row = req.getId() == null ? new WorkflowTransition()
-                : txRepo.findById(req.getId())
-                        .orElseThrow(() -> AppException.notFound("WorkflowTransition", req.getId()));
-        if (row.getId() != null && !definitionId.equals(row.getDefinitionId())) {
-            throw AppException.badRequest("That transition belongs to another workflow version.");
+        rows.values().stream().map(WorkflowTransition::getFromStatus).distinct().forEach(from -> {
+            if (rows.values().stream().allMatch(t -> !t.getFromStatus().equals(from)
+                    || Boolean.TRUE.equals(t.getIsDeleted()))) {
+                throw AppException.badRequest("Every step needs at least one button that is on: " + from + ".");
+            }
+        });
+        txRepo.saveAll(rows.values());
+
+        for (FieldSetting f : fields == null ? List.<FieldSetting>of() : fields) {
+            saveField(definitionId, f);
+            changes.add(f.status() + " field " + f.fieldKey() + ": "
+                    + (!f.visible() ? "hidden" : f.required() ? "required" : "optional"));
         }
-        row.setDefinitionId(definitionId);
-        row.setFromStatus(req.getFromStatus());
-        row.setToStatus(req.getToStatus());
-        row.setActionLabel(req.getActionLabel());
-        row.setRoleGate(req.getRoleGate());
-        row.setExpression(req.getExpression());
-        row.setRequireEsign(req.isRequireEsign());
-        row.setSortOrder(req.getSortOrder() == null ? 0 : req.getSortOrder());
-        return txRepo.save(row);
+        return changes;
     }
 
     /** Only statuses this record type really uses: anything else would strand records. */
-    private static void requireKnownMove(String recordType, WorkflowTransition req) {
-        if (req.getActionLabel() == null || req.getActionLabel().isBlank()) {
-            throw AppException.badRequest("Action label is required.");
+    private static void requireKnownMove(String recordType, MoveSetting req) {
+        if (req.actionLabel() == null || req.actionLabel().isBlank()) {
+            throw AppException.badRequest("Every button needs a name.");
         }
         List<String> known = com.qms.module.qms.common.workflow.WorkflowTransition
-                .statuses(com.qms.common.enums.QmsRecordType.valueOf(recordType)).stream().map(Enum::name).toList();
-        if (!known.contains(req.getFromStatus()) || !known.contains(req.getToStatus())) {
+                .statuses(QmsRecordType.valueOf(recordType)).stream().map(Enum::name).toList();
+        if (!known.contains(req.fromStatus()) || !known.contains(req.toStatus())) {
             throw AppException.badRequest("From and To must be statuses used by " + recordType + ": " + known + ".");
         }
-        if (req.getFromStatus().equals(req.getToStatus())) {
-            throw AppException.badRequest("From and To must differ.");
+        if (req.fromStatus().equals(req.toStatus())) {
+            throw AppException.badRequest("A button must go to another step.");
         }
-    }
-
-    /**
-     * Transitions are never deleted: a disabled transition stays in the
-     * designer and is ignored at runtime. Only draft definitions can change.
-     */
-    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.DISABLE,
-             module = com.qms.common.enums.AuditModule.SYSTEM,
-             entityType = "WorkflowTransition", entityIdArgIndex = 0, captureNewValue = false,
-             description = "Workflow transition disabled")
-    @Transactional
-    public void disableTransition(Long id) { setTransitionDisabled(id, true); }
-
-    @com.qms.module.audit.annotation.Audited(action = com.qms.common.enums.AuditAction.ENABLE,
-             module = com.qms.common.enums.AuditModule.SYSTEM,
-             entityType = "WorkflowTransition", entityIdArgIndex = 0, captureNewValue = false,
-             description = "Workflow transition enabled")
-    @Transactional
-    public void enableTransition(Long id) { setTransitionDisabled(id, false); }
-
-    private void setTransitionDisabled(Long id, boolean disabled) {
-        WorkflowTransition t = txRepo.findById(id)
-                .orElseThrow(() -> AppException.notFound("WorkflowTransition", id));
-        WorkflowDefinition def = get(t.getDefinitionId());
-        if (def.isActive()) {
-            throw AppException.badRequest("Cannot change transitions on an active definition. Draft a new version first.");
-        }
-        t.setIsDeleted(disabled);
-        txRepo.save(t);
     }
 }
