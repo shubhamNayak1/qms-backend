@@ -127,6 +127,25 @@ public class WorkflowDesignerService {
         return defRepo.save(def);
     }
 
+    /**
+     * Go back to the built-in workflow: the active version is switched off,
+     * not removed, and can be activated again. Signed like an activation,
+     * because it re-routes every live record of the type in the same way.
+     */
+    @Transactional
+    public void useBuiltIn(String recordType, String signaturePassword, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw AppException.badRequest("A reason is required to go back to the built-in workflow.");
+        }
+        WorkflowDefinition active = activeFor(recordType).orElseThrow(() ->
+                AppException.badRequest("The built-in workflow is already in use for " + recordType + "."));
+        esignatureService.require(signaturePassword, "WORKFLOW_ACTIVATE",
+                "WORKFLOW", active.getId(), active.getRecordType() + "·v" + active.getVersion(),
+                "WORKFLOW_USE_BUILT_IN", "built-in", reason);
+        active.setActive(false);
+        defRepo.save(active);
+    }
+
     // ── Transitions ──
 
     @Transactional

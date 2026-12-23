@@ -67,6 +67,18 @@ public class WorkflowDesignerController {
         return ApiResponse.ok(service.activate(id, signaturePassword, reason));
     }
 
+    @PostMapping("/current/{recordType}/use-built-in")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Operation(summary = "Switch off the active version so the built-in workflow applies again. "
+                       + "Requires signaturePassword + reason (Part-11 attestation).")
+    public ResponseEntity<ApiResponse<Void>> useBuiltIn(
+            @PathVariable String recordType,
+            @RequestParam String signaturePassword,
+            @RequestParam String reason) {
+        service.useBuiltIn(recordType, signaturePassword, reason);
+        return ApiResponse.ok("Built-in workflow is in use", null);
+    }
+
     @GetMapping("/{id}/transitions")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<WorkflowTransition>>> transitions(@PathVariable Long id) {
