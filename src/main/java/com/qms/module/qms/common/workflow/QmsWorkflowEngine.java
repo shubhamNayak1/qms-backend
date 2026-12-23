@@ -3,6 +3,7 @@ package com.qms.module.qms.common.workflow;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.qms.common.enums.QmsRecordType;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
 import com.qms.common.util.HtmlSanitizer;
@@ -473,6 +474,48 @@ public class QmsWorkflowEngine {
     }
 
     /**
+     * A record's fields may be changed only by whoever is working on it now:
+     * the raiser while it is a draft (or was rejected), afterwards the person
+     * responsible for the current stage, or for sending it on from there.
+     */
+    public void requireCanEdit(QmsRecord record) {
+        recordGuard.requireNotSystemAccount();
+        QmsStatus at = record.getStatus();
+        QmsRecordType type = record.getRecordType();
+        if (at == QmsStatus.CLOSED || at == QmsStatus.CANCELLED || at == QmsStatus.DEVIATION_SPAWNED
+                || at.name().startsWith("EFFECTIVENESS_")) {
+            throw AppException.forbidden("This record is finished, so it can no longer be edited.");
+        }
+        java.util.Optional<QmsStatus> next = workflowRules.primaryApprovalTarget(type, at);
+
+        if (at == QmsStatus.DRAFT || at == QmsStatus.REJECTED || at == QmsStatus.REOPENED) {
+            Long me = orgSecurity.currentUser().map(u -> u.getId()).orElse(null);
+            if (me != null && (me.equals(record.getRaisedById()) || me.equals(record.getAssignedToId()))) return;
+            // Records from before the raiser was stored: their department head.
+            if (record.getRaisedById() == null && orgSecurity.isCurrentUserHodOf(record.getDepartmentId())) return;
+            // An edited workflow may hand the first step to a reviewer.
+            if (at == QmsStatus.DRAFT && next.map(to -> canSendOn(record, to)).orElse(false)) return;
+            throw AppException.forbidden("Only the person who raised this record can edit it at this stage.");
+        }
+
+        WorkflowPosition owner = WorkflowPosition.requiredFor(type, at, QmsStatus.REJECTED);
+        if (owner != null && holds(owner, record)) return;
+        // The verification form belongs to the originating department's HOD.
+        if (at == QmsStatus.PENDING_VERIFICATION && type != QmsRecordType.CHANGE_CONTROL
+                && holds(WorkflowPosition.HOD_OF_RECORD_DEPT, record)) return;
+        // The form is saved together with the move, so whoever may send it on may save it.
+        if (next.map(to -> canSendOn(record, to)).orElse(false)) return;
+        if (workflowRules.isAllowed(type, at, QmsStatus.PENDING_SITE_HEAD)
+                && canSendOn(record, QmsStatus.PENDING_SITE_HEAD)) return;
+        throw AppException.forbidden("Only the person responsible for the current stage can edit this record.");
+    }
+
+    private boolean canSendOn(QmsRecord record, QmsStatus to) {
+        WorkflowPosition p = WorkflowPosition.requiredFor(record.getRecordType(), record.getStatus(), to);
+        return p != null && p != WorkflowPosition.ANY_INITIATOR && holds(p, record);
+    }
+
+    /**
      * Approve — advances to the canonical next step for this module.
      * For optional branches, callers must use transition() with an explicit targetStatus.
      */
@@ -653,7 +696,25 @@ public class QmsWorkflowEngine {
         // SUPER_ADMIN no longer bypasses positional checks: the system account
         // is blocked from QMS transitions entirely (see requireNotSystemAccount).
 
-        boolean ok = switch (required) {
+        boolean ok = holds(required, record);
+
+        if (!ok && WorkflowPosition.isReopen(from, target)) {
+            throw AppException.forbidden("Only Head QA can reopen this record.");
+        }
+        if (!ok && target == QmsStatus.REJECTED) {
+            throw AppException.forbidden(
+                    "Only the person responsible for the current stage can reject this record. Required: " + required);
+        }
+        if (!ok) {
+            throw AppException.forbidden(
+                    "Your role does not permit moving this record to " + target +
+                    ". Required: " + required);
+        }
+    }
+
+    /** Does the signed-in user hold this position for this record? */
+    private boolean holds(WorkflowPosition required, QmsRecord record) {
+        return switch (required) {
             case ANY_INITIATOR          -> orgSecurity.currentUser().isPresent();
             case DEPT_REVIEWER_OF_RECORD_DEPT ->
                 orgSecurity.isCurrentUserDeptReviewerOf(record.getDepartmentId());
@@ -678,19 +739,6 @@ public class QmsWorkflowEngine {
             case RA                     -> orgSecurity.isCurrentUserRa();
             case SITE_HEAD              -> orgSecurity.isCurrentUserSiteHead();
         };
-
-        if (!ok && WorkflowPosition.isReopen(from, target)) {
-            throw AppException.forbidden("Only Head QA can reopen this record.");
-        }
-        if (!ok && target == QmsStatus.REJECTED) {
-            throw AppException.forbidden(
-                    "Only the person responsible for the current stage can reject this record. Required: " + required);
-        }
-        if (!ok) {
-            throw AppException.forbidden(
-                    "Your role does not permit moving this record to " + target +
-                    ". Required: " + required);
-        }
     }
 
     /**

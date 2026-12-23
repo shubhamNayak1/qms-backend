@@ -124,6 +124,7 @@ public class CapaService {
     @Transactional
     public CapaResponse update(Long id, CapaRequest req) {
         Capa capa = findById(id);
+        workflowEngine.requireCanEdit(capa);
         java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(capa));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(capa)))
@@ -295,6 +296,7 @@ public class CapaService {
              description = "CAPA effectiveness verdict recorded (legacy single-shot path)")
     @Transactional
     public CapaResponse recordEffectiveness(Long id, EffectivenessRequest req) {
+        recordGuard.requireQa("record the effectiveness result");
         Capa capa = findById(id);
         if (capa.getStatus() != QmsStatus.CLOSED) {
             throw AppException.badRequest("Effectiveness can only be recorded for CLOSED CAPAs");
@@ -327,6 +329,7 @@ public class CapaService {
     @Transactional
     public CapaResponse recategorize(Long id, String newCategory, String reason) {
         Capa capa = findById(id);
+        workflowEngine.requireCanEdit(capa);
         if (capa.isTerminal()) {
             throw AppException.badRequest("Cannot re-categorise a " + capa.getStatus() + " CAPA");
         }

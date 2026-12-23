@@ -109,6 +109,7 @@ public class DeviationService {
     @Transactional
     public DeviationResponse update(Long id, DeviationRequest req) {
         Deviation d = findById(id);
+        workflowEngine.requireCanEdit(d);
         java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(d));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(d)))
@@ -412,6 +413,7 @@ public class DeviationService {
     @Transactional
     public DeviationResponse completeInvestigationPhase(Long id, String phase, String narrative) {
         Deviation d = findById(id);
+        workflowEngine.requireCanEdit(d);
         if (d.isTerminal()) {
             throw AppException.badRequest("Cannot edit investigation on a " + d.getStatus() + " Deviation");
         }

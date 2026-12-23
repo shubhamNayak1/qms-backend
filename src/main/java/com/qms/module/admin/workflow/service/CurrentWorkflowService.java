@@ -68,6 +68,7 @@ public class CurrentWorkflowService {
     private final WorkflowRuleResolver         rules;
     private final WorkflowTransitionRepository txRepo;
     private final QmsWorkflowEngine            engine;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
 
     /** FORWARD = what "Approve" does; OPTION = another way on; BACK / REJECT / CANCEL as named. */
     public enum MoveKind { FORWARD, OPTION, BACK, REJECT, CANCEL }
@@ -120,7 +121,8 @@ public class CurrentWorkflowService {
      */
     public record RecordWorkflow(String source, Integer version, boolean nextChanged,
                                  List<RouteStage> route, List<ScreenMove> moves,
-                                 boolean canReopen, boolean canReject) {}
+                                 boolean canReopen, boolean canReject,
+                                 boolean headQa, boolean qa) {}
 
     @Transactional(readOnly = true)
     public RecordWorkflow forRecord(QmsRecord record) {
@@ -141,7 +143,8 @@ public class CurrentWorkflowService {
         return new RecordWorkflow(live.source(), live.version(), !next.equals(builtIn),
                 route(live), moves,
                 at == CLOSED && engine.canMove(record, DRAFT),
-                engine.canMove(record, REJECTED));
+                engine.canMove(record, REJECTED),
+                recordGuard.isHeadQa(), recordGuard.isQa());
     }
 
     /** Main route plus the side stages it can go on to, each placed after the stage that leads to it. */

@@ -45,15 +45,36 @@ public class QmsRecordGuard {
     private final ObjectMapper           objectMapper;
 
     public void requireNotSystemAccount() {
-        boolean system = orgSecurity.isSuperAdmin()
-                || orgSecurity.currentUser()
-                              .map(u -> Boolean.TRUE.equals(u.getIsSystem()))
-                              .orElse(false);
-        if (system) {
+        if (isSystemAccount()) {
             throw AppException.forbidden(
                     "The system administrator account can't create, review or approve QMS records. "
                   + "Sign in as a user with the required role (initiator, HOD, QA reviewer or Head QA).");
         }
+    }
+
+    private boolean isSystemAccount() {
+        return orgSecurity.isSuperAdmin()
+                || orgSecurity.currentUser().map(u -> Boolean.TRUE.equals(u.getIsSystem())).orElse(false);
+    }
+
+    public boolean isHeadQa() {
+        return !isSystemAccount() && orgSecurity.isCurrentUserQaHead();
+    }
+
+    /** QA reviewer or Head QA. */
+    public boolean isQa() {
+        return !isSystemAccount()
+                && (orgSecurity.isCurrentUserQaReviewer() || orgSecurity.isCurrentUserQaHead());
+    }
+
+    /** @param action completes "Only Head QA can …" */
+    public void requireHeadQa(String action) {
+        if (!isHeadQa()) throw AppException.forbidden("Only Head QA can " + action + ".");
+    }
+
+    /** @param action completes "Only a QA reviewer or Head QA can …" */
+    public void requireQa(String action) {
+        if (!isQa()) throw AppException.forbidden("Only a QA reviewer or Head QA can " + action + ".");
     }
 
     /** Records who raised the record; used for send-back routing and independent review. */

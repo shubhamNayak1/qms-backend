@@ -62,7 +62,13 @@ public enum WorkflowPosition {
         REQUIRED.put(QmsStatus.PENDING_INVESTIGATION,   QA_REVIEWER);
         REQUIRED.put(QmsStatus.PENDING_VERIFICATION,    QA_REVIEWER);
         REQUIRED.put(QmsStatus.CLOSED,                  QA_HEAD);
-        // DRAFT, CANCELLED, REJECTED, REOPENED, PENDING_ATTACHMENTS,
+        // Accepting (or bouncing) an effectiveness check is QA's call.
+        REQUIRED.put(QmsStatus.EFFECTIVENESS_PENDING,   QA_REVIEWER);
+        REQUIRED.put(QmsStatus.EFFECTIVENESS_VERIFIED,  QA_REVIEWER);
+        // Normally reached from Head QA approval (see requiredFor); this covers
+        // an edited workflow that sends another stage here.
+        REQUIRED.put(QmsStatus.PENDING_ATTACHMENTS,     QA_REVIEWER);
+        // DRAFT, CANCELLED, REJECTED, REOPENED,
         // PENDING_CUSTOMER_COMMENT — left unrestricted so the existing
         // graph rules govern them. SUPER_ADMIN can always force-move.
     }
@@ -100,6 +106,8 @@ public enum WorkflowPosition {
         }
         // Bringing a finished record back to life is Head QA's decision.
         if (isReopen(from, to)) return QA_HEAD;
+        // Nothing leaves Head QA approval without Head QA, whatever the next stage is.
+        if (from == QmsStatus.PENDING_HEAD_QA) return QA_HEAD;
         // Only the person at the current stage may reject.
         if (to == QmsStatus.REJECTED) {
             return switch (from) {

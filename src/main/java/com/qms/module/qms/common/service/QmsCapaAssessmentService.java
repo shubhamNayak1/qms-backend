@@ -48,6 +48,7 @@ import java.util.List;
 public class QmsCapaAssessmentService {
 
     private final QmsCapaAssessmentRepository assessmentRepository;
+    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final CapaRepository              capaRepository;
     private final OrgSecurityService          orgSecurity;
     // Phase 4 Stage 7H — EC 12-point questionnaire completeness gate.
@@ -161,6 +162,7 @@ public class QmsCapaAssessmentService {
              description = "QA Reviewer decided a CAPA effectiveness cycle")
     @Transactional
     public QmsCapaAssessmentResponse review(Long rowId, QmsCapaAssessmentReviewRequest req) {
+        recordGuard.requireQa("accept or reject an effectiveness check");
         QmsCapaAssessment row = requireRow(rowId);
         if (!"SUBMITTED".equalsIgnoreCase(row.getStatus())) {
             throw AppException.badRequest("Only SUBMITTED rows can be reviewed; this row is "

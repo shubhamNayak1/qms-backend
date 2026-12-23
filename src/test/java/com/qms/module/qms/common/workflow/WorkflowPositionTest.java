@@ -24,4 +24,22 @@ class WorkflowPositionTest {
         assertThat(WorkflowPosition.requiredFor(type, CANCELLED, DRAFT)).isEqualTo(WorkflowPosition.QA_HEAD);
         assertThat(WorkflowPosition.requiredFor(type, PENDING_HOD, REJECTED)).isEqualTo(WorkflowPosition.HOD_OF_RECORD_DEPT);
     }
+
+    @ParameterizedTest
+    @EnumSource(value = QmsRecordType.class,
+            names = {"CAPA", "DEVIATION", "INCIDENT", "MARKET_COMPLAINT", "CHANGE_CONTROL"})
+    void nothingLeavesHeadQaApprovalWithoutHeadQa(QmsRecordType type) {
+        for (QmsStatus to : WorkflowTransition.allowedFrom(type, PENDING_HEAD_QA)) {
+            assertThat(WorkflowPosition.requiredFor(type, PENDING_HEAD_QA, to)).as("to " + to)
+                    .isEqualTo(WorkflowPosition.QA_HEAD);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void acceptingAnEffectivenessCheckNeedsQa() {
+        assertThat(WorkflowPosition.requiredFor(QmsRecordType.CAPA, EFFECTIVENESS_PENDING, EFFECTIVENESS_VERIFIED))
+                .isEqualTo(WorkflowPosition.QA_REVIEWER);
+        assertThat(WorkflowPosition.requiredFor(QmsRecordType.CAPA, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED))
+                .isEqualTo(WorkflowPosition.QA_REVIEWER);
+    }
 }

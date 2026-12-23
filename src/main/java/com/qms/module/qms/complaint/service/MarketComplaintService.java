@@ -107,6 +107,7 @@ public class MarketComplaintService {
     @Transactional
     public MarketComplaintResponse update(Long id, MarketComplaintRequest req) {
         MarketComplaint mc = findById(id);
+        workflowEngine.requireCanEdit(mc);
         java.util.Map<String, Object> auditBefore = recordGuard.snapshot(toResponse(mc));
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(mc)))

@@ -26,7 +26,8 @@ class CurrentWorkflowServiceTest {
     private final WorkflowRuleResolver rules = new WorkflowRuleResolver(designer);
     private final com.qms.module.qms.common.workflow.QmsWorkflowEngine engine =
             mock(com.qms.module.qms.common.workflow.QmsWorkflowEngine.class);
-    private final CurrentWorkflowService service = new CurrentWorkflowService(designer, rules, txRepo, engine);
+    private final CurrentWorkflowService service = new CurrentWorkflowService(designer, rules, txRepo, engine,
+            mock(com.qms.module.qms.common.service.QmsRecordGuard.class));
 
     /** Rows of the active version; empty means the built-in flow is live. */
     private final List<WorkflowTransition> active = new ArrayList<>();
