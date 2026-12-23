@@ -115,7 +115,8 @@ public class WorkflowDesignerService {
         defRepo.findFirstByRecordTypeAndActiveTrueAndIsDeletedFalse(def.getRecordType())
                 .ifPresent(prev -> {
                     prev.setActive(false);
-                    defRepo.save(prev);
+                    // Written first: the database allows one active version per record type.
+                    defRepo.saveAndFlush(prev);
                 });
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
@@ -134,9 +135,21 @@ public class WorkflowDesignerService {
         if (def.isActive()) {
             throw AppException.badRequest("Cannot edit transitions on an active definition. Draft a new version first.");
         }
+        requireKnownMove(def.getRecordType(), req);
+        boolean taken = txRepo.findAllByDefinitionIdOrderBySortOrderAsc(definitionId).stream()
+                .anyMatch(t -> !t.getId().equals(req.getId())
+                        && t.getFromStatus().equals(req.getFromStatus())
+                        && t.getToStatus().equals(req.getToStatus()));
+        if (taken) {
+            throw AppException.badRequest("This version already has a transition between these two statuses. "
+                    + "Edit it, or enable it if it is disabled.");
+        }
         WorkflowTransition row = req.getId() == null ? new WorkflowTransition()
                 : txRepo.findById(req.getId())
                         .orElseThrow(() -> AppException.notFound("WorkflowTransition", req.getId()));
+        if (row.getId() != null && !definitionId.equals(row.getDefinitionId())) {
+            throw AppException.badRequest("That transition belongs to another workflow version.");
+        }
         row.setDefinitionId(definitionId);
         row.setFromStatus(req.getFromStatus());
         row.setToStatus(req.getToStatus());
@@ -146,6 +159,21 @@ public class WorkflowDesignerService {
         row.setRequireEsign(req.isRequireEsign());
         row.setSortOrder(req.getSortOrder() == null ? 0 : req.getSortOrder());
         return txRepo.save(row);
+    }
+
+    /** Only statuses this record type really uses: anything else would strand records. */
+    private static void requireKnownMove(String recordType, WorkflowTransition req) {
+        if (req.getActionLabel() == null || req.getActionLabel().isBlank()) {
+            throw AppException.badRequest("Action label is required.");
+        }
+        List<String> known = com.qms.module.qms.common.workflow.WorkflowTransition
+                .statuses(com.qms.common.enums.QmsRecordType.valueOf(recordType)).stream().map(Enum::name).toList();
+        if (!known.contains(req.getFromStatus()) || !known.contains(req.getToStatus())) {
+            throw AppException.badRequest("From and To must be statuses used by " + recordType + ": " + known + ".");
+        }
+        if (req.getFromStatus().equals(req.getToStatus())) {
+            throw AppException.badRequest("From and To must differ.");
+        }
     }
 
     /**

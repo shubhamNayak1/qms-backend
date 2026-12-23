@@ -1,0 +1,205 @@
+package com.qms.module.admin.workflow.service;
+
+import com.qms.common.enums.QmsRecordType;
+import com.qms.common.enums.QmsStatus;
+import com.qms.common.exception.AppException;
+import com.qms.module.admin.workflow.entity.WorkflowDefinition;
+import com.qms.module.admin.workflow.entity.WorkflowTransition;
+import com.qms.module.admin.workflow.repository.WorkflowTransitionRepository;
+import com.qms.module.qms.common.workflow.WorkflowPosition;
+import com.qms.module.qms.common.workflow.WorkflowRuleResolver;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.*;
+
+import static com.qms.common.enums.QmsStatus.*;
+
+/**
+ * Describes the workflow that is live right now for a record type, whether it
+ * comes from an active designer version or from the built-in graph, and starts
+ * new drafts as a copy of it so an admin edits the real flow rather than an
+ * empty page.
+ */
+@Service
+@RequiredArgsConstructor
+public class CurrentWorkflowService {
+
+    /** Record types that move through the QMS workflow engine. */
+    private static final Set<QmsRecordType> SUPPORTED = EnumSet.of(
+            QmsRecordType.CAPA, QmsRecordType.DEVIATION, QmsRecordType.INCIDENT,
+            QmsRecordType.MARKET_COMPLAINT, QmsRecordType.CHANGE_CONTROL);
+
+    /** Reading order of the stages, first to last. */
+    private static final List<QmsStatus> ORDER = List.of(
+            DRAFT, PENDING_REVIEW, PENDING_HOD, PENDING_QA_REVIEW, PENDING_INVESTIGATION,
+            PENDING_DEPT_COMMENT, PENDING_RA_REVIEW, PENDING_CUSTOMER_COMMENT, PENDING_SITE_HEAD,
+            PENDING_HEAD_QA, PENDING_ATTACHMENTS, PENDING_VERIFICATION, PENDING_VERIFICATION_REVIEW,
+            CLOSED, EFFECTIVENESS_PENDING, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED,
+            DEVIATION_SPAWNED, REJECTED, REOPENED, CANCELLED);
+
+    private static final Map<QmsStatus, String> NAMES = Map.ofEntries(
+            Map.entry(DRAFT, "Draft"),
+            Map.entry(PENDING_REVIEW, "peer review"),
+            Map.entry(PENDING_HOD, "HOD assessment"),
+            Map.entry(PENDING_QA_REVIEW, "QA evaluation"),
+            Map.entry(PENDING_INVESTIGATION, "QA investigation"),
+            Map.entry(PENDING_DEPT_COMMENT, "dept comments"),
+            Map.entry(PENDING_RA_REVIEW, "RA evaluation"),
+            Map.entry(PENDING_CUSTOMER_COMMENT, "customer comment"),
+            Map.entry(PENDING_SITE_HEAD, "Site Head"),
+            Map.entry(PENDING_HEAD_QA, "Head QA approval"),
+            Map.entry(PENDING_ATTACHMENTS, "dept attachments"),
+            Map.entry(PENDING_VERIFICATION, "verification"),
+            Map.entry(PENDING_VERIFICATION_REVIEW, "verification review"),
+            Map.entry(EFFECTIVENESS_PENDING, "effectiveness check"),
+            Map.entry(EFFECTIVENESS_REVIEW, "effectiveness review"),
+            Map.entry(EFFECTIVENESS_VERIFIED, "effectiveness verified"));
+
+    private final WorkflowDesignerService      designer;
+    private final WorkflowRuleResolver         rules;
+    private final WorkflowTransitionRepository txRepo;
+
+    /** FORWARD = what "Approve" does; OPTION = another way on; BACK / REJECT / CANCEL as named. */
+    public enum MoveKind { FORWARD, OPTION, BACK, REJECT, CANCEL }
+
+    public record Move(String toStatus, String actionLabel, MoveKind kind,
+                       String performedBy, String roleGate, boolean requireEsign) {}
+
+    public record Stage(String status, String source, List<Move> moves) {}
+
+    public record CurrentWorkflow(String recordType, String source, Long definitionId, Integer version,
+                                  String name, LocalDateTime activatedAt, String activatedByName,
+                                  List<String> mainPath, List<Stage> stages) {}
+
+    @Transactional(readOnly = true)
+    public CurrentWorkflow current(String recordType) {
+        QmsRecordType type = parse(recordType);
+        WorkflowDefinition active = designer.activeFor(type.name()).orElse(null);
+
+        List<Stage> stages = new ArrayList<>();
+        for (QmsStatus from : statuses(type)) {
+            stages.add(new Stage(from.name(), rules.effectiveSource(type, from).name(), moves(type, from)));
+        }
+
+        List<String> path = new ArrayList<>();
+        QmsStatus at = DRAFT;
+        while (at != null && !path.contains(at.name())) {
+            path.add(at.name());
+            at = at == CLOSED ? null : rules.primaryApprovalTarget(type, at).orElse(null);
+        }
+
+        return new CurrentWorkflow(type.name(), active == null ? "BUILT_IN" : "CUSTOM",
+                active == null ? null : active.getId(),
+                active == null ? null : active.getVersion(),
+                active == null ? null : active.getName(),
+                active == null ? null : active.getActivatedAt(),
+                active == null ? null : active.getActivatedByName(),
+                path, stages);
+    }
+
+    /** New draft holding a copy of the live workflow, ready to edit. */
+    @Transactional
+    public WorkflowDefinition draftFromCurrent(WorkflowDefinition req) {
+        CurrentWorkflow live = current(req.getRecordType());
+        WorkflowDefinition draft = designer.createDraft(req);
+        List<WorkflowTransition> rows = new ArrayList<>();
+        int order = 0;
+        for (Stage stage : live.stages()) {
+            for (Move m : stage.moves()) {
+                order += 10;
+                rows.add(WorkflowTransition.builder()
+                        .definitionId(draft.getId())
+                        .fromStatus(stage.status()).toStatus(m.toStatus())
+                        .actionLabel(m.actionLabel()).roleGate(m.roleGate())
+                        .expression(storedExpression(live.recordType(), stage.status(), m.toStatus()))
+                        .requireEsign(m.requireEsign()).sortOrder(order)
+                        .build());
+            }
+        }
+        txRepo.saveAll(rows);
+        return draft;
+    }
+
+    // ── Helpers ──
+
+    private String storedExpression(String type, String from, String to) {
+        return rules.findStoreTransition(QmsRecordType.valueOf(type), QmsStatus.valueOf(from), QmsStatus.valueOf(to))
+                .map(WorkflowTransition::getExpression).orElse(null);
+    }
+
+    private static QmsRecordType parse(String recordType) {
+        return SUPPORTED.stream().filter(t -> t.name().equals(recordType)).findFirst()
+                .orElseThrow(() -> AppException.badRequest("Record type must be one of " + SUPPORTED + "."));
+    }
+
+    private static List<QmsStatus> statuses(QmsRecordType type) {
+        Set<QmsStatus> used = com.qms.module.qms.common.workflow.WorkflowTransition.statuses(type);
+        return ORDER.stream().filter(used::contains).toList();
+    }
+
+    private List<Move> moves(QmsRecordType type, QmsStatus from) {
+        QmsStatus primary = rules.primaryApprovalTarget(type, from).orElse(null);
+        return rules.allowedFrom(type, from).stream()
+                .map(to -> move(type, from, to, to == primary))
+                // The forward move comes first: the engine relies on that order in a stored workflow.
+                .sorted(Comparator.comparing(Move::kind)
+                        .thenComparing(m -> ORDER.indexOf(QmsStatus.valueOf(m.toStatus()))))
+                .toList();
+    }
+
+    private Move move(QmsRecordType type, QmsStatus from, QmsStatus to, boolean primary) {
+        MoveKind kind = primary ? MoveKind.FORWARD
+                : to == CANCELLED ? MoveKind.CANCEL
+                : to == REJECTED ? MoveKind.REJECT
+                : isBack(type, from, to) ? MoveKind.BACK : MoveKind.OPTION;
+        WorkflowTransition stored = rules.findStoreTransition(type, from, to).orElse(null);
+        // The engine lets the person at the current stage send a record back.
+        WorkflowPosition who = WorkflowPosition.requiredFor(type, from, kind == MoveKind.BACK ? DRAFT : to);
+        return new Move(to.name(),
+                stored == null ? label(from, to, kind) : stored.getActionLabel(),
+                kind, describe(who),
+                stored == null ? null : stored.getRoleGate(),
+                stored == null || stored.isRequireEsign());
+    }
+
+    private static boolean isBack(QmsRecordType type, QmsStatus from, QmsStatus to) {
+        if (to == DRAFT) return true;
+        if (to == REOPENED) return false;
+        // Change Control asks the customer after the Site Head, not before.
+        if (type == QmsRecordType.CHANGE_CONTROL && from == PENDING_SITE_HEAD && to == PENDING_CUSTOMER_COMMENT) {
+            return false;
+        }
+        return ORDER.indexOf(to) < ORDER.indexOf(from);
+    }
+
+    private static String label(QmsStatus from, QmsStatus to, MoveKind kind) {
+        if (to == CLOSED) return "Close record";
+        if (to == REOPENED) return "Reopen";
+        if (to == DEVIATION_SPAWNED) return "Hand over to a Deviation";
+        String name = NAMES.getOrDefault(to, to.name());
+        return switch (kind) {
+            case FORWARD -> from == DRAFT ? "Submit for " + name : "Forward to " + name;
+            case OPTION  -> "Route to " + name;
+            case BACK    -> "Send back to " + name;
+            case REJECT  -> "Reject";
+            case CANCEL  -> "Cancel";
+        };
+    }
+
+    private static String describe(WorkflowPosition p) {
+        if (p == null) return "No specific role";
+        return switch (p) {
+            case ANY_INITIATOR                -> "Any user";
+            case DEPT_REVIEWER_OF_RECORD_DEPT -> "Department reviewer";
+            case HOD_OF_RECORD_DEPT           -> "Department HOD";
+            case HOD_OF_COMMENTING_DEPT       -> "Commenting dept HOD or QA";
+            case QA_REVIEWER                  -> "QA reviewer or Head QA";
+            case QA_HEAD                      -> "Head QA";
+            case RA                           -> "RA";
+            case SITE_HEAD                    -> "Site Head";
+        };
+    }
+}

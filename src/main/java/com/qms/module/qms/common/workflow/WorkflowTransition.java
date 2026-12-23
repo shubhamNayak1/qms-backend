@@ -3,6 +3,7 @@ package com.qms.module.qms.common.workflow;
 import com.qms.common.enums.QmsRecordType;
 import com.qms.common.enums.QmsStatus;
 
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
@@ -359,6 +360,11 @@ public final class WorkflowTransition {
             case MARKET_COMPLAINT -> MC_T;
             default               -> Map.of();
         };
+    }
+
+    /** Every status the record type can be in, according to the built-in graph. */
+    public static Set<QmsStatus> statuses(QmsRecordType type) {
+        return Collections.unmodifiableSet(mapFor(type).keySet());
     }
 
     public static boolean isAllowed(QmsRecordType type, QmsStatus from, QmsStatus to) {

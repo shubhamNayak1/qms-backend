@@ -3,6 +3,7 @@ package com.qms.module.admin.workflow.controller;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.admin.workflow.entity.WorkflowDefinition;
 import com.qms.module.admin.workflow.entity.WorkflowTransition;
+import com.qms.module.admin.workflow.service.CurrentWorkflowService;
 import com.qms.module.admin.workflow.service.WorkflowDesignerService;
 import com.qms.common.enums.QmsRecordType;
 import com.qms.common.enums.QmsStatus;
@@ -26,6 +27,7 @@ public class WorkflowDesignerController {
 
     private final WorkflowDesignerService service;
     private final WorkflowRuleResolver    rules;
+    private final CurrentWorkflowService  currentWorkflow;
 
     @GetMapping
     @PreAuthorize("hasRole('SUPER_ADMIN')")
@@ -39,11 +41,19 @@ public class WorkflowDesignerController {
         return ApiResponse.ok(service.get(id));
     }
 
+    @GetMapping("/current/{recordType}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Operation(summary = "The whole workflow that is live for a record type: every stage and its moves, "
+                       + "from the active version or the built-in flow.")
+    public ResponseEntity<ApiResponse<CurrentWorkflowService.CurrentWorkflow>> current(@PathVariable String recordType) {
+        return ApiResponse.ok(currentWorkflow.current(recordType));
+    }
+
     @PostMapping("/drafts")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    @Operation(summary = "Draft a new version for a record type. Auto-increments version.")
+    @Operation(summary = "Draft a new version as a copy of the live workflow. Auto-increments version.")
     public ResponseEntity<ApiResponse<WorkflowDefinition>> draft(@RequestBody WorkflowDefinition req) {
-        return ApiResponse.created("Draft created", service.createDraft(req));
+        return ApiResponse.created("Draft created", currentWorkflow.draftFromCurrent(req));
     }
 
     @PostMapping("/{id}/activate")
