@@ -109,6 +109,14 @@ public class WorkflowRuleResolver {
 
     // ── Store-sourced extras ──
 
+    /** True when the live workflow has this move but an admin turned its button off. */
+    public boolean isSwitchedOff(QmsRecordType type, QmsStatus from, QmsStatus to) {
+        return designer.activeFor(type.name()).map(d -> designer.transitions(d.getId()).stream()
+                .anyMatch(t -> Boolean.TRUE.equals(t.getIsDeleted())
+                        && matchesStatus(t.getFromStatus(), from) && matchesStatus(t.getToStatus(), to)))
+                .orElse(false);
+    }
+
     /** Fields the live workflow requires on top of the built-in mandatory ones. */
     public List<WorkflowDesignerService.StageField> extraRequiredFields(QmsRecordType type, QmsStatus from) {
         return designer.liveStageFields(type, from).stream().filter(f -> f.required() && !f.locked()).toList();

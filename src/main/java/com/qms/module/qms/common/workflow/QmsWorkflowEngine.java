@@ -112,6 +112,10 @@ public class QmsWorkflowEngine {
         // CANCELLED / DEVIATION_SPAWNED terminal states are excluded.
         boolean isReturn = isReturnToPriorStage(record, newStatus)
                 && !isTerminalStatus(newStatus);
+        if (workflowRules.isSwitchedOff(record.getRecordType(), current, newStatus)) {
+            throw AppException.badRequest("The current workflow does not allow moving this record from "
+                    + current + " to " + newStatus + ".");
+        }
         if (!isReturn
                 && !workflowRules.isAllowed(record.getRecordType(), current, newStatus)) {
             throw AppException.badRequest(
@@ -461,6 +465,7 @@ public class QmsWorkflowEngine {
         boolean isReturn = isReturnToPriorStage(record, target) && !isTerminalStatus(target);
         try {
             recordGuard.requireNotSystemAccount();
+            if (workflowRules.isSwitchedOff(record.getRecordType(), from, target)) return false;
             if (isReturn) {
                 requirePosition(record, from, QmsStatus.DRAFT);
                 return true;
@@ -512,8 +517,14 @@ public class QmsWorkflowEngine {
         throw AppException.forbidden("Only the person responsible for the current stage can edit this record.");
     }
 
+    /** Who may make this move, going by the workflow that is live now. */
+    private WorkflowPosition liveRule(QmsRecord record, QmsStatus from, QmsStatus to) {
+        return WorkflowPosition.requiredFor(record.getRecordType(), from, to,
+                workflowRules.primaryApprovalTarget(record.getRecordType(), from));
+    }
+
     private boolean canSendOn(QmsRecord record, QmsStatus to) {
-        WorkflowPosition p = WorkflowPosition.requiredFor(record.getRecordType(), record.getStatus(), to);
+        WorkflowPosition p = liveRule(record, record.getStatus(), to);
         return p != null && p != WorkflowPosition.ANY_INITIATOR && holds(p, record);
     }
 
@@ -692,8 +703,7 @@ public class QmsWorkflowEngine {
      * the HOD of the commenting dept) work correctly.
      */
     private void requirePosition(QmsRecord record, QmsStatus from, QmsStatus target) {
-        WorkflowPosition required = WorkflowPosition.requiredFor(
-                record.getRecordType(), from, target);
+        WorkflowPosition required = liveRule(record, from, target);
         if (required == null) return;
         // SUPER_ADMIN no longer bypasses positional checks: the system account
         // is blocked from QMS transitions entirely (see requireNotSystemAccount).
@@ -750,7 +760,7 @@ public class QmsWorkflowEngine {
      * department, since there is only one HOD per department.
      */
     private void requireNotOwnRecord(QmsRecord record, QmsStatus from, QmsStatus target) {
-        WorkflowPosition required = WorkflowPosition.requiredFor(record.getRecordType(), from, target);
+        WorkflowPosition required = liveRule(record, from, target);
         if (required == null) return;
         boolean independent = switch (required) {
             case DEPT_REVIEWER_OF_RECORD_DEPT, QA_REVIEWER, QA_HEAD, SITE_HEAD, RA -> true;
@@ -947,6 +957,10 @@ public class QmsWorkflowEngine {
      */
     private boolean isReturnToPriorStage(QmsRecord record, QmsStatus target) {
         if (target == null) return false;
+        // Going on to the next step is never a return, even when the record was
+        // there before and got sent back: every forward check applies again.
+        if (workflowRules.primaryApprovalTarget(record.getRecordType(), record.getStatus())
+                .filter(next -> next == target).isPresent()) return false;
         var history = deserializeHistory(record.getStatusHistory());
         for (var entry : history) {
             if (entry.getFromStatus() == target || entry.getToStatus() == target) {

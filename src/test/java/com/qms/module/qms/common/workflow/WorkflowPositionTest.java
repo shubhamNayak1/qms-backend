@@ -42,4 +42,32 @@ class WorkflowPositionTest {
         assertThat(WorkflowPosition.requiredFor(QmsRecordType.CAPA, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED))
                 .isEqualTo(WorkflowPosition.QA_REVIEWER);
     }
+
+    @ParameterizedTest
+    @EnumSource(value = QmsRecordType.class,
+            names = {"CAPA", "DEVIATION", "INCIDENT", "MARKET_COMPLAINT", "CHANGE_CONTROL"})
+    void theBuiltInWorkflowKeepsItsOwnRules(QmsRecordType type) {
+        for (QmsStatus from : WorkflowTransition.statuses(type)) {
+            for (QmsStatus to : WorkflowTransition.allowedFrom(type, from)) {
+                assertThat(WorkflowPosition.requiredFor(type, from, to, WorkflowTransition.primaryApprovalTarget(type, from)))
+                        .as(from + " to " + to).isEqualTo(WorkflowPosition.requiredFor(type, from, to));
+            }
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void aChangedNextStepIsMadeByThePersonAtTheCurrentStep() {
+        var qa = java.util.Optional.of(PENDING_QA_REVIEW);
+        assertThat(WorkflowPosition.requiredFor(QmsRecordType.CAPA, PENDING_REVIEW, PENDING_QA_REVIEW, qa))
+                .isEqualTo(WorkflowPosition.DEPT_REVIEWER_OF_RECORD_DEPT);
+        assertThat(WorkflowPosition.requiredFor(QmsRecordType.CAPA, DRAFT, PENDING_HOD, java.util.Optional.of(PENDING_HOD)))
+                .isEqualTo(WorkflowPosition.ANY_INITIATOR);
+        assertThat(WorkflowPosition.requiredFor(QmsRecordType.CAPA, PENDING_QA_REVIEW, PENDING_SITE_HEAD,
+                java.util.Optional.of(PENDING_SITE_HEAD))).isEqualTo(WorkflowPosition.QA_REVIEWER);
+        // Closing and leaving Head QA approval stay with Head QA in every workflow.
+        assertThat(WorkflowPosition.requiredFor(QmsRecordType.CAPA, PENDING_REVIEW, CLOSED, java.util.Optional.of(CLOSED)))
+                .isEqualTo(WorkflowPosition.QA_HEAD);
+        assertThat(WorkflowPosition.requiredFor(QmsRecordType.CAPA, PENDING_HEAD_QA, PENDING_VERIFICATION,
+                java.util.Optional.of(PENDING_VERIFICATION))).isEqualTo(WorkflowPosition.QA_HEAD);
+    }
 }

@@ -267,7 +267,8 @@ public class CurrentWorkflowService {
                 : isBack(type, from, to) ? MoveKind.BACK : MoveKind.OPTION;
         WorkflowTransition stored = rules.findStoreTransition(type, from, to).orElse(null);
         // The engine lets the person at the current stage send a record back.
-        WorkflowPosition who = WorkflowPosition.requiredFor(type, from, kind == MoveKind.BACK ? DRAFT : to);
+        WorkflowPosition who = WorkflowPosition.requiredFor(type, from, kind == MoveKind.BACK ? DRAFT : to,
+                rules.primaryApprovalTarget(type, from));
         return new Move(to.name(),
                 stored == null ? label(from, to, kind) : stored.getActionLabel(),
                 kind, describe(who),

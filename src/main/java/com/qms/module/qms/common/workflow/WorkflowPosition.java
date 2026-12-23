@@ -175,4 +175,28 @@ public enum WorkflowPosition {
         }
         return requiredFor(from, to);
     }
+
+    /**
+     * The same rule for the workflow that is live now. The rules above name the
+     * person by the step a record goes TO, which only fits the built-in order.
+     * When an edited workflow adds a move, or makes another move the next step,
+     * it is made by whoever normally sends a record on from the step it is at.
+     *
+     * @param liveNext the live workflow's next step from {@code from}
+     */
+    public static WorkflowPosition requiredFor(QmsRecordType type, QmsStatus from, QmsStatus to,
+                                               java.util.Optional<QmsStatus> liveNext) {
+        WorkflowPosition usual = requiredFor(type, from, to);
+        // Ending, rejecting, reopening and sending back to draft keep their own rules.
+        if (to == QmsStatus.CLOSED || to == QmsStatus.REJECTED || to == QmsStatus.CANCELLED
+                || to == QmsStatus.DRAFT || to == QmsStatus.REOPENED || isReopen(from, to)) return usual;
+        java.util.Optional<QmsStatus> builtInNext = WorkflowTransition.primaryApprovalTarget(type, from);
+        boolean builtIn = WorkflowTransition.isAllowed(type, from, to);
+        boolean newNext = liveNext.filter(n -> n == to).isPresent() && !builtInNext.equals(liveNext);
+        if (builtIn && !newNext) return usual;
+        // A CAPA's verification is filled in by the department's HOD; the built-in move has no rule to copy.
+        if (type == QmsRecordType.CAPA && from == QmsStatus.PENDING_VERIFICATION) return HOD_OF_RECORD_DEPT;
+        WorkflowPosition sender = builtInNext.map(n -> requiredFor(type, from, n)).orElse(null);
+        return sender != null ? sender : usual;
+    }
 }
