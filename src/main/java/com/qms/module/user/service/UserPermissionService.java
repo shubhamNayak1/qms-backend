@@ -117,7 +117,7 @@ public class UserPermissionService {
                 .filter(r -> r.getPermissionId().equals(permissionId))
                 .findFirst()
                 .orElseThrow(() -> AppException.notFound("Permission override", permissionId));
-        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        LocalDateTime now = com.qms.common.util.ZoneIds.nowApp();
         if (row.getExpiresAt() == null || row.getExpiresAt().isAfter(now)) {
             row.setExpiresAt(now);
             userPermissionRepository.save(row);
@@ -142,7 +142,7 @@ public class UserPermissionService {
                 .reason(row.getReason())
                 .expiresAt(row.getExpiresAt())
                 .expired(row.getExpiresAt() != null
-                        && row.getExpiresAt().isBefore(LocalDateTime.now()))
+                        && row.getExpiresAt().isBefore(com.qms.common.util.ZoneIds.nowApp()))
                 .build();
     }
 }

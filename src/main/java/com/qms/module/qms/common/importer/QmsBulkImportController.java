@@ -29,13 +29,19 @@ import java.io.IOException;
 public class QmsBulkImportController {
 
     private final QmsBulkImportService service;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
+    // The five QMS record types go by their Bulk Import permission, checked below; OOS by role.
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD') or @qmsAccess.handles(#recordType)")
     @Operation(summary = "Bulk-import records from an XLSX. Per-row failures do not stop the import.")
     public ResponseEntity<ApiResponse<QmsBulkImportService.ImportResult>> upload(
             @PathVariable String recordType,
             @RequestPart("file") MultipartFile file) throws IOException {
+        var type = com.qms.module.qms.common.access.QmsAccess.typeOf(recordType);
+        if (type != null) {
+            access.require(type, com.qms.module.qms.common.access.QmsAction.BULK_IMPORT);
+        }
         var result = service.importXlsx(recordType.toUpperCase(), file.getInputStream());
         return ApiResponse.ok(result);
     }

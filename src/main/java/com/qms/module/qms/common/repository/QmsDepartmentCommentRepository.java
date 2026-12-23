@@ -22,6 +22,8 @@ public interface QmsDepartmentCommentRepository
     Optional<QmsDepartmentComment> findFirstByRecordTypeAndRecordIdAndDepartmentIdAndIsDeletedFalse(
             QmsRecordType recordType, Long recordId, Long departmentId);
 
+    List<QmsDepartmentComment> findAllByStatusAndIsDeletedFalse(String status);
+
     long countByRecordTypeAndRecordIdAndStatusAndIsDeletedFalse(
             QmsRecordType recordType, Long recordId, String status);
 }

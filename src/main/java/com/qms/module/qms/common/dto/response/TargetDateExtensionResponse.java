@@ -19,4 +19,5 @@ public class TargetDateExtensionResponse {
     private Long          decidedById;
     private LocalDateTime decidedAt;
     private String        decisionRemark;       // captured into the record's comments column
+    private boolean       canDecide;            // the signed-in person may decide the open request
 }

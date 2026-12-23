@@ -1,5 +1,7 @@
 package com.qms.module.qms.common.workflow;
 
+import com.qms.module.qms.common.access.QmsStageRules;
+import com.qms.module.qms.common.access.QmsAccess;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,7 +11,6 @@ import com.qms.common.exception.AppException;
 import com.qms.common.util.HtmlSanitizer;
 import com.qms.module.audit.context.AuditContext;
 import com.qms.module.audit.context.AuditContextHolder;
-import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.common.repository.QmsDepartmentAttachmentRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentCommentRepository;
@@ -49,10 +50,10 @@ import java.util.List;
 public class QmsWorkflowEngine {
 
     private final ObjectMapper                      mapper;
-    private final OrgSecurityService                orgSecurity;
     // UI-test round (2026-12-18): system-account block, self-approval block,
     // per-step e-signature and per-record status audit.
     private final com.qms.module.qms.common.service.QmsRecordGuard      recordGuard;
+    private final QmsAccess                                             access;
     private final com.qms.module.qms.common.service.EsignatureService   esignatureService;
     private final com.qms.module.audit.service.RecordChangeLogService   recordChangeLog;
     private final QmsDepartmentCommentRepository    deptCommentRepository;
@@ -81,6 +82,11 @@ public class QmsWorkflowEngine {
      * error and an audit trail entry is always meaningful.
      */
     public void transition(QmsRecord record, QmsStatus newStatus, String comment) {
+        transition(record, newStatus, comment, false);
+    }
+
+    /** @param withdrawing the raiser takes the record back; their own right, not a send-back by the reviewer */
+    private void transition(QmsRecord record, QmsStatus newStatus, String comment, boolean withdrawing) {
         // Store remarks as clean HTML everywhere (history, signature, audit).
         comment = HtmlSanitizer.sanitize(comment);
         QmsStatus current = record.getStatus();
@@ -121,32 +127,19 @@ public class QmsWorkflowEngine {
             throw AppException.badRequest(
                     workflowRules.transitionError(record.getRecordType(), current, newStatus));
         }
-        // ── Positional authorisation ─────────────────────────────
-        // Beyond the graph rules, the actor must hold the structural role
-        // required for the target status (HOD of dept, QA Reviewer, etc.).
-        // SUPER_ADMIN bypasses this gate. Source-aware override applies for
-        // legitimate loop-backs (e.g. PENDING_DEPT_COMMENT → PENDING_QA_REVIEW
-        // is owned by the HOD of the commenting dept, not by the HOD of
-        // record's originating dept).
-        // Round-N (2026-07-04) tester CC-Point-2 · Issue 3: for
-        // "return to prior stage" the CURRENT stage's actor is the one
-        // sending back, so the position rule is drawn from the source
-        // (current) — same pattern as the existing Resend-to-DRAFT
-        // override. We treat any prior-stage return like the DRAFT
-        // resend for position purposes.
-        // The bootstrap system administrator administers the platform; it
-        // never acts on quality records (segregation of duties). Scheduled /
-        // system transitions run without an authenticated user and pass.
+        // ── Who may do this ──────────────────────────────────────
+        // The person needs the permission for the stage the record is at (and
+        // for sending back, rejecting or reopening). See QmsAccess.
+        // The system administrator never acts on quality records.
         recordGuard.requireNotSystemAccount();
+        if (withdrawing) access.requireWithdraw(record);
+        else             access.requireMove(record, newStatus, moveKind(record, newStatus, isReturn));
 
-        if (isReturn) {
-            requirePosition(record, current, QmsStatus.DRAFT);
-        } else {
-            requirePosition(record, current, newStatus);
-            requireNotOwnRecord(record, current, newStatus);
+        if (!isReturn) {
+            requireOptionalStage(record, newStatus);
             // Phase 4 Stage 2 — if an active designer definition supplies a
-            // role_gate on this transition, enforce it alongside the position
-            // gate. No-op when no store row exists or role_gate is empty.
+            // role_gate on this transition, enforce it alongside the permission.
+            // No-op when no store row exists or role_gate is empty.
             workflowRules.enforceStoreRoleGate(record.getRecordType(), current, newStatus);
         }
 
@@ -466,66 +459,54 @@ public class QmsWorkflowEngine {
         try {
             recordGuard.requireNotSystemAccount();
             if (workflowRules.isSwitchedOff(record.getRecordType(), from, target)) return false;
-            if (isReturn) {
-                requirePosition(record, from, QmsStatus.DRAFT);
-                return true;
-            }
-            if (!workflowRules.isAllowed(record.getRecordType(), from, target)) return false;
-            requirePosition(record, from, target);
-            requireNotOwnRecord(record, from, target);
-            workflowRules.enforceStoreRoleGate(record.getRecordType(), from, target);
+            if (!isReturn && !workflowRules.isAllowed(record.getRecordType(), from, target)) return false;
+            access.requireMove(record, target, moveKind(record, target, isReturn));
+            if (!isReturn) workflowRules.enforceStoreRoleGate(record.getRecordType(), from, target);
             return true;
         } catch (AppException refused) {
             return false;
         }
     }
 
+    private QmsStageRules.Move moveKind(QmsRecord record, QmsStatus to, boolean isReturn) {
+        return QmsStageRules.kind(record.getRecordType(), record.getStatus(), to, isReturn,
+                workflowRules.primaryApprovalTarget(record.getRecordType(), record.getStatus()));
+    }
+
     /**
      * A record's fields may be changed only by whoever is working on it now:
-     * the raiser while it is a draft (or was rejected), afterwards the person
-     * responsible for the current stage, or for sending it on from there.
+     * the raiser while it is a draft (or was rejected), afterwards a person
+     * who holds a permission for the current stage.
      */
     public void requireCanEdit(QmsRecord record) {
         recordGuard.requireNotSystemAccount();
-        QmsStatus at = record.getStatus();
-        QmsRecordType type = record.getRecordType();
-        if (at == QmsStatus.CLOSED || at == QmsStatus.CANCELLED || at == QmsStatus.DEVIATION_SPAWNED
-                || at.name().startsWith("EFFECTIVENESS_")) {
+        if (QmsAccess.isFinished(record.getStatus())) {
             throw AppException.forbidden("This record is finished, so it can no longer be edited.");
         }
-        java.util.Optional<QmsStatus> next = workflowRules.primaryApprovalTarget(type, at);
-
-        if (at == QmsStatus.DRAFT || at == QmsStatus.REJECTED || at == QmsStatus.REOPENED) {
-            Long me = orgSecurity.currentUser().map(u -> u.getId()).orElse(null);
-            if (me != null && (me.equals(record.getRaisedById()) || me.equals(record.getAssignedToId()))) return;
-            // Records from before the raiser was stored: their department head.
-            if (record.getRaisedById() == null && orgSecurity.isCurrentUserHodOf(record.getDepartmentId())) return;
-            // An edited workflow may hand the first step to a reviewer.
-            if (at == QmsStatus.DRAFT && next.map(to -> canSendOn(record, to)).orElse(false)) return;
-            throw AppException.forbidden("Only the person who raised this record can edit it at this stage.");
-        }
-
-        WorkflowPosition owner = WorkflowPosition.requiredFor(type, at, QmsStatus.REJECTED);
-        if (owner != null && holds(owner, record)) return;
-        // The verification form belongs to the originating department's HOD.
-        if (at == QmsStatus.PENDING_VERIFICATION && type != QmsRecordType.CHANGE_CONTROL
-                && holds(WorkflowPosition.HOD_OF_RECORD_DEPT, record)) return;
-        // The form is saved together with the move, so whoever may send it on may save it.
-        if (next.map(to -> canSendOn(record, to)).orElse(false)) return;
-        if (workflowRules.isAllowed(type, at, QmsStatus.PENDING_SITE_HEAD)
-                && canSendOn(record, QmsStatus.PENDING_SITE_HEAD)) return;
-        throw AppException.forbidden("Only the person responsible for the current stage can edit this record.");
+        access.requireEdit(record);
     }
 
-    /** Who may make this move, going by the workflow that is live now. */
-    private WorkflowPosition liveRule(QmsRecord record, QmsStatus from, QmsStatus to) {
-        return WorkflowPosition.requiredFor(record.getRecordType(), from, to,
-                workflowRules.primaryApprovalTarget(record.getRecordType(), from));
+    /** Optional stages the live workflow can send this record to next, in order. */
+    public List<OptionalStages.OptionalStage> optionalStages(QmsRecord record) {
+        QmsRecordType type = record.getRecordType();
+        QmsStatus at = record.getStatus();
+        return OptionalStages.after(type, at).stream()
+                .filter(s -> workflowRules.isAllowed(type, at, s.status())
+                        && !workflowRules.isSwitchedOff(type, at, s.status()))
+                .toList();
     }
 
-    private boolean canSendOn(QmsRecord record, QmsStatus to) {
-        WorkflowPosition p = liveRule(record, record.getStatus(), to);
-        return p != null && p != WorkflowPosition.ANY_INITIATOR && holds(p, record);
+    private java.util.Optional<OptionalStages.OptionalStage> requiredOptionalStage(QmsRecord record) {
+        return OptionalStages.required(record, optionalStages(record));
+    }
+
+    /** A stage QA marked as required for this record cannot be left out. */
+    private void requireOptionalStage(QmsRecord record, QmsStatus to) {
+        requiredOptionalStage(record).filter(s -> OptionalStages.skips(optionalStages(record), s, to)).ifPresent(s -> {
+            throw AppException.badRequest(s.status() == QmsStatus.PENDING_SITE_HEAD
+                    ? "Site Head Required is on for this record, so it must go to the Site Head next."
+                    : "A customer comment is required for this record, so it must go to Customer Comment next.");
+        });
     }
 
     /**
@@ -533,8 +514,8 @@ public class QmsWorkflowEngine {
      * For optional branches, callers must use transition() with an explicit targetStatus.
      */
     public void approve(QmsRecord record, String comment) {
-        QmsStatus target = workflowRules
-                .primaryApprovalTarget(record.getRecordType(), record.getStatus())
+        QmsStatus target = requiredOptionalStage(record).map(OptionalStages.OptionalStage::status)
+                .or(() -> workflowRules.primaryApprovalTarget(record.getRecordType(), record.getStatus()))
                 .orElseThrow(() -> AppException.badRequest(
                         "No primary approval path defined from " + record.getStatus() +
                         " for " + record.getRecordType() + ". Use /transition with an explicit targetStatus."));
@@ -665,14 +646,7 @@ public class QmsWorkflowEngine {
             throw AppException.badRequest(
                     "Only records in PENDING_REVIEW or PENDING_HOD can be withdrawn (status = " + current + ")");
         }
-        Long me = orgSecurity.currentUser().map(u -> u.getId()).orElse(null);
-        if (me == null) throw AppException.forbidden("Not authenticated.");
-        if (!orgSecurity.isSuperAdmin()
-                && record.getRaisedById() != null
-                && !record.getRaisedById().equals(me)) {
-            throw AppException.forbidden("Only the original raiser can withdraw this record.");
-        }
-        transition(record, QmsStatus.DRAFT, comment);
+        transition(record, QmsStatus.DRAFT, comment, true);
         // transition() already handled the resend-to-initiator bookkeeping
         // because PENDING_REVIEW/PENDING_HOD → DRAFT walks the same path.
     }
@@ -689,102 +663,6 @@ public class QmsWorkflowEngine {
             throw AppException.badRequest(
                     "Comment is required for every workflow action.");
         }
-    }
-
-    /**
-     * Enforces the structural role required to drive a record into the given
-     * target status. SUPER_ADMIN bypasses every check. Statuses without a
-     * mapped position (DRAFT, CANCELLED, REJECTED, REOPENED, optional
-     * branches) are not gated here — the graph rules are enough.
-     *
-     * The source state ({@code from}) is consulted via
-     * {@link WorkflowPosition#requiredFor(QmsStatus, QmsStatus)} so loop-back
-     * transitions (e.g. PENDING_DEPT_COMMENT → PENDING_QA_REVIEW, owned by
-     * the HOD of the commenting dept) work correctly.
-     */
-    private void requirePosition(QmsRecord record, QmsStatus from, QmsStatus target) {
-        WorkflowPosition required = liveRule(record, from, target);
-        if (required == null) return;
-        // SUPER_ADMIN no longer bypasses positional checks: the system account
-        // is blocked from QMS transitions entirely (see requireNotSystemAccount).
-
-        boolean ok = holds(required, record);
-
-        if (!ok && WorkflowPosition.isReopen(from, target)) {
-            throw AppException.forbidden("Only Head QA can reopen this record.");
-        }
-        if (!ok && target == QmsStatus.REJECTED) {
-            throw AppException.forbidden(
-                    "Only the person responsible for the current stage can reject this record. Required: " + required);
-        }
-        if (!ok) {
-            throw AppException.forbidden(
-                    "Your role does not permit moving this record to " + target +
-                    ". Required: " + required);
-        }
-    }
-
-    /** Does the signed-in user hold this position for this record? */
-    private boolean holds(WorkflowPosition required, QmsRecord record) {
-        return switch (required) {
-            case ANY_INITIATOR          -> orgSecurity.currentUser().isPresent();
-            case DEPT_REVIEWER_OF_RECORD_DEPT ->
-                orgSecurity.isCurrentUserDeptReviewerOf(record.getDepartmentId());
-            case HOD_OF_RECORD_DEPT     -> orgSecurity.isCurrentUserHodOf(record.getDepartmentId());
-            case HOD_OF_COMMENTING_DEPT ->
-                // Three accepted actors for source-aware loop-backs out of
-                // PENDING_DEPT_COMMENT:
-                //   1. The explicitly flagged commenting dept's HOD.
-                //   2. The HOD of any dept that has a PENDING comment row
-                //      on this record (CC / MC fan-out: multiple depts
-                //      pending simultaneously, no single "current" dept).
-                //   3. The QA Reviewer / Head — they own the canonical
-                //      "advance after all comments are in" transition,
-                //      which the completion guard below enforces.
-                orgSecurity.isCurrentUserHodOf(record.getCommentingDepartmentId())
-                || isCurrentUserHodOfAnyPendingComment(record)
-                || orgSecurity.isCurrentUserQaReviewer()
-                || orgSecurity.isCurrentUserQaHead();
-            case QA_REVIEWER            -> orgSecurity.isCurrentUserQaReviewer()
-                                            || orgSecurity.isCurrentUserQaHead();
-            case QA_HEAD                -> orgSecurity.isCurrentUserQaHead();
-            case RA                     -> orgSecurity.isCurrentUserRa();
-            case SITE_HEAD              -> orgSecurity.isCurrentUserSiteHead();
-        };
-    }
-
-    /**
-     * Independent review: the user who raised a record can't perform its
-     * review or approval steps (peer review, QA review, Head QA, Site Head,
-     * RA). HOD steps stay open to an HOD who raised a record in their own
-     * department, since there is only one HOD per department.
-     */
-    private void requireNotOwnRecord(QmsRecord record, QmsStatus from, QmsStatus target) {
-        WorkflowPosition required = liveRule(record, from, target);
-        if (required == null) return;
-        boolean independent = switch (required) {
-            case DEPT_REVIEWER_OF_RECORD_DEPT, QA_REVIEWER, QA_HEAD, SITE_HEAD, RA -> true;
-            default -> false;
-        };
-        if (!independent || record.getRaisedById() == null) return;
-        Long me = orgSecurity.currentUser().map(u -> u.getId()).orElse(null);
-        if (record.getRaisedById().equals(me)) {
-            throw AppException.forbidden(
-                    "You raised this record, so a different user must complete this review or approval step.");
-        }
-    }
-
-    private boolean isCurrentUserHodOfAnyPendingComment(QmsRecord record) {
-        var pendingRows = deptCommentRepository
-                .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByCreatedAtAsc(
-                        record.getRecordType(), record.getId())
-                .stream()
-                .filter(r -> "PENDING".equalsIgnoreCase(r.getStatus()))
-                .toList();
-        for (var row : pendingRows) {
-            if (orgSecurity.isCurrentUserHodOf(row.getDepartmentId())) return true;
-        }
-        return false;
     }
 
     /**
@@ -950,10 +828,8 @@ public class QmsWorkflowEngine {
     // "send back to any prior stage".
 
     /**
-     * True when the target status appears in the record's status
-     * history — i.e. the record has been in that state before, so a
-     * bounce-back to it is a legitimate "return" transition rather
-     * than an arbitrary forward jump.
+     * True when the target is a stage this record passed through on its way to
+     * the current one, so going there is a send-back and not a jump ahead.
      */
     private boolean isReturnToPriorStage(QmsRecord record, QmsStatus target) {
         if (target == null) return false;
@@ -961,13 +837,40 @@ public class QmsWorkflowEngine {
         // there before and got sent back: every forward check applies again.
         if (workflowRules.primaryApprovalTarget(record.getRecordType(), record.getStatus())
                 .filter(next -> next == target).isPresent()) return false;
-        var history = deserializeHistory(record.getStatusHistory());
+        return earlierStages(deserializeHistory(record.getStatusHistory()), record.getStatus()).contains(target);
+    }
+
+    /**
+     * The stages behind the current one, first to last. Sending a record back
+     * drops the stages after the one it returned to: they have to be passed
+     * again, and are not "earlier" until then. A finished record can only go
+     * back to its raiser.
+     */
+    static List<QmsStatus> earlierStages(List<StatusHistoryEntry> history, QmsStatus current) {
+        List<QmsStatus> path = new java.util.ArrayList<>(List.of(QmsStatus.DRAFT));
         for (var entry : history) {
-            if (entry.getFromStatus() == target || entry.getToStatus() == target) {
-                return true;
+            for (QmsStatus at : new QmsStatus[] { entry.getFromStatus(), entry.getToStatus() }) {
+                if (at == null) continue;
+                int seen = path.indexOf(at);
+                if (seen >= 0) path.subList(seen + 1, path.size()).clear();
+                else path.add(at);
             }
         }
-        return false;
+        int here = path.indexOf(current);
+        if (here >= 0) path = path.subList(0, here);
+        boolean underReview = current != null && current.name().startsWith("PENDING_");
+        return path.stream()
+                .filter(s -> s == QmsStatus.DRAFT || (underReview && s.name().startsWith("PENDING_")))
+                .toList();
+    }
+
+    /** Where the signed-in user may send this record back to, first stage first. */
+    public List<QmsStatus> sendBackTargets(QmsRecord record) {
+        QmsStatus at = record.getStatus();
+        if (at == null || !at.name().startsWith("PENDING_")) return List.of();
+        return earlierStages(deserializeHistory(record.getStatusHistory()), at).stream()
+                .filter(s -> isReturnToPriorStage(record, s) && canMove(record, s))
+                .toList();
     }
 
     private boolean isTerminalStatus(QmsStatus s) {

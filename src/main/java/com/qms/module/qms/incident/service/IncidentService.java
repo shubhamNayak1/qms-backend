@@ -56,7 +56,7 @@ public class IncidentService {
     private final QmsRecordMapper       recordMapper;
     private final AuditValueSerializer  auditSerializer;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
-    private final com.qms.module.org.service.OrgSecurityService orgSecurity;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     public PageResponse<IncidentResponse> search(QmsStatus status, Priority priority,
                                                   String severity, String incidentType,
@@ -65,7 +65,7 @@ public class IncidentService {
 
         Specification<Incident> spec = IncidentSpecification.filter(status,priority,severity,incidentType,assignedTo,department,search);
         spec = spec.and(com.qms.module.qms.common.repository.QmsVisibilitySpecification
-                .visibleToCurrentUser(orgSecurity,
+                .visibleToCurrentUser(access,
                         com.qms.common.enums.QmsRecordType.INCIDENT));
         var pageResult = incidentRepository.findAll(spec,
                 PageRequest.of(page, size, Sort.by("createdAt").descending()));
@@ -215,6 +215,8 @@ public class IncidentService {
     public IncidentResponse spawnDeviation(Long id, String comment) {
         Incident i = findById(id);
 
+        access.requireOn(i, com.qms.module.qms.common.access.QmsAction.RAISE_DEVIATION);
+
         // Guard rails — only General Incidents flagged deviation_required can spawn.
         if (!"GENERAL".equalsIgnoreCase(i.getIncidentSubType())) {
             throw AppException.badRequest(
@@ -300,6 +302,7 @@ public class IncidentService {
     @Transactional
     public CapaResponse spawnCapa(Long id, String preliminaryInvestigation) {
         Incident i = findById(id);
+        access.requireOn(i, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
 
         if (i.getLinkedCapaNumber() != null && !i.getLinkedCapaNumber().isBlank()) {
             log.info("Incident {} already linked to CAPA {}; skipping spawn.",

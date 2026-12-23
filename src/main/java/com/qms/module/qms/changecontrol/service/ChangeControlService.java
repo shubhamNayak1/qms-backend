@@ -58,7 +58,7 @@ public class ChangeControlService {
     // Phase 4 Stage 7E — CFT roster master, used to decorate response with group display name.
     private final com.qms.module.qms.changecontrol.cft.repository.CftGroupRepository cftGroupRepository;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7 — row-level ACL.
-    private final com.qms.module.org.service.OrgSecurityService orgSecurity;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     /**
      * Used to resolve the Initiator's attachment to its DMS title/version
      * when the {@code initialAttachmentRef} parses as a numeric document id.
@@ -86,7 +86,7 @@ public class ChangeControlService {
         // the list to records the current user has authority on. See
         // QmsVisibilitySpecification for the rule set.
         spec = spec.and(com.qms.module.qms.common.repository.QmsVisibilitySpecification
-                .visibleToCurrentUser(orgSecurity,
+                .visibleToCurrentUser(access,
                         com.qms.common.enums.QmsRecordType.CHANGE_CONTROL));
         var pageResult = changeControlRepository.findAll(spec,
                 PageRequest.of(page, size, Sort.by("createdAt").descending()));
@@ -240,6 +240,7 @@ public class ChangeControlService {
     @Transactional
     public ChangeControlResponse spawnCapa(Long id, String preliminaryInvestigation) {
         ChangeControl cc = findById(id);
+        access.requireOn(cc, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
         if (cc.getLinkedCapaNumber() != null && !cc.getLinkedCapaNumber().isBlank()) {
             log.info("Change Control {} already linked to CAPA {}; skipping spawn.",
                     cc.getRecordNumber(), cc.getLinkedCapaNumber());
@@ -400,6 +401,7 @@ public class ChangeControlService {
     @Transactional
     public ChangeControlResponse markNotificationSent(Long id, String which) {
         ChangeControl cc = findById(id);
+        access.requireOn(cc, com.qms.module.qms.common.access.QmsAction.MARK_NOTIFICATION_SENT);
         String w = which == null ? "" : which.trim().toUpperCase();
         java.time.LocalDateTime now = java.time.LocalDateTime.now();
         switch (w) {

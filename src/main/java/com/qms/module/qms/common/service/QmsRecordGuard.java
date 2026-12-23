@@ -57,26 +57,6 @@ public class QmsRecordGuard {
                 || orgSecurity.currentUser().map(u -> Boolean.TRUE.equals(u.getIsSystem())).orElse(false);
     }
 
-    public boolean isHeadQa() {
-        return !isSystemAccount() && orgSecurity.isCurrentUserQaHead();
-    }
-
-    /** QA reviewer or Head QA. */
-    public boolean isQa() {
-        return !isSystemAccount()
-                && (orgSecurity.isCurrentUserQaReviewer() || orgSecurity.isCurrentUserQaHead());
-    }
-
-    /** @param action completes "Only Head QA can …" */
-    public void requireHeadQa(String action) {
-        if (!isHeadQa()) throw AppException.forbidden("Only Head QA can " + action + ".");
-    }
-
-    /** @param action completes "Only a QA reviewer or Head QA can …" */
-    public void requireQa(String action) {
-        if (!isQa()) throw AppException.forbidden("Only a QA reviewer or Head QA can " + action + ".");
-    }
-
     /** Records who raised the record; used for send-back routing and independent review. */
     public void stampRaiser(QmsRecord record) {
         if (record.getRaisedById() != null) return;

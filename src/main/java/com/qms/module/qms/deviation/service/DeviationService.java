@@ -59,6 +59,7 @@ public class DeviationService {
     private final com.qms.module.qms.changecontrol.taxonomy.service.CcTaxonomyService ccTaxonomy;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.org.service.OrgSecurityService orgSecurity;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     public PageResponse<DeviationResponse> search(QmsStatus status, Priority priority,
                                                    Long assignedTo, String department,
@@ -67,7 +68,7 @@ public class DeviationService {
 
         Specification<Deviation> spec = DeviationSpecification.filter(status,priority,assignedTo,department,deviationType,search);
         spec = spec.and(com.qms.module.qms.common.repository.QmsVisibilitySpecification
-                .visibleToCurrentUser(orgSecurity,
+                .visibleToCurrentUser(access,
                         com.qms.common.enums.QmsRecordType.DEVIATION));
         var pageResult = deviationRepository.findAll(spec,
                 PageRequest.of(page, size, Sort.by("createdAt").descending()));
@@ -244,6 +245,7 @@ public class DeviationService {
     @Transactional
     public CapaResponse spawnCapa(Long id, String preliminaryInvestigation) {
         Deviation d = findById(id);
+        access.requireOn(d, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
         if (d.getLinkedCapaNumber() != null && !d.getLinkedCapaNumber().isBlank()) {
             log.info("Deviation {} already linked to CAPA {}; skipping spawn.",
                     d.getRecordNumber(), d.getLinkedCapaNumber());

@@ -1,5 +1,6 @@
 package com.qms.module.qms.common.service;
 
+import com.qms.module.qms.common.access.QmsAction;
 import com.qms.common.enums.AuditAction;
 import com.qms.common.enums.AuditModule;
 import com.qms.common.enums.QmsRecordType;
@@ -88,21 +89,23 @@ public class TargetDateExtensionService {
         };
     }
 
-    /** True when the current user is in the tier required at this level. */
-    private boolean actorMatchesTier(String tier, QmsRecord r) {
-        if (orgSecurity.isSuperAdmin()) return true;
-        return switch (tier == null ? "" : tier) {
-            case "HOD"       -> orgSecurity.isCurrentUserHodOf(r.getDepartmentId())
-                                || orgSecurity.isCurrentUserQaReviewer();
-            case "QA_HEAD"   -> orgSecurity.isCurrentUserQaHead();
-            case "SITE_HEAD" -> orgSecurity.isCurrentUserSiteHead();
-            default          -> orgSecurity.isCurrentUserHodOf(r.getDepartmentId())
-                                || orgSecurity.isCurrentUserQaReviewer()
-                                || orgSecurity.isCurrentUserQaHead();
-        };
+    /** The permission that decides an extension of this tier. */
+    private static QmsAction approvalFor(String tier) {
+        return "SITE_HEAD".equals(tier) ? QmsAction.EXTENSION_APPROVAL_2 : QmsAction.EXTENSION_APPROVAL_1;
+    }
+
+    private java.util.Optional<QmsTcdExtensionHistory> pendingRequest(QmsRecord r) {
+        return historyRepo.findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByRequestedAtDesc(r.getRecordType(), r.getId())
+                .stream().filter(h -> STATUS_PENDING.equals(h.getStatus())).findFirst();
+    }
+
+    private boolean canDecide(QmsRecord r) {
+        return STATUS_PENDING.equals(r.getTargetDateExtensionStatus()) && access.canDecideExtension(r,
+                approvalFor(pendingRequest(r).map(QmsTcdExtensionHistory::getRequiredApproverTier).orElse(null)));
     }
 
     private final QmsRecordLookupService           recordLookup;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final OrgSecurityService               orgSecurity;
     private final QmsTcdExtensionHistoryRepository historyRepo;
 
@@ -118,6 +121,7 @@ public class TargetDateExtensionService {
     public TargetDateExtensionResponse request(QmsRecordType recordType, Long recordId,
                                                 TargetDateExtensionRequest req) {
         QmsRecord r = recordLookup.findByTypeAndId(recordType, recordId);
+        access.requireOn(r, QmsAction.EXTENSION_REQUEST);
 
         if (r.isTerminal()) {
             throw AppException.badRequest(
@@ -213,29 +217,12 @@ public class TargetDateExtensionService {
             throw AppException.badRequest("No pending extension request to decide on.");
         }
 
-        // Phase 4 Stage 7G — approval ladder.
-        // The approver tier is set per level at request time. Fall back
-        // to the open QA-reviewer-OR-HOD rule for legacy rows that
-        // pre-date V91 (no approval_level stamped).
-        var pending = historyRepo
-                .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByRequestedAtDesc(recordType, recordId)
-                .stream().filter(h -> STATUS_PENDING.equals(h.getStatus())).findFirst();
-        String tier = pending.map(QmsTcdExtensionHistory::getRequiredApproverTier).orElse(null);
-        boolean canDecide;
-        if (tier != null && !tier.isBlank()) {
-            canDecide = actorMatchesTier(tier, r);
-        } else {
-            // Legacy / un-ladder-stamped path.
-            canDecide = orgSecurity.isSuperAdmin()
-                    || orgSecurity.isCurrentUserHodOf(r.getDepartmentId())
-                    || orgSecurity.isCurrentUserQaReviewer()
-                    || orgSecurity.isCurrentUserQaHead();
-        }
-        if (!canDecide) {
-            Integer level = pending.map(QmsTcdExtensionHistory::getApprovalLevel).orElse(null);
-            throw AppException.forbidden(
-                    "Extension level " + (level == null ? "?" : level) +
-                    " needs a " + (tier == null ? "HOD/QA" : tier) + " decision.");
+        // The first extension and the later ones are separate permissions.
+        var pending = pendingRequest(r);
+        QmsAction approval = approvalFor(pending.map(QmsTcdExtensionHistory::getRequiredApproverTier).orElse(null));
+        access.require(recordType, approval);
+        if (!access.canDecideExtension(r, approval)) {
+            throw AppException.forbidden("Your permission covers your own department, and this record belongs to another one.");
         }
 
         User actor = orgSecurity.currentUser().orElse(null);
@@ -292,6 +279,7 @@ public class TargetDateExtensionService {
                 .decidedById(r.getTargetDateExtensionDecidedById())
                 .decidedAt(r.getTargetDateExtensionDecidedAt())
                 .decisionRemark(decisionRemark)
+                .canDecide(canDecide(r))
                 .build();
     }
 }

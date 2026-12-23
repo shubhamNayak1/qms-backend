@@ -5,14 +5,12 @@ import com.qms.common.exception.AppException;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.audit.entity.RecordChangeLog;
 import com.qms.module.audit.service.RecordChangeLogService;
-import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.capa.entity.Capa;
 import com.qms.module.qms.changecontrol.entity.ChangeControl;
 import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.complaint.entity.MarketComplaint;
 import com.qms.module.qms.deviation.entity.Deviation;
 import com.qms.module.qms.incident.entity.Incident;
-import com.qms.module.user.entity.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,7 +29,7 @@ import java.util.Set;
 /**
  * Phase 4 Stage 6E — Draft save on every workflow stage.
  *
- * Lets the current assignee (or raiser) save partial field changes on a
+ * Lets whoever is working on the record now save partial field changes on a
  * record at any non-terminal status without triggering a workflow move.
  * Useful at reviewer stages where the per-module update endpoint
  * typically requires DRAFT.
@@ -71,13 +69,13 @@ public class QmsDraftSaveController {
     @PersistenceContext
     private EntityManager em;
 
-    private final OrgSecurityService       orgSecurity;
+    private final com.qms.module.qms.common.workflow.QmsWorkflowEngine workflowEngine;
     private final RecordChangeLogService   changeLog;
 
     @PostMapping("/draft-save")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Save partial field changes at any workflow stage (non-terminal). "
-                       + "Current assignee, raiser, or SUPER_ADMIN only.")
+                       + "Only whoever is working on the record at its current stage.")
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> save(
             @PathVariable String recordType,
@@ -97,14 +95,7 @@ public class QmsDraftSaveController {
                     "Cannot draft-save a record in terminal status " + record.getStatus());
         }
 
-        Long me = orgSecurity.currentUser().map(User::getId)
-                .orElseThrow(() -> AppException.forbidden("Not authenticated."));
-        boolean isOwner = (record.getRaisedById() != null && record.getRaisedById().equals(me))
-                       || (record.getAssignedToId() != null && record.getAssignedToId().equals(me));
-        if (!orgSecurity.isSuperAdmin() && !isOwner) {
-            throw AppException.forbidden(
-                    "Only the current assignee, original raiser, or SUPER_ADMIN may draft-save.");
-        }
+        workflowEngine.requireCanEdit(record);
 
         int applied = 0;
         for (var e : body.entrySet()) {

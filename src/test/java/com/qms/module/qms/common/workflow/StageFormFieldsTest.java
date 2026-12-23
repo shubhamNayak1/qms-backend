@@ -70,17 +70,17 @@ class StageFormFieldsTest {
     @Test
     void onlyNonMandatoryFieldsOfADraftCanChange() {
         draft(false);
-        assertThat(service.saveField(5L, new FieldSetting("PENDING_SITE_HEAD", "comments", true, true)).isRequired()).isTrue();
+        assertThat(service.saveField(5L, new FieldSetting("PENDING_RA_REVIEW", "comments", true, true)).isRequired()).isTrue();
         assertThatThrownBy(() -> service.saveField(5L, new FieldSetting("PENDING_HOD", "riskAssessment", false, false)))
                 .isInstanceOf(AppException.class).hasMessageContaining("cannot be changed");
         assertThatThrownBy(() -> service.saveField(5L, new FieldSetting("PENDING_HOD", "capaRequired", true, true)))
                 .hasMessageContaining("yes/no");
-        assertThatThrownBy(() -> service.saveField(5L, new FieldSetting("PENDING_SITE_HEAD", "comments", false, true)))
+        assertThatThrownBy(() -> service.saveField(5L, new FieldSetting("PENDING_RA_REVIEW", "comments", false, true)))
                 .hasMessageContaining("hidden");
         assertThatThrownBy(() -> service.saveField(5L, new FieldSetting("PENDING_HOD", "nope", true, false)))
                 .hasMessageContaining("no such field");
         draft(true);
-        assertThatThrownBy(() -> service.saveField(5L, new FieldSetting("PENDING_SITE_HEAD", "comments", true, true)))
+        assertThatThrownBy(() -> service.saveField(5L, new FieldSetting("PENDING_RA_REVIEW", "comments", true, true)))
                 .hasMessageContaining("active");
     }
 
@@ -95,7 +95,7 @@ class StageFormFieldsTest {
                 WorkflowTransition.builder().fromStatus("DRAFT").toStatus("PENDING_REVIEW").actionLabel("Submit").sortOrder(10).build())));
         List<String> changes = service.saveContent(5L,
                 List.of(move("DRAFT", "PENDING_REVIEW", true), move("DRAFT", "PENDING_HOD", false)),
-                List.of(new FieldSetting("PENDING_SITE_HEAD", "comments", true, true)));
+                List.of(new FieldSetting("PENDING_RA_REVIEW", "comments", true, true)));
         assertThat(changes).hasSize(4).anyMatch(c -> c.contains("turned off")).anyMatch(c -> c.contains("added"))
                 .anyMatch(c -> c.contains("comments: required"));
 

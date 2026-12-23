@@ -19,6 +19,8 @@ public interface QmsDepartmentAttachmentRepository
 
     Optional<QmsDepartmentAttachment> findByIdAndIsDeletedFalse(Long id);
 
+    List<QmsDepartmentAttachment> findAllByStatusNotAndIsDeletedFalse(String status);
+
     /**
      * Count rows on a record that are NOT in the given status. Used by the
      * closure guard to assert "every dept attachment is APPROVED" before

@@ -39,9 +39,8 @@ import java.util.*;
  * Watermark on PDF: username + timestamp (Phase 4 Stage 5A pattern
  * via the admin PDF template (PdfTemplateDecorator)) applied when the writer is wrapped.
  *
- * Authorisation — anyone authenticated can export their own records
- * ({@code scope=mine} = assigned_to_id = caller). {@code scope=all}
- * requires a QA role.
+ * Authorisation — needs the record type's Export permission.
+ * {@code scope=mine} = assigned_to_id = caller; {@code scope=all} = every record.
  */
 @Slf4j
 @Service
@@ -71,6 +70,7 @@ public class QmsGridExportService {
     private EntityManager em;
 
     private final OrgSecurityService orgSecurity;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfTemplateService;
 
 
@@ -82,6 +82,7 @@ public class QmsGridExportService {
         String table = TABLES.get(recordType == null ? "" : recordType.toUpperCase());
         if (table == null) throw AppException.badRequest("Unknown recordType: " + recordType);
 
+        access.requireExport(recordType);
         List<Object[]> rows = fetch(table, resolveMineOnly(scope));
         List<List<String>> stringRows = rows.stream().map(QmsGridExportService::row).toList();
 
@@ -239,10 +240,7 @@ public class QmsGridExportService {
     private boolean resolveMineOnly(String scope) {
         if (scope == null || "mine".equalsIgnoreCase(scope)) return true;
         if ("all".equalsIgnoreCase(scope)) {
-            if (orgSecurity.isSuperAdmin()
-                    || orgSecurity.isCurrentUserQaHead()
-                    || orgSecurity.isCurrentUserQaReviewer()) return false;
-            throw AppException.forbidden("scope=all requires a QA role.");
+            return false; // the Export permission covers every department
         }
         throw AppException.badRequest("Unknown scope: " + scope + " (mine|all)");
     }

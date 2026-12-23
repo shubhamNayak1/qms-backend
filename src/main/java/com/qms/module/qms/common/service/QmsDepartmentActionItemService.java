@@ -37,6 +37,7 @@ public class QmsDepartmentActionItemService {
 
     private final QmsDepartmentActionItemRepository repository;
     private final QmsDepartmentCommentRepository    parentRepository;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final OrgSecurityService                orgSecurity;
     private final QmsRowVoids                       voids;
 
@@ -73,13 +74,8 @@ public class QmsDepartmentActionItemService {
     public QmsDepartmentActionItemResponse create(Long deptCommentId,
                                                     QmsDepartmentActionItemRequest req) {
         QmsDepartmentComment parent = requireParent(deptCommentId);
-        // The HOD of the parent's targeted dept (or SUPER_ADMIN) may add
-        // action items — same authorisation as filling the comment.
-        if (!orgSecurity.isSuperAdmin()
-                && !orgSecurity.isCurrentUserHodOf(parent.getDepartmentId())) {
-            throw AppException.forbidden(
-                    "Only the HOD of the requested department can add action items.");
-        }
+        // Same right as filling the comment itself.
+        requireOwnDepartment(parent);
         requireDescription(req);
 
         QmsDepartmentActionItem row = QmsDepartmentActionItem.builder()
@@ -101,11 +97,7 @@ public class QmsDepartmentActionItemService {
                                                     QmsDepartmentActionItemRequest req) {
         QmsDepartmentActionItem row = requireRow(id);
         QmsDepartmentComment parent = requireParent(row.getDeptCommentId());
-        if (!orgSecurity.isSuperAdmin()
-                && !orgSecurity.isCurrentUserHodOf(parent.getDepartmentId())) {
-            throw AppException.forbidden(
-                    "Only the HOD of the requested department can update action items.");
-        }
+        requireOwnDepartment(parent);
 
         if (req.getDescription() != null && !req.getDescription().isBlank()) {
             row.setDescription(req.getDescription().trim());
@@ -144,11 +136,7 @@ public class QmsDepartmentActionItemService {
         String r = voids.requireReason(reason);
         QmsDepartmentActionItem row = requireRow(id);
         QmsDepartmentComment parent = requireParent(row.getDeptCommentId());
-        if (!orgSecurity.isSuperAdmin()
-                && !orgSecurity.isCurrentUserHodOf(parent.getDepartmentId())) {
-            throw AppException.forbidden(
-                    "Only the HOD of the requested department can void action items.");
-        }
+        requireOwnDepartment(parent);
         row.setIsDeleted(true);
         row.setVoidReason(r);
         row.setVoidedBy(voids.who());
@@ -158,6 +146,11 @@ public class QmsDepartmentActionItemService {
     }
 
     // ─── Helpers ────────────────────────────────────────────
+
+    private void requireOwnDepartment(QmsDepartmentComment parent) {
+        access.requireInDepartment(parent.getRecordType(),
+                com.qms.module.qms.common.access.QmsAction.DEPT_COMMENT, parent.getDepartmentId());
+    }
 
     private QmsDepartmentActionItem requireRow(Long id) {
         return repository.findByIdAndIsDeletedFalse(id)
@@ -216,11 +209,7 @@ public class QmsDepartmentActionItemService {
                                                             String reason) {
         QmsDepartmentActionItem row = requireRow(id);
         QmsDepartmentComment parent = requireParent(row.getDeptCommentId());
-        if (!orgSecurity.isSuperAdmin()
-                && !orgSecurity.isCurrentUserHodOf(parent.getDepartmentId())) {
-            throw AppException.forbidden(
-                    "Only the HOD of the responsible department can record an extension.");
-        }
+        requireOwnDepartment(parent);
         if (newDate == null) {
             throw AppException.badRequest("Extension date is required.");
         }

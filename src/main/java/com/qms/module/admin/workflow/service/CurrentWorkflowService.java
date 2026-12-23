@@ -1,5 +1,7 @@
 package com.qms.module.admin.workflow.service;
 
+import com.qms.module.qms.common.access.QmsStageRules;
+import com.qms.module.qms.common.access.QmsAction;
 import com.qms.common.enums.QmsRecordType;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
@@ -8,7 +10,6 @@ import com.qms.module.admin.workflow.entity.WorkflowTransition;
 import com.qms.module.admin.workflow.repository.WorkflowTransitionRepository;
 import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.common.workflow.QmsWorkflowEngine;
-import com.qms.module.qms.common.workflow.WorkflowPosition;
 import com.qms.module.qms.common.workflow.WorkflowRuleResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,14 +34,6 @@ public class CurrentWorkflowService {
     private static final Set<QmsRecordType> SUPPORTED = EnumSet.of(
             QmsRecordType.CAPA, QmsRecordType.DEVIATION, QmsRecordType.INCIDENT,
             QmsRecordType.MARKET_COMPLAINT, QmsRecordType.CHANGE_CONTROL);
-
-    /** Reading order of the stages, first to last. */
-    private static final List<QmsStatus> ORDER = List.of(
-            DRAFT, PENDING_REVIEW, PENDING_HOD, PENDING_QA_REVIEW, PENDING_INVESTIGATION,
-            PENDING_DEPT_COMMENT, PENDING_RA_REVIEW, PENDING_CUSTOMER_COMMENT, PENDING_SITE_HEAD,
-            PENDING_HEAD_QA, PENDING_ATTACHMENTS, PENDING_VERIFICATION, PENDING_VERIFICATION_REVIEW,
-            CLOSED, EFFECTIVENESS_PENDING, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED,
-            DEVIATION_SPAWNED, REJECTED, REOPENED, CANCELLED);
 
     private static final Map<QmsStatus, String> NAMES = Map.ofEntries(
             Map.entry(DRAFT, "Draft"),
@@ -68,7 +61,7 @@ public class CurrentWorkflowService {
     private final WorkflowRuleResolver         rules;
     private final WorkflowTransitionRepository txRepo;
     private final QmsWorkflowEngine            engine;
-    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     /** FORWARD = what "Approve" does; OPTION = another way on; BACK / REJECT / CANCEL as named. */
     public enum MoveKind { FORWARD, OPTION, BACK, REJECT, CANCEL }
@@ -110,21 +103,30 @@ public class CurrentWorkflowService {
                 path, stages);
     }
 
-    /** A move as the record screen shows it. */
-    public record ScreenMove(String toStatus, MoveKind kind, String label, String toName) {}
+    /** A move as the record screen shows it; {@code allowed} = the signed-in person may make it. */
+    public record ScreenMove(String toStatus, MoveKind kind, String label, String toName, boolean allowed) {}
 
     /** One stage of the live route, in order. Optional = the main route does not pass through it. */
     public record RouteStage(String status, boolean optional) {}
+
+    /** A stage the record goes to next when {@code setting} is switched on for it. */
+    public record OptionalNext(String setting, String toStatus, String label) {}
 
     /**
      * What a record screen needs to follow the live workflow.
      *
      * @param nextChanged the forward step from this status differs from the built-in one
+     * @param optionalNext     stages that come next when switched on for the record, in order
+     * @param canReturnToDraft a rejected or reopened record this user may take back to draft
+     * @param can         what the signed-in person may do on this record: permission names, EDIT and WITHDRAW
+     * @param departments the departments they act for
+     * @param sendBackTo  earlier stages the signed-in user may send this record back to
      */
     public record RecordWorkflow(String source, Integer version, boolean nextChanged,
                                  List<RouteStage> route, List<ScreenMove> moves,
                                  boolean canReopen, boolean canReject,
-                                 boolean headQa, boolean qa,
+                                 Set<String> can, Set<Long> departments, List<String> sendBackTo,
+                                 List<OptionalNext> optionalNext, boolean canReturnToDraft,
                                  List<WorkflowDesignerService.StageField> fields) {}
 
     @Transactional(readOnly = true)
@@ -132,11 +134,13 @@ public class CurrentWorkflowService {
         QmsRecordType type = record.getRecordType();
         QmsStatus at = record.getStatus();
         CurrentWorkflow live = current(type.name());
+        var rights = access.rightsOn(record);
 
         List<ScreenMove> moves = moves(type, at).stream().map(m -> {
             QmsStatus to = QmsStatus.valueOf(m.toStatus());
             return new ScreenMove(m.toStatus(), m.kind(), screenLabel(m.actionLabel(), at, to, m.kind()),
-                    to == CLOSED ? "Closed" : NAMES.getOrDefault(to, to.name()));
+                    to == CLOSED ? "Closed" : NAMES.getOrDefault(to, to.name()),
+                    engine.canMove(record, to));
         }).toList();
 
         Optional<QmsStatus> next    = rules.primaryApprovalTarget(type, at);
@@ -147,7 +151,11 @@ public class CurrentWorkflowService {
                 route(live), moves,
                 at == CLOSED && engine.canMove(record, DRAFT),
                 engine.canMove(record, REJECTED),
-                recordGuard.isHeadQa(), recordGuard.isQa(),
+                rights.can(), rights.departments(),
+                engine.sendBackTargets(record).stream().map(Enum::name).toList(),
+                engine.optionalStages(record).stream().map(s -> new OptionalNext(s.setting(), s.status().name(),
+                        label(at, s.status(), MoveKind.FORWARD))).toList(),
+                (at == REJECTED || at == REOPENED) && engine.canMove(record, DRAFT),
                 designer.stageFields(live.definitionId(), type, at));
     }
 
@@ -247,7 +255,7 @@ public class CurrentWorkflowService {
 
     private static List<QmsStatus> statuses(QmsRecordType type) {
         Set<QmsStatus> used = com.qms.module.qms.common.workflow.WorkflowTransition.statuses(type);
-        return ORDER.stream().filter(used::contains).toList();
+        return QmsStageRules.ORDER.stream().filter(used::contains).toList();
     }
 
     private List<Move> moves(QmsRecordType type, QmsStatus from) {
@@ -256,7 +264,7 @@ public class CurrentWorkflowService {
                 .map(to -> move(type, from, to, to == primary))
                 // The forward move comes first: the engine relies on that order in a stored workflow.
                 .sorted(Comparator.comparing(Move::kind)
-                        .thenComparing(m -> ORDER.indexOf(QmsStatus.valueOf(m.toStatus()))))
+                        .thenComparing(m -> QmsStageRules.rank(type, QmsStatus.valueOf(m.toStatus()))))
                 .toList();
     }
 
@@ -266,12 +274,9 @@ public class CurrentWorkflowService {
                 : to == REJECTED ? MoveKind.REJECT
                 : isBack(type, from, to) ? MoveKind.BACK : MoveKind.OPTION;
         WorkflowTransition stored = rules.findStoreTransition(type, from, to).orElse(null);
-        // The engine lets the person at the current stage send a record back.
-        WorkflowPosition who = WorkflowPosition.requiredFor(type, from, kind == MoveKind.BACK ? DRAFT : to,
-                rules.primaryApprovalTarget(type, from));
         return new Move(to.name(),
                 stored == null ? label(from, to, kind) : stored.getActionLabel(),
-                kind, describe(who),
+                kind, performedBy(type, from, to, kind),
                 stored == null ? null : stored.getRoleGate(),
                 stored == null || stored.isRequireEsign());
     }
@@ -279,11 +284,7 @@ public class CurrentWorkflowService {
     private static boolean isBack(QmsRecordType type, QmsStatus from, QmsStatus to) {
         if (to == DRAFT) return true;
         if (to == REOPENED) return false;
-        // Change Control asks the customer after the Site Head, not before.
-        if (type == QmsRecordType.CHANGE_CONTROL && from == PENDING_SITE_HEAD && to == PENDING_CUSTOMER_COMMENT) {
-            return false;
-        }
-        return ORDER.indexOf(to) < ORDER.indexOf(from);
+        return QmsStageRules.rank(type, to) < QmsStageRules.rank(type, from);
     }
 
     private static String label(QmsStatus from, QmsStatus to, MoveKind kind) {
@@ -300,17 +301,15 @@ public class CurrentWorkflowService {
         };
     }
 
-    private static String describe(WorkflowPosition p) {
-        if (p == null) return "No specific role";
-        return switch (p) {
-            case ANY_INITIATOR                -> "Any user";
-            case DEPT_REVIEWER_OF_RECORD_DEPT -> "Department reviewer";
-            case HOD_OF_RECORD_DEPT           -> "Department HOD";
-            case HOD_OF_COMMENTING_DEPT       -> "Commenting dept HOD or QA";
-            case QA_REVIEWER                  -> "QA reviewer or Head QA";
-            case QA_HEAD                      -> "Head QA";
-            case RA                           -> "RA";
-            case SITE_HEAD                    -> "Site Head";
+    /** The permission that makes this move, by the name an admin gives it under. */
+    private static String performedBy(QmsRecordType type, QmsStatus from, QmsStatus to, MoveKind kind) {
+        if (from == DRAFT || from == REJECTED || from == REOPENED) return "The person who raised it";
+        if (QmsStageRules.isReopen(from, to)) return QmsAction.REOPEN.label(type);
+        return switch (kind) {
+            case FORWARD, OPTION -> QmsStageRules.forward(type, from, to).label(type);
+            // Anyone working at the stage may send back or reject, given that permission too.
+            case BACK   -> QmsAction.SEND_BACK.label(type);
+            case REJECT, CANCEL -> QmsAction.REJECT.label(type);
         };
     }
 }

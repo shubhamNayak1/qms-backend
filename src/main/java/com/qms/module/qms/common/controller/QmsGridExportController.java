@@ -23,7 +23,7 @@ public class QmsGridExportController {
     @GetMapping
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Export the record-grid in PDF / XLSX / CSV. scope=mine|all (default mine). "
-                       + "scope=all needs a QA role.")
+                       + "Needs the Export permission.")
     public ResponseEntity<byte[]> export(
             @PathVariable String recordType,
             @RequestParam(defaultValue = "xlsx") String format,

@@ -32,6 +32,8 @@ public class QmsLineItemService {
 
     private final QmsLineItemRepository    repository;
     private final QmsRecordLookupService   recordLookup;
+    private final com.qms.module.qms.common.access.QmsAccess access;
+    private final com.qms.module.qms.common.workflow.QmsWorkflowEngine workflowEngine;
     private final OrgSecurityService       orgSecurity;
     private final QmsRowVoids              voids;
 
@@ -71,7 +73,7 @@ public class QmsLineItemService {
     @Transactional
     public QmsLineItemResponse create(QmsRecordType recordType, Long recordId,
                                        QmsLineItemRequest req) {
-        recordLookup.findByTypeAndId(recordType, recordId);
+        requireMayChange(recordType, recordId);
 
         User actor = orgSecurity.currentUser().orElse(null);
 
@@ -104,6 +106,7 @@ public class QmsLineItemService {
     @Transactional
     public QmsLineItemResponse update(Long lineItemId, QmsLineItemRequest req) {
         QmsLineItem item = require(lineItemId);
+        requireMayChange(item.getRecordType(), item.getRecordId());
         // R.4 — rich-text line-item narratives are Jsoup-cleaned on save.
         if (req.getExistingSystem() != null) item.setExistingSystem(HtmlSanitizer.sanitize(req.getExistingSystem()));
         if (req.getProposedSystem() != null) item.setProposedSystem(HtmlSanitizer.sanitize(req.getProposedSystem()));
@@ -126,6 +129,7 @@ public class QmsLineItemService {
     public void voidRow(Long lineItemId, String reason) {
         String r = voids.requireReason(reason);
         QmsLineItem row = require(lineItemId);
+        requireMayChange(row.getRecordType(), row.getRecordId());
         row.setIsDeleted(true);
         row.setVoidReason(r);
         row.setVoidedBy(voids.who());
@@ -137,6 +141,12 @@ public class QmsLineItemService {
     // ─────────────────────────────────────────────────────────
     //  Internals
     // ─────────────────────────────────────────────────────────
+
+    /** Line items belong to whoever is working on the record now. */
+    private void requireMayChange(QmsRecordType type, Long recordId) {
+        access.require(type, com.qms.module.qms.common.access.QmsAction.LINE_ITEMS);
+        workflowEngine.requireCanEdit(recordLookup.findByTypeAndId(type, recordId));
+    }
 
     private QmsLineItem require(Long id) {
         return repository.findByIdAndIsDeletedFalse(id)

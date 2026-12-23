@@ -63,7 +63,7 @@ import java.util.List;
 public class QmsDepartmentAttachmentService {
 
     private final QmsDepartmentAttachmentRepository  attachmentRepository;
-    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final QmsAttachmentVersionRepository     versionRepository;
     // Batch C RED-5 — action-item-linked attachments.
     private final QmsDepartmentActionItemRepository  actionItemRepository;
@@ -106,7 +106,7 @@ public class QmsDepartmentAttachmentService {
     public QmsDepartmentAttachmentResponse request(QmsRecordType recordType,
                                                     Long recordId,
                                                     QmsDepartmentAttachmentRequest req) {
-        recordGuard.requireQa("ask a department for files");
+        access.require(recordType, com.qms.module.qms.common.access.QmsAction.HEAD_QA_ATTACHMENT_APPROVAL);
         if (req.getDepartmentId() == null) {
             throw AppException.badRequest("departmentId is required when inviting a department.");
         }
@@ -150,6 +150,8 @@ public class QmsDepartmentAttachmentService {
     public QmsDepartmentAttachmentResponse upload(Long rowId,
                                                    QmsDepartmentAttachmentRequest req) {
         QmsDepartmentAttachment row = requireRow(rowId);
+        access.requireInDepartment(row.getRecordType(),
+                com.qms.module.qms.common.access.QmsAction.DEPT_ATTACHMENT_UPLOAD, row.getDepartmentId());
         if ("APPROVED".equalsIgnoreCase(row.getStatus())) {
             throw AppException.badRequest("Cannot edit an APPROVED attachment row.");
         }
@@ -302,8 +304,8 @@ public class QmsDepartmentAttachmentService {
     @Transactional
     public QmsDepartmentAttachmentResponse decide(Long rowId,
                                                    QmsDepartmentAttachmentDecision decision) {
-        recordGuard.requireHeadQa("approve or reject department files");
         QmsDepartmentAttachment row = requireRow(rowId);
+        access.require(row.getRecordType(), com.qms.module.qms.common.access.QmsAction.HEAD_QA_ATTACHMENT_APPROVAL);
         if (row.getAttachmentRef() == null || row.getAttachmentRef().isBlank()) {
             throw AppException.badRequest(
                     "Cannot decide a row that has no attachment reference yet — wait for the department to upload first.");
@@ -337,9 +339,9 @@ public class QmsDepartmentAttachmentService {
      */
     @Transactional
     public void voidRow(Long rowId, String reason) {
-        recordGuard.requireHeadQa("void a request for department files");
         String r = voids.requireReason(reason);
         QmsDepartmentAttachment row = requireRow(rowId);
+        access.require(row.getRecordType(), com.qms.module.qms.common.access.QmsAction.HEAD_QA_ATTACHMENT_APPROVAL);
         if ("APPROVED".equalsIgnoreCase(row.getStatus())) {
             throw AppException.badRequest("Cannot void an APPROVED attachment row.");
         }

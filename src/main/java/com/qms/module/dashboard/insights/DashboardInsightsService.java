@@ -1,5 +1,10 @@
 package com.qms.module.dashboard.insights;
 
+import com.qms.module.qms.common.access.QmsActor;
+import com.qms.module.qms.common.access.QmsAction;
+import com.qms.module.qms.common.access.QmsAccess;
+import com.qms.common.enums.QmsRecordType;
+import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.user.entity.User;
@@ -33,6 +38,7 @@ public class DashboardInsightsService {
 
     private final EntityManager      em;
     private final OrgSecurityService orgSecurity;
+    private final QmsAccess          access;
 
     private static final String[][] MODULES = {
         {"CAPA",             "qms_capa"},
@@ -78,7 +84,8 @@ public class DashboardInsightsService {
                 .anyMatch(r -> Set.of("ADMIN", "SUPER_ADMIN", "QA_MANAGER", "AUDITOR", "QA", "QA_HEAD", "RA", "SITE_HEAD")
                         .contains(r.getName()));
         boolean siteWide = admin || orgSecurity.isUserQaHead(me) || orgSecurity.isUserQaReviewer(me)
-                || orgSecurity.isUserRa(me) || orgSecurity.isUserSiteHead(me);
+                || orgSecurity.isUserRa(me) || orgSecurity.isUserSiteHead(me)
+                || QmsAction.recordTypes().stream().allMatch(access.me()::seesAll);
         @SuppressWarnings("unchecked")
         List<Object> hod = em.createNativeQuery(
                 "SELECT id FROM departments WHERE hod_user_id = :u AND is_deleted = FALSE")
@@ -250,7 +257,8 @@ public class DashboardInsightsService {
         boolean viewAll = orgSecurity.isSuperAdmin() || qaHead || orgSecurity.isUserSiteHead(me)
                 || me.getRoles().stream().anyMatch(r -> Set.of("ADMIN", "SUPER_ADMIN", "QA_HEAD", "SITE_HEAD").contains(r.getName()));
         Set<Long> hodOf = s.hodOfDepts();
-        Actor ctx = actor(s);
+        QmsActor ctx = access.me();
+        QmsAccess.OpenWork openWork = access.openWork();
         String calScope = viewAll ? "SITE" : !hodOf.isEmpty() ? "DEPARTMENT" : "PERSONAL";
 
         // Department names the caller heads — documents carry a name, not an id.
@@ -282,7 +290,7 @@ public class DashboardInsightsService {
             Long assignee = r[11] == null ? null : ((Number) r[11]).longValue();
             LocalDate deadline = toDate(r[10]);
             String waitingOn = waitingOn(type, status);
-            boolean mineToAct = isMyAction(ctx, type, status, dept, raiser);
+            boolean mineToAct = isMyAction(ctx, openWork, type, id, status, dept, raiser);
             boolean raisedByMe = me.getId().equals(raiser);
             boolean assignedToMe = me.getId().equals(assignee);
             boolean team = dept != null && hodOf.contains(dept);
@@ -460,7 +468,9 @@ public class DashboardInsightsService {
             events.add(e);
         }
 
-        events.sort(Comparator.comparing((Map<String, Object> e) -> (String) e.getOrDefault("date", "9999-12-31")));
+        // A comment request or action item may have no target date; it has no place on a calendar.
+        events.removeIf(e -> e.get("date") == null);
+        events.sort(Comparator.comparing((Map<String, Object> e) -> (String) e.get("date")));
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("scope", calScope);
@@ -478,33 +488,11 @@ public class DashboardInsightsService {
 
     // ── Who acts next ──────────────────────────────────────────────────
 
-    record Actor(User me, boolean qaHead, boolean qaReviewer, boolean ra, boolean siteHead,
-                 boolean deptReviewer, Set<Long> hodOf) {}
-
-    Actor actor(Scope s) {
-        User me = s.me();
-        return new Actor(me, orgSecurity.isUserQaHead(me), orgSecurity.isUserQaReviewer(me),
-                orgSecurity.isUserRa(me), orgSecurity.isUserSiteHead(me),
-                Boolean.TRUE.equals(me.getIsDeptReviewer()), s.hodOfDepts());
-    }
-
-    /** True when the record's current stage is waiting on this user. */
-    static boolean isMyAction(Actor a, String type, String status, Long dept, Long raiser) {
-        User me = a.me();
-        return switch (status) {
-            case "DRAFT", "REOPENED" -> me.getId().equals(raiser);
-            case "PENDING_REVIEW" -> a.deptReviewer() && dept != null && dept.equals(me.getDepartmentId())
-                                     && !me.getId().equals(raiser);
-            case "PENDING_HOD" -> dept != null && a.hodOf().contains(dept);
-            case "PENDING_VERIFICATION" -> "CHANGE_CONTROL".equals(type) ? a.qaReviewer()
-                                           : (dept != null && a.hodOf().contains(dept));
-            case "PENDING_QA_REVIEW", "PENDING_INVESTIGATION", "PENDING_VERIFICATION_REVIEW",
-                 "PENDING_CUSTOMER_COMMENT" -> a.qaReviewer() && !me.getId().equals(raiser);
-            case "PENDING_HEAD_QA", "PENDING_ATTACHMENTS" -> a.qaHead();
-            case "PENDING_SITE_HEAD" -> a.siteHead();
-            case "PENDING_RA_REVIEW" -> a.ra();
-            default -> false;
-        };
+    /** True when the record's current stage is waiting on this user: they hold the permission for it. */
+    private static boolean isMyAction(QmsActor a, QmsAccess.OpenWork open, String type, Long id,
+                                      String status, Long dept, Long raiser) {
+        QmsRecordType t = QmsRecordType.valueOf(type);
+        return a.isNext(t, QmsStatus.valueOf(status), dept, raiser, open.commentsOn(t, id), open.filesOn(t, id));
     }
 
     // ── Worklist meta (per module) ─────────────────────────────────────
@@ -521,7 +509,8 @@ public class DashboardInsightsService {
         if (java.util.Arrays.stream(MODULES).noneMatch(m -> m[0].equals(mod)))
             throw AppException.badRequest("Unknown module: " + module);
         Scope s = scope();
-        Actor a = actor(s);
+        QmsActor a = access.me();
+        QmsAccess.OpenWork openWork = access.openWork();
         LocalDate today = LocalDate.now();
         Set<String> notOpen = Set.of("CLOSED", "CANCELLED", "REJECTED", "DEVIATION_SPAWNED",
                 "EFFECTIVENESS_PENDING", "EFFECTIVENESS_REVIEW", "EFFECTIVENESS_VERIFIED");
@@ -542,8 +531,8 @@ public class DashboardInsightsService {
             LocalDate closedOn = toDate(r[5]);
             LocalDate deadline = toDate(r[6]);
             boolean open = !notOpen.contains(status);
-            boolean myAction = open && isMyAction(a, mod, status, dept, raiser);
-            boolean byMe = a.me().getId().equals(raiser);
+            boolean myAction = open && isMyAction(a, openWork, mod, id, status, dept, raiser);
+            boolean byMe = a.id() != null && a.id().equals(raiser);
             boolean late = open && deadline != null && deadline.isBefore(today);
             LocalDate end = open || closedOn == null ? today : closedOn;
 

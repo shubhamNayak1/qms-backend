@@ -36,6 +36,7 @@ import java.util.Map;
 public class CapaController {
 
     private final CapaService capaService;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final GenericQmsPdfReportService pdfReportService;
 
     @GetMapping(value = "/{id}/report.pdf", produces = "application/pdf")
@@ -99,6 +100,7 @@ public class CapaController {
     @Operation(summary = "Open a new CAPA record")
     public ResponseEntity<ApiResponse<CapaResponse>> create(
             @Valid @RequestBody CapaRequest request) {
+        access.require(com.qms.common.enums.QmsRecordType.CAPA, com.qms.module.qms.common.access.QmsAction.CREATE);
         return ApiResponse.created("CAPA created successfully", capaService.create(request));
     }
 

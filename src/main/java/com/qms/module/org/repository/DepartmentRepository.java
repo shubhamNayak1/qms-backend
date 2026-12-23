@@ -17,6 +17,8 @@ public interface DepartmentRepository extends JpaRepository<Department, Long> {
 
     List<Department> findAllByDeptTypeAndIsDeletedFalse(DepartmentType deptType);
 
+    List<Department> findAllByHodUserIdAndIsDeletedFalse(Long hodUserId);
+
     List<Department> findAllByParentIdAndIsDeletedFalseOrderByNameAsc(Long parentId);
 
     List<Department> findAllByParentIdIsNullAndIsDeletedFalseOrderByNameAsc();

@@ -61,7 +61,7 @@ public class CapaService {
     private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
     private final QmsCapaAssessmentRepository assessmentRepository;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
-    private final com.qms.module.org.service.OrgSecurityService orgSecurity;
+    private final com.qms.module.qms.common.access.QmsAccess access;
 
     // ── Queries ──────────────────────────────────────────────
 
@@ -71,7 +71,7 @@ public class CapaService {
                                               int page, int size) {
         Specification<Capa> spec = CapaSpecification.filter(status,priority,assignedTo,department,source,search);
         spec = spec.and(com.qms.module.qms.common.repository.QmsVisibilitySpecification
-                .visibleToCurrentUser(orgSecurity,
+                .visibleToCurrentUser(access,
                         com.qms.common.enums.QmsRecordType.CAPA));
         var pageResult = capaRepository.findAll(spec,
                 PageRequest.of(page, size, Sort.by("createdAt").descending()));
@@ -89,9 +89,11 @@ public class CapaService {
     }
 
     public CapaResponse getByRecordNumber(String recordNumber) {
-        return toResponse(capaRepository
+        var record = capaRepository
                 .findByRecordNumberAndIsDeletedFalse(recordNumber)
-                .orElseThrow(() -> AppException.notFound("CAPA", recordNumber)));
+                .orElseThrow(() -> AppException.notFound("CAPA", recordNumber));
+        access.requireView(record);
+        return toResponse(record);
     }
 
     // ── Commands ─────────────────────────────────────────────
@@ -296,8 +298,8 @@ public class CapaService {
              description = "CAPA effectiveness verdict recorded (legacy single-shot path)")
     @Transactional
     public CapaResponse recordEffectiveness(Long id, EffectivenessRequest req) {
-        recordGuard.requireQa("record the effectiveness result");
         Capa capa = findById(id);
+        access.requireOn(capa, com.qms.module.qms.common.access.QmsAction.QA_EFFECTIVENESS_REVIEW);
         if (capa.getStatus() != QmsStatus.CLOSED) {
             throw AppException.badRequest("Effectiveness can only be recorded for CLOSED CAPAs");
         }
@@ -329,7 +331,7 @@ public class CapaService {
     @Transactional
     public CapaResponse recategorize(Long id, String newCategory, String reason) {
         Capa capa = findById(id);
-        workflowEngine.requireCanEdit(capa);
+        access.requireOn(capa, com.qms.module.qms.common.access.QmsAction.CHANGE_CATEGORY);
         if (capa.isTerminal()) {
             throw AppException.badRequest("Cannot re-categorise a " + capa.getStatus() + " CAPA");
         }

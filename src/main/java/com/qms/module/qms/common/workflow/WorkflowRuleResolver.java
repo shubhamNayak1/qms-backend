@@ -27,7 +27,7 @@ import java.util.stream.Collectors;
  *      in {@link WorkflowTransition} (unchanged from before this
  *      stage).
  *
- * Position gates ({@link WorkflowPosition}) and side-effect
+ * Permission checks (QmsAccess) and side-effect
  * guards (dept-comment completion, 30/45-day SLA, dept-attachment
  * approval, verification fields) continue to run on top of the
  * resolver's answer — they are policy enforced by the engine
@@ -140,7 +140,7 @@ public class WorkflowRuleResolver {
      * When the store is active and the transition defines a role_gate (CSV),
      * the caller's current authorities must intersect it. SUPER_ADMIN always
      * bypasses. If no store transition / no role_gate is set, this is a no-op
-     * — the positional gate in {@link WorkflowPosition} continues to apply.
+     * — the permission check in QmsAccess continues to apply.
      */
     public void enforceStoreRoleGate(QmsRecordType type, QmsStatus from, QmsStatus to) {
         var tx = findStoreTransition(type, from, to).orElse(null);

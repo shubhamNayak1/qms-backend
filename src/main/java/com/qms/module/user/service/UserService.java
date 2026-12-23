@@ -51,6 +51,8 @@ import java.util.stream.Collectors;
 public class UserService {
 
     private final UserRepository        userRepository;
+    private final com.qms.security.EffectivePermissions effectivePermissions;
+    private final com.qms.module.user.repository.PermissionRepository permissionRepository;
     private final RoleRepository        roleRepository;
     private final UserMapper            userMapper;
     private final PasswordEncoder       passwordEncoder;
@@ -478,10 +480,9 @@ public class UserService {
         User user = userRepository.findByUsernameAndIsDeletedFalse(username)
                 .orElseThrow(() -> AppException.notFound("User", username));
 
-        // Union of all permissions across every assigned role
-        Set<Permission> allPerms = user.getRoles().stream()
-                .flatMap(role -> role.getPermissions().stream())
-                .collect(Collectors.toSet());
+        // The same set the server checks: roles, positions and personal settings together.
+        List<Permission> allPerms = permissionRepository
+                .findAllByNameInAndIsDeletedFalse(effectivePermissions.of(user));
 
         // Flat name set — for quick front-end checks
         Set<String> permissionSet = allPerms.stream()
@@ -518,7 +519,9 @@ public class UserService {
         // Boolean per module — for nav-item visibility
         Map<String, Boolean> moduleAccess = new LinkedHashMap<>();
         for (String mod : List.of("USER", "QMS", "DMS", "LMS", "REPORT", "AUDIT")) {
-            moduleAccess.put(mod, permissionsByModule.containsKey(mod));
+            // QMS has one permission module per record type (QMS_CAPA, QMS_DEVIATION …).
+            moduleAccess.put(mod, permissionsByModule.keySet().stream()
+                    .anyMatch(m -> m.equals(mod) || m.startsWith(mod + "_")));
         }
 
         Set<String> roles = user.getRoles().stream()

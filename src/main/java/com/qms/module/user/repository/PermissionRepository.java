@@ -24,6 +24,17 @@ public interface PermissionRepository extends JpaRepository<Permission, Long>, J
 
     List<Permission> findAllByIsDeletedFalse();
 
+    /** Names of the permissions these roles hold in these modules. */
+    @Query("""
+            SELECT DISTINCT p.name FROM Role r JOIN r.permissions p
+            WHERE r.name IN :roles AND r.isDeleted = false
+              AND p.module IN :modules AND p.isDeleted = false
+            """)
+    Set<String> findNamesByRolesAndModules(@Param("roles") java.util.Collection<String> roles,
+                                           @Param("modules") java.util.Collection<String> modules);
+
+    List<Permission> findAllByNameInAndIsDeletedFalse(java.util.Collection<String> names);
+
     /** All permissions for a given user (via their roles) */
     @Query("""
             SELECT DISTINCT p FROM Permission p

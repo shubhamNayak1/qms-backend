@@ -36,7 +36,7 @@ import java.util.Set;
 public class CapaEcService {
 
     private final CapaEcQuestionRepository questionRepo;
-    private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
+    private final com.qms.module.qms.common.access.QmsAccess access;
     private final CapaEcAnswerRepository   answerRepo;
 
     /** Admin-side list — active questions in display order. */
@@ -61,7 +61,7 @@ public class CapaEcService {
 
     @Transactional
     public CapaEcAnswerResponse upsert(Long assessmentId, CapaEcAnswerRequest req) {
-        recordGuard.requireQa("answer the effectiveness questionnaire");
+        access.require(com.qms.common.enums.QmsRecordType.CAPA, com.qms.module.qms.common.access.QmsAction.QA_EFFECTIVENESS_REVIEW);
         if (req.getQuestionCode() == null || req.getQuestionCode().isBlank()) {
             throw AppException.badRequest("questionCode is required");
         }
