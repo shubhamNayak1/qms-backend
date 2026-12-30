@@ -1,6 +1,7 @@
 package com.qms.module.dms.scheduler;
 
 import com.qms.module.dms.entity.Document;
+import com.qms.module.dms.event.DocumentEvent;
 import com.qms.module.dms.repository.DocumentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +32,7 @@ import java.util.List;
 public class ReviewDueScheduler {
 
     private final DocumentRepository documentRepository;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Scheduled(cron = "${dms.review.scheduler.cron:0 40 7 * * *}", zone = "${app.timezone:Asia/Kolkata}")
     @Transactional
@@ -44,6 +46,7 @@ public class ReviewDueScheduler {
         LocalDateTime now = com.qms.common.util.ZoneIds.nowApp();
         for (Document d : due) {
             d.setReviewDueNotifiedAt(now);
+            events.publishEvent(DocumentEvent.of(DocumentEvent.Kind.REVIEW_DUE, d.getId(), null, null));
             log.warn("DOC REVIEW DUE: {} ({}) — reviewDate={} (owner={})",
                     d.getDocNumber(), d.getTitle(),
                     d.getReviewDate(), d.getOwnerName());

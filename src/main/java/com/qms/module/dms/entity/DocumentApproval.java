@@ -58,6 +58,17 @@ public class DocumentApproval {
     @Builder.Default
     private DocumentStatus decision = DocumentStatus.UNDER_REVIEW;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "step", nullable = false, length = 10)
+    @Builder.Default
+    private com.qms.module.dms.enums.ApprovalStep step = com.qms.module.dms.enums.ApprovalStep.APPROVAL;
+
+    /** Who really decided, when someone stood in for the approver. */
+    @Column(name = "decided_by_id")
+    private Long decidedById;
+    @Column(name = "decided_by_name", length = 150)
+    private String decidedByName;
+
     @Column(name = "comments", length = 1000)
     private String comments;
 

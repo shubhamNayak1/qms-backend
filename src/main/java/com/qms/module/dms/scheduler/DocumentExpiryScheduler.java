@@ -1,87 +1,49 @@
 package com.qms.module.dms.scheduler;
 
+import com.qms.common.util.ZoneIds;
 import com.qms.module.dms.entity.Document;
-import com.qms.module.dms.enums.DocumentStatus;
+import com.qms.module.dms.event.DocumentEvent;
 import com.qms.module.dms.repository.DocumentRepository;
+import com.qms.module.dms.service.DocumentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Scheduled tasks for document lifecycle management.
- *
- * Runs daily at 08:00 (configurable via dms.expiry.check-cron).
- *
- * Tasks:
- * 1. Detect documents expiring within the warning window → log warnings
- *    (in production, fire notification events / emails here)
- * 2. Automatically OBSOLETE documents that are past their expiry date
- *    (configurable — some organisations prefer manual obsoleting)
- * 3. Detect documents due for periodic review
+ * Every morning: makes documents obsolete once their expiry date has passed,
+ * and reminds owners of reviews and expiry dates that are coming up. Reviews
+ * whose date has come are handled by ReviewDueScheduler.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DocumentExpiryScheduler {
 
-    private final DocumentRepository documentRepository;
+    private static final List<Integer> REVIEW_NOTICE_DAYS = List.of(30, 7);
+    private static final List<Integer> EXPIRY_NOTICE_DAYS = List.of(30, 7, 1);
 
-    @Value("${dms.expiry.warning-days:30}")
-    private int warningDays;
+    private final DocumentRepository        documentRepository;
+    private final DocumentService           documentService;
+    private final ApplicationEventPublisher events;
 
     @Scheduled(cron = "${dms.expiry.check-cron:0 0 8 * * *}", zone = "${app.timezone:Asia/Kolkata}")
-    @Transactional
     public void checkDocumentExpiry() {
-        LocalDate today       = LocalDate.now(com.qms.common.util.ZoneIds.app());
-        LocalDate warningDate = today.plusDays(warningDays);
-
-        // ── 1. Expiring-soon warnings ──────────────────────────
-        List<Document> expiringSoon = documentRepository.findExpiringSoon(today, warningDate);
-        if (!expiringSoon.isEmpty()) {
-            log.warn("DMS EXPIRY WARNING: {} document(s) expire within {} days:",
-                    expiringSoon.size(), warningDays);
-            expiringSoon.forEach(doc ->
-                    log.warn("  → {} v{} '{}' expires on {}",
-                            doc.getDocNumber(), doc.getVersion(),
-                            doc.getTitle(), doc.getExpiryDate()));
-            // TODO: fire DocumentExpiringEvent → email service / notification service
+        LocalDate today = LocalDate.now(ZoneIds.app());
+        for (Document doc : documentRepository.findExpired(today)) {
+            try {
+                documentService.expire(doc.getId());
+            } catch (RuntimeException e) {
+                log.error("Expired document {} v{} could not be made obsolete", doc.getDocNumber(), doc.getVersion(), e);
+            }
         }
-
-        // ── 2. Auto-obsolete expired documents ─────────────────
-        List<Document> expired = documentRepository.findExpired(today);
-        if (!expired.isEmpty()) {
-            log.warn("DMS EXPIRY: {} document(s) have expired and will be auto-obsoleted:",
-                    expired.size());
-            expired.forEach(doc -> {
-                log.warn("  → {} v{} '{}' expired on {}",
-                        doc.getDocNumber(), doc.getVersion(),
-                        doc.getTitle(), doc.getExpiryDate());
-                doc.setStatus(DocumentStatus.OBSOLETE);
-                doc.setObsoletedAt(com.qms.common.util.ZoneIds.nowApp());
-                doc.setApprovalComments("Auto-obsoleted by system: expiry date reached");
-            });
-            documentRepository.saveAll(expired);
-        }
-
-        // ── 3. Review due alerts ───────────────────────────────
-        List<Document> dueForReview = documentRepository.findDueForReview(today, warningDate);
-        if (!dueForReview.isEmpty()) {
-            log.info("DMS REVIEW: {} document(s) are due for periodic review within {} days:",
-                    dueForReview.size(), warningDays);
-            dueForReview.forEach(doc ->
-                    log.info("  → {} v{} '{}' review due on {}",
-                            doc.getDocNumber(), doc.getVersion(),
-                            doc.getTitle(), doc.getReviewDate()));
-            // TODO: fire DocumentReviewDueEvent → notification service
-        }
-
-        log.info("DMS expiry check complete — expiringSoon={} autoObsoleted={} reviewDue={}",
-                expiringSoon.size(), expired.size(), dueForReview.size());
+        documentRepository.findReviewDueOn(REVIEW_NOTICE_DAYS.stream().map(n -> today.plusDays(n)).toList())
+                .forEach(d -> events.publishEvent(DocumentEvent.of(DocumentEvent.Kind.REVIEW_SOON, d.getId(), null, null)));
+        documentRepository.findExpiringOn(EXPIRY_NOTICE_DAYS.stream().map(n -> today.plusDays(n)).toList())
+                .forEach(d -> events.publishEvent(DocumentEvent.of(DocumentEvent.Kind.EXPIRES_SOON, d.getId(), null, null)));
     }
 }

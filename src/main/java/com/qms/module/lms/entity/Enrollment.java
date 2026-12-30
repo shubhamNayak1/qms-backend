@@ -24,9 +24,8 @@ import java.util.List;
  * The user reference is a plain Long (no FK) so enrollments survive
  * the user module's own lifecycle changes.
  *
- * Unique constraint: one enrollment per user per program — duplication
- * is rejected at the DB level. Re-training after EXPIRED creates a new
- * enrollment (the old one is archived, not overwritten).
+ * One open enrollment per user per program: the database refuses a second one.
+ * Training someone again creates a new enrollment, the finished one stays.
  */
 @Entity
 @Table(
@@ -37,12 +36,6 @@ import java.util.List;
         @Index(name = "idx_enroll_status",     columnList = "status"),
         @Index(name = "idx_enroll_deadline",   columnList = "due_date"),
         @Index(name = "idx_enroll_deleted",    columnList = "is_deleted")
-    },
-    uniqueConstraints = {
-        @UniqueConstraint(
-            name  = "uk_enrollment_user_program",
-            columnNames = {"user_id", "program_id"}
-        )
     }
 )
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder

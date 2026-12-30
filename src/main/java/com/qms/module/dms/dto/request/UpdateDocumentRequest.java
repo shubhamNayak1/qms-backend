@@ -32,4 +32,21 @@ public class UpdateDocumentRequest {
     private String changeSummary;
     private Boolean isControlled;
     private Long ownerId;
+
+    @Size(max = 150) private String site;
+    @Size(max = 150) private String process;
+    private com.qms.module.dms.enums.RiskLevel riskLevel;
+    @Size(max = 100) private String retentionCategory;
+    /** Where the paper original is, when there is no file. */
+    @Size(max = 300) private String paperLocation;
+    @Schema(description = "True empties the risk level")
+    private boolean clearRiskLevel;
+
+    @Schema(description = "Dates to empty: effectiveDate, expiryDate, reviewDate (a null date above means 'unchanged')")
+    private java.util.Set<String> clearDates;
+
+    @jakarta.validation.constraints.Size(max = 150) private String publisher;
+    @jakarta.validation.constraints.Size(max = 100) private String edition;
+    @jakarta.validation.constraints.Pattern(regexp = "|https?://\\S+", message = "The link starts with http:// or https://")
+    @jakarta.validation.constraints.Size(max = 500) private String sourceLink;
 }

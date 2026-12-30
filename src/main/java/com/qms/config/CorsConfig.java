@@ -27,7 +27,7 @@ public class CorsConfig {
                 "Access-Control-Request-Headers"));
         // X-Download-URL carries the pre-signed S3 link for DMS downloads; without
         // exposing it a cross-origin frontend can't read it and saves an empty file.
-        config.setExposedHeaders(List.of("Authorization", "Content-Disposition", "X-Download-URL"));
+        config.setExposedHeaders(List.of("Authorization", "Content-Disposition", "X-Download-URL", "X-Download-Log-Id"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

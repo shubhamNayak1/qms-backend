@@ -75,9 +75,7 @@ public class FileValidator {
 
         // 3. Size check
         if (file.getSize() > maxFileSizeBytes) {
-            throw AppException.badRequest(String.format(
-                    "File size %d bytes exceeds the maximum allowed %d bytes (%.1f MB)",
-                    file.getSize(), maxFileSizeBytes, maxFileSizeBytes / 1_048_576.0));
+            throw AppException.badRequest("This file is too large. Files can be up to " + maxFileSizeBytes / 1_048_576 + " MB.");
         }
 
         // 4. MIME type detection from content (not extension or header)
@@ -90,8 +88,7 @@ public class FileValidator {
 
         if (!allowedMimeTypes.contains(detectedMime)) {
             throw AppException.badRequest(
-                    "File type '" + detectedMime + "' is not permitted. " +
-                    "Allowed types: " + String.join(", ", allowedMimeTypes));
+                    "This file type can't be uploaded. Use PDF, Word, Excel, PowerPoint, PNG or JPG.");
         }
 
         log.debug("File validated: name='{}' mime='{}' size={}B",

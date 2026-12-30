@@ -49,4 +49,14 @@ public interface TrainingProgramRepository extends JpaRepository<TrainingProgram
     long countByIsDeletedFalse();
 
     long countByIsMandatoryTrueAndIsDeletedFalse();
+
+    /** Courses that teach or refer to a document. */
+    @Query("""
+            SELECT p FROM TrainingProgram p
+            WHERE p.isDeleted = false
+              AND (EXISTS (SELECT 1 FROM ProgramContent c WHERE c.program = p AND c.dmsDocNumber = :docNumber)
+                OR EXISTS (SELECT 1 FROM ProgramDocumentLink l WHERE l.program = p AND l.dmsDocNumber = :docNumber))
+            ORDER BY p.code
+            """)
+    java.util.List<TrainingProgram> findUsingDocument(@Param("docNumber") String docNumber);
 }

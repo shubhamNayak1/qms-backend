@@ -1,10 +1,7 @@
 package com.qms.module.dms.repository;
 
 import com.qms.module.dms.entity.Document;
-import com.qms.module.dms.enums.DocumentCategory;
 import com.qms.module.dms.enums.DocumentStatus;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -42,32 +39,6 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
 
     /** A specific version by doc number + version string. */
     Optional<Document> findByDocNumberAndVersionAndIsDeletedFalse(String docNumber, String version);
-
-    // ── Search ────────────────────────────────────────────────
-
-    /**
-     * @param search Pre-built lower-cased wildcard pattern, e.g. {@code %sop%},
-     *               or {@code null} to skip text filtering.
-     *               Built by the service layer to avoid Hibernate 6 binding a null
-     *               String as {@code bytea} ("function lower(bytea) does not exist").
-     */
-    @Query("""
-            SELECT d FROM Document d
-            WHERE (:status     IS NULL OR d.status     = :status)
-              AND (:category   IS NULL OR d.category   = :category)
-              AND (:department IS NULL OR d.department = :department)
-              AND (:ownerId    IS NULL OR d.ownerId    = :ownerId)
-              AND (:search     IS NULL
-                   OR LOWER(d.title)     LIKE :search
-                   OR LOWER(d.docNumber) LIKE :search
-                   OR LOWER(d.tags)      LIKE :search)
-            """)
-    Page<Document> search(@Param("status")     DocumentStatus   status,
-                          @Param("category")   DocumentCategory category,
-                          @Param("department") String           department,
-                          @Param("ownerId")    Long             ownerId,
-                          @Param("search")     String           search,
-                          Pageable pageable);
 
     // ── Dashboard counters ────────────────────────────────────
 
@@ -149,21 +120,55 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     @Query("UPDATE Document d SET d.downloadCount = d.downloadCount + 1 WHERE d.id = :id")
     void incrementDownloadCount(@Param("id") Long id);
 
+    /** Published ahead of time and now due to become effective. */
+    @Query("""
+            SELECT d.id FROM Document d
+            WHERE d.isDeleted = false AND d.status = 'APPROVED'
+              AND d.publishedAt IS NOT NULL AND d.effectiveDate <= :today
+            ORDER BY d.effectiveDate ASC, d.id ASC
+            """)
+    List<Long> findScheduledDue(@Param("today") LocalDate today);
+
     // ── Doc number uniqueness check ───────────────────────────
 
     boolean existsByDocNumberAndIsDeletedFalse(String docNumber);
 
-    /**
-     * Returns the highest 4-digit sequence already allocated for a given prefix
-     * (e.g. "DOC-SOP-202404-"). The caller adds 1 to get the next sequence.
-     * The docNumber unique constraint guarantees a retry-on-conflict strategy
-     * handles the narrow concurrent-insert window.
-     */
+    /** Every number already given out that begins with this text. */
+    @Query("SELECT DISTINCT d.docNumber FROM Document d WHERE d.docNumber LIKE CONCAT(:start, '%')")
+    List<String> findDocNumbersStartingWith(@Param("start") String start);
+
+    List<Document> findByDocNumberInAndIsDeletedFalse(java.util.Collection<String> docNumbers);
+
+    @Query("SELECT d FROM Document d WHERE d.isDeleted = false AND d.status = 'EFFECTIVE' AND d.emergencyReason IS NOT NULL AND d.emergencyCheckedAt IS NULL AND d.emergencyCheckBy < :day")
+    List<Document> findEmergencyChecksDueBefore(@Param("day") LocalDate day);
+
+    /** Under review with a deadline up to this day. */
+    @Query("SELECT d FROM Document d WHERE d.isDeleted = false AND d.status = 'UNDER_REVIEW' AND d.stepDueOn <= :day")
+    List<Document> findStepsDueBy(@Param("day") LocalDate day);
+
+    /** Documents in use or in progress with this title or this very file. */
     @Query("""
-            SELECT COALESCE(MAX(CAST(SUBSTRING(d.docNumber, :offset) AS int)), 0)
-            FROM Document d
-            WHERE d.docNumber LIKE CONCAT(:prefix, '%')
+            SELECT d FROM Document d
+            WHERE d.isDeleted = false AND d.status NOT IN ('OBSOLETE', 'WITHDRAWN', 'SUPERSEDED')
+              AND (LOWER(TRIM(d.title)) = :title OR d.sha256Checksum = :checksum)
+            ORDER BY d.id
             """)
-    int findMaxSequenceForPrefix(@Param("prefix") String prefix,
-                                 @Param("offset") int offset);
+    List<Document> findSimilar(@Param("title") String title, @Param("checksum") String checksum);
+
+    /** Others who need the same thing wait until this transaction is over: used where the next number or version is chosen. */
+    @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext('dms:' || :what))) x", nativeQuery = true)
+    Integer waitFor(@Param("what") String what);
+
+    /** The retention time of a type changed: closed documents follow it. */
+    @Modifying
+    @Query(value = "UPDATE dms_documents SET retain_until = CAST(closed_on + make_interval(years => CAST(:years AS INTEGER)) AS DATE) WHERE category = :type AND closed_on IS NOT NULL", nativeQuery = true)
+    void keepFor(@Param("type") String type, @Param("years") Integer years);
+
+    // ── Reminders ─────────────────────────────────────────────
+
+    @Query("SELECT d FROM Document d WHERE d.isDeleted = false AND d.status = 'EFFECTIVE' AND d.reviewDate IN :days")
+    List<Document> findReviewDueOn(@Param("days") java.util.Collection<LocalDate> days);
+
+    @Query("SELECT d FROM Document d WHERE d.isDeleted = false AND d.status = 'EFFECTIVE' AND d.expiryDate IN :days")
+    List<Document> findExpiringOn(@Param("days") java.util.Collection<LocalDate> days);
 }

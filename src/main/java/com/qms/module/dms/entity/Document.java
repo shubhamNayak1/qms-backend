@@ -2,7 +2,8 @@ package com.qms.module.dms.entity;
 
 import com.qms.common.base.BaseEntity;
 import com.qms.module.dms.enums.AccessLevel;
-import com.qms.module.dms.enums.DocumentCategory;
+import com.qms.module.dms.enums.ApprovalStep;
+import com.qms.module.dms.enums.RiskLevel;
 import com.qms.module.dms.enums.DocumentStatus;
 import jakarta.persistence.*;
 import lombok.*;
@@ -89,9 +90,9 @@ public class Document extends BaseEntity {
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
-    @Enumerated(EnumType.STRING)
+    /** Code of the document type. */
     @Column(name = "category", nullable = false, length = 30)
-    private DocumentCategory category;
+    private String category;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
@@ -105,6 +106,28 @@ public class Document extends BaseEntity {
 
     @Column(name = "department", length = 100)
     private String department;
+
+    @Column(name = "site", length = 150)
+    private String site;
+
+    @Column(name = "process", length = 150)
+    private String process;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "risk_level", length = 10)
+    private RiskLevel riskLevel;
+
+    /** How long and where it is kept, in the customer's own words, e.g. "Batch records, 7 years". */
+    @Column(name = "retention_category", length = 100)
+    private String retentionCategory;
+
+    /** The day it became obsolete, superseded or withdrawn. */
+    @Column(name = "closed_on") private LocalDate closedOn;
+    /** Kept at least until this day, after the retention time of its type. */
+    @Column(name = "retain_until") private LocalDate retainUntil;
+    /** In the archive: out of the everyday lists, never destroyed. */
+    @Column(name = "archived_at") private LocalDateTime archivedAt;
+    @Column(name = "archived_by_name", length = 150) private String archivedByName;
 
     @Column(name = "tags", length = 500)
     private String tags;   // comma-separated keywords for search
@@ -126,7 +149,7 @@ public class Document extends BaseEntity {
     // ── File metadata ─────────────────────────────────────────
 
     /** Original filename as uploaded by the user. */
-    @Column(name = "original_filename", nullable = false, length = 255)
+    @Column(name = "original_filename", length = 255)
     private String originalFilename;
 
     /**
@@ -135,15 +158,15 @@ public class Document extends BaseEntity {
      * S3: "bucket/prefix/uuid-filename.pdf"
      * Never expose this to the client — it reveals storage topology.
      */
-    @Column(name = "storage_key", nullable = false, length = 1000)
+    @Column(name = "storage_key", length = 1000)
     private String storageKey;
 
     /** MIME type detected by Apache Tika (not trusted from the browser). */
-    @Column(name = "mime_type", nullable = false, length = 100)
+    @Column(name = "mime_type", length = 100)
     private String mimeType;
 
     /** File size in bytes. */
-    @Column(name = "file_size_bytes", nullable = false)
+    @Column(name = "file_size_bytes")
     private Long fileSizeBytes;
 
     /**
@@ -152,6 +175,28 @@ public class Document extends BaseEntity {
      */
     @Column(name = "sha256_checksum", length = 64)
     private String sha256Checksum;
+
+    /** Where the paper original is, for a document that has no file. */
+    @Column(name = "paper_location", length = 300)
+    private String paperLocation;
+
+    /** An external document: who publishes it, which edition, and where to find it online. */
+    @Column(name = "publisher", length = 150)   private String publisher;
+    @Column(name = "edition", length = 100)     private String edition;
+    @Column(name = "source_link", length = 500) private String sourceLink;
+
+    /** A temporary instruction: it always has an expiry date and becomes obsolete by itself. */
+    @Column(name = "temporary", nullable = false)
+    @Builder.Default
+    private Boolean temporary = false;
+
+    // ── Emergency release: effective first, approved afterwards ──
+    @Column(name = "emergency_reason", length = 1000)      private String emergencyReason;
+    @Column(name = "emergency_by_id")                      private Long emergencyById;
+    @Column(name = "emergency_by_name", length = 150)      private String emergencyByName;
+    @Column(name = "emergency_check_by")                   private LocalDate emergencyCheckBy;
+    @Column(name = "emergency_checked_at")                 private LocalDateTime emergencyCheckedAt;
+    @Column(name = "emergency_checked_name", length = 150) private String emergencyCheckedName;
 
     // ── Dates ─────────────────────────────────────────────────
 
@@ -191,6 +236,31 @@ public class Document extends BaseEntity {
     @Column(name = "rejection_reason", length = 1000)
     private String rejectionReason;
 
+    /** Where the review stands; null for documents submitted before there were steps. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "step", length = 10)
+    private ApprovalStep step;
+
+    @Column(name = "step_due_on")
+    private LocalDate stepDueOn;
+
+    /** The day the last reminder for this step went out. */
+    @Column(name = "step_told_on")
+    private LocalDate stepToldOn;
+
+    @Column(name = "submitted_at")
+    private LocalDateTime submittedAt;
+
+    @Column(name = "submitted_by_name", length = 150)
+    private String submittedByName;
+
+    @Column(name = "submission_comment", length = 1000)
+    private String submissionComment;
+
+    /** Why it was withdrawn or made obsolete. */
+    @Column(name = "closing_reason", length = 1000)
+    private String closingReason;
+
     // ── Versioning ────────────────────────────────────────────
 
     /**
@@ -223,12 +293,19 @@ public class Document extends BaseEntity {
     // ── Convenience helpers ───────────────────────────────────
 
     public boolean isEffective()  { return status == DocumentStatus.EFFECTIVE; }
+    /** In use after an emergency release and not approved yet. */
+    public boolean needsEmergencyCheck() { return isEffective() && emergencyReason != null && emergencyCheckedAt == null; }
+    public boolean hasFile()      { return storageKey != null; }
+    public ApprovalStep currentStep() { return step == null ? ApprovalStep.APPROVAL : step; }
     public boolean isDraft()      { return status == DocumentStatus.DRAFT; }
     public boolean isTerminal()   {
         return status == DocumentStatus.OBSOLETE
             || status == DocumentStatus.WITHDRAWN
             || status == DocumentStatus.SUPERSEDED;
     }
+
+    /** Approved and published with a later effective date: not live yet. */
+    public boolean isScheduled()  { return status == DocumentStatus.APPROVED && publishedAt != null; }
 
     public boolean isExpired() {
         return expiryDate != null && LocalDate.now().isAfter(expiryDate);

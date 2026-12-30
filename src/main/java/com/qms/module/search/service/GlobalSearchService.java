@@ -84,7 +84,7 @@ public class GlobalSearchService {
                     .forEach(d -> hits.add(new GlobalSearchResult.Hit(
                             "DOC", d.getId(), d.getDocNumber(), d.getTitle(),
                             d.getStatus() != null ? d.getStatus().name() : null,
-                            "/dms/documents/" + d.getId())));
+                            "/dms?doc=" + d.getId())));
         }
         return GlobalSearchResult.builder()
                 .hits(hits)

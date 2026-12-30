@@ -51,9 +51,11 @@ public class SignatureGateFilter extends OncePerRequestFilter {
             Pattern.compile("^/api/v1/notify/(prefs|digest)/mine$"),
             Pattern.compile("^/api/v1/notifications/me/prefs/.*"),
             Pattern.compile("^/api/v1/qms/saved-views(/.*)?$"),
+            Pattern.compile("^/api/v1/dms/my/.*"),
             Pattern.compile("^/api/v1/mobile/devices(/.*)?$"),
             // reads that use POST
             Pattern.compile("^/api/v1/reports/custom/preview$"),
+            Pattern.compile("^/api/v1/dms/(settings/sample|import/check)$"),
             Pattern.compile("^/api/v1/reports/dashboard/export/.*"),
             Pattern.compile("^/api/v1/reports/bi/refresh$"),
             Pattern.compile("^/api/v1/admin/pdf-templates/sample$"),

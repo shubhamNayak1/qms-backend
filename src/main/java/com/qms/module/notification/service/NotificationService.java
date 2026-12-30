@@ -3,10 +3,6 @@ package com.qms.module.notification.service;
 import com.qms.common.enums.Priority;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
-import com.qms.module.dms.entity.Document;
-import com.qms.module.dms.entity.DocumentApproval;
-import com.qms.module.dms.repository.DocumentApprovalRepository;
-import com.qms.module.dms.repository.DocumentRepository;
 import com.qms.module.lms.entity.AssessmentAttempt;
 import com.qms.module.lms.entity.Enrollment;
 import com.qms.module.lms.entity.TrainingCertificate;
@@ -62,8 +58,7 @@ public class NotificationService {
     private final MarketComplaintRepository    marketComplaintRepository;
 
     // DMS
-    private final DocumentRepository           documentRepository;
-    private final DocumentApprovalRepository   documentApprovalRepository;
+    private final com.qms.module.dms.overview.DmsBellService dmsBell;
 
     // LMS
     private final EnrollmentRepository         enrollmentRepository;
@@ -74,8 +69,6 @@ public class NotificationService {
 
     private static final int DUE_SOON_DAYS           = 7;   // QMS / LMS due-soon window
     private static final int CERT_EXPIRY_WARN_DAYS   = 30;  // cert expiry warning
-    private static final int DOC_EXPIRY_WARN_DAYS    = 30;  // document expiry warning
-    private static final int DOC_REVIEW_WARN_DAYS    = 30;  // document review-due warning
     private static final int PWD_EXPIRY_WARN_DAYS    = 7;   // password expiry warning
     private static final int TERMINAL_NOTIFY_DAYS    = 30;  // notify participants of terminal status for 30 days
 
@@ -501,71 +494,9 @@ public class NotificationService {
                                                           boolean canReviewDocuments,
                                                           LocalDate today) {
         List<NotificationItem> items = new ArrayList<>();
-        LocalDate warnDate = today.plusDays(DOC_EXPIRY_WARN_DAYS);
+        items.addAll(dmsBell.items(userId, today));
 
-        // 1 — Documents I own that are expiring soon
-        documentRepository.findExpiringSoonForOwner(userId, today, warnDate).forEach(doc -> {
-            long daysLeft = today.until(doc.getExpiryDate(), ChronoUnit.DAYS);
-            items.add(NotificationItem.builder()
-                    .id(doc.getId())
-                    .recordNumber(doc.getDocNumber())
-                    .title(doc.getTitle())
-                    .message("Document " + doc.getDocNumber() + " (v" + doc.getVersion()
-                            + ") will expire in " + daysLeft + " day(s) on " + doc.getExpiryDate() + ".")
-                    .severity(daysLeft <= 7 ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING)
-                    .category(NotificationCategory.DMS)
-                    .module("DOCUMENT")
-                    .status("EFFECTIVE")
-                    .dueDate(doc.getExpiryDate())
-                    .overdue(false)
-                    .actionRequired("Review and renew or supersede the document before it expires")
-                    .link("/dms/documents/" + doc.getId())
-                    .createdAt(doc.getCreatedAt())
-                    .build());
-        });
-
-        // 2 — Documents I own that are due for periodic review
-        LocalDate reviewWarnDate = today.plusDays(DOC_REVIEW_WARN_DAYS);
-        documentRepository.findDueForReviewForOwner(userId, today, reviewWarnDate).forEach(doc -> {
-            long daysLeft = today.until(doc.getReviewDate(), ChronoUnit.DAYS);
-            items.add(NotificationItem.builder()
-                    .id(doc.getId())
-                    .recordNumber(doc.getDocNumber())
-                    .title(doc.getTitle())
-                    .message("Document " + doc.getDocNumber() + " is due for its periodic review in "
-                            + daysLeft + " day(s) on " + doc.getReviewDate() + ".")
-                    .severity(NotificationSeverity.WARNING)
-                    .category(NotificationCategory.DMS)
-                    .module("DOCUMENT")
-                    .status("EFFECTIVE")
-                    .dueDate(doc.getReviewDate())
-                    .overdue(false)
-                    .actionRequired("Review the document and revise or reapprove as necessary")
-                    .link("/dms/documents/" + doc.getId())
-                    .createdAt(doc.getCreatedAt())
-                    .build());
-        });
-
-        // 3 — Documents pending my approval (UNDER_REVIEW where I am an approver)
-        documentApprovalRepository.findPendingByApprover(userId).forEach(approval -> {
-            Document doc = approval.getDocument();
-            items.add(NotificationItem.builder()
-                    .id(doc.getId())
-                    .recordNumber(doc.getDocNumber())
-                    .title(doc.getTitle())
-                    .message("Document " + doc.getDocNumber() + " (v" + doc.getVersion()
-                            + ") is awaiting your approval decision.")
-                    .severity(NotificationSeverity.WARNING)
-                    .category(NotificationCategory.DMS)
-                    .module("DOCUMENT_APPROVAL")
-                    .status("UNDER_REVIEW")
-                    .actionRequired("Review the document and submit your approval or rejection")
-                    .link("/dms/documents/" + doc.getId())
-                    .createdAt(approval.getCreatedAt())
-                    .build());
-        });
-
-        // 4 — Assessments pending manual review (for QA managers / trainers)
+        // Assessments pending manual review (for QA managers / trainers)
         if (canReviewDocuments) {
             attemptRepository.findPendingManualReview().forEach(attempt -> {
                 Enrollment enr = attempt.getEnrollment();

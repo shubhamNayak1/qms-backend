@@ -51,6 +51,14 @@ public class DocumentDownloadLog {
     @Column(name = "user_agent", length = 500, updatable = false)
     private String userAgent;
 
+    public enum Kind { ORIGINAL, MARKED, VIEW, PRINT, COPY }
+
+    /** The original file, a marked download, a look on screen, or an issued copy. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kind", nullable = false, length = 20, updatable = false)
+    @Builder.Default
+    private Kind kind = Kind.ORIGINAL;
+
     @Column(name = "downloaded_at", nullable = false, updatable = false)
     private LocalDateTime downloadedAt;
 

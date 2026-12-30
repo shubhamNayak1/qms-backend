@@ -4,7 +4,7 @@ import com.qms.common.response.ApiResponse;
 import com.qms.common.response.PageResponse;
 import com.qms.module.dms.dto.request.*;
 import com.qms.module.dms.dto.response.*;
-import com.qms.module.dms.enums.DocumentCategory;
+import com.qms.module.dms.entity.DocumentReview;
 import com.qms.module.dms.enums.DocumentStatus;
 import com.qms.module.dms.service.DocumentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,14 +17,22 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.qms.common.exception.AppException;
+import com.qms.module.dms.change.ChangeDtos;
+import com.qms.module.dms.change.ChangeRequest;
+import com.qms.module.dms.change.ChangeService;
+import jakarta.validation.constraints.*;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
  * DMS REST API — Document lifecycle: upload → review → approve → publish → download.
@@ -46,7 +54,10 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 public class DocumentController {
 
+    private final com.qms.module.dms.text.DocumentTextService texts;
+    private final com.qms.module.dms.retention.RetentionService retention;
     private final DocumentService documentService;
+    private final ChangeService   changeService;
 
     // ═══════════════════════════════════════════════════════════
     // SEARCH & LIST
@@ -59,16 +70,10 @@ public class DocumentController {
                            + "Only EFFECTIVE documents are visible to EMPLOYEE role. "
                            + "DOC_CONTROLLER and above see all statuses.")
     public ResponseEntity<ApiResponse<PageResponse<DocumentResponse>>> search(
-            @RequestParam(required = false) DocumentStatus   status,
-            @RequestParam(required = false) DocumentCategory category,
-            @RequestParam(required = false) String           department,
-            @RequestParam(required = false) Long             ownerId,
-            @Parameter(description = "Full-text: title, doc number, tags")
-            @RequestParam(required = false) String           search,
+            com.qms.module.dms.repository.DocumentFilter filter,
             @RequestParam(defaultValue = "0")  int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(documentService.search(status, category, department,
-                ownerId, search, page, size));
+        return ApiResponse.ok(documentService.search(filter, page, size));
     }
 
     @GetMapping("/{id}")
@@ -88,7 +93,7 @@ public class DocumentController {
     }
 
     @GetMapping("/number/{docNumber}/versions")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(summary = "Get the complete version history of a document")
     public ResponseEntity<ApiResponse<List<VersionSummaryResponse>>> getVersionHistory(
             @PathVariable String docNumber) {
@@ -96,15 +101,22 @@ public class DocumentController {
     }
 
     @GetMapping("/{id}/approvals")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(summary = "Get all approval records for a document")
     public ResponseEntity<ApiResponse<List<ApprovalResponse>>> getApprovals(
             @PathVariable Long id) {
         return ApiResponse.ok(documentService.getApprovals(id));
     }
 
+    @GetMapping("/{id}/readers")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Who downloaded this version and who confirmed reading it")
+    public ResponseEntity<ApiResponse<List<DocumentReaderResponse>>> getReaders(@PathVariable Long id) {
+        return ApiResponse.ok(documentService.getReaders(id));
+    }
+
     @GetMapping("/stats")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER','AUDITOR') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(summary = "DMS dashboard KPIs",
                description = "Returns document counts by status, expiring soon, and due for review.")
     public ResponseEntity<ApiResponse<DocumentStatsResponse>> getStats() {
@@ -116,7 +128,7 @@ public class DocumentController {
     // ═══════════════════════════════════════════════════════════
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(
         summary = "Upload a new document",
         description = """
@@ -145,7 +157,7 @@ public class DocumentController {
             description = "Insufficient role")
     })
     public ResponseEntity<ApiResponse<DocumentResponse>> upload(
-            @RequestPart("file")     MultipartFile  file,
+            @RequestPart(value = "file", required = false) MultipartFile file,
             @RequestPart("metadata") @Valid UploadRequest metadata) {
         return ApiResponse.created("Document uploaded successfully",
                 documentService.upload(file, metadata));
@@ -156,7 +168,7 @@ public class DocumentController {
     // ═══════════════════════════════════════════════════════════
 
     @PostMapping(value = "/{id}/new-version", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(
         summary = "Upload a new version of an existing document",
         description = """
@@ -166,14 +178,15 @@ public class DocumentController {
             - Normal update: 1.0 → 1.1 → 1.2 (minor bump)
             - After rejection: 1.0 → 2.0 (major bump — content change required)
 
-            The previous EFFECTIVE or APPROVED version is automatically **SUPERSEDED**.
+            The current EFFECTIVE version stays live until this one becomes effective.
+            Only one version can be in progress at a time.
 
             Provide a `changeSummary` in the metadata describing what changed.
             """
     )
     public ResponseEntity<ApiResponse<DocumentResponse>> uploadNewVersion(
             @PathVariable Long id,
-            @RequestPart("file")     MultipartFile  file,
+            @RequestPart(value = "file", required = false) MultipartFile file,
             @RequestPart("metadata") @Valid UploadRequest metadata) {
         return ApiResponse.created("New version uploaded",
                 documentService.uploadNewVersion(id, file, metadata));
@@ -184,7 +197,7 @@ public class DocumentController {
     // ═══════════════════════════════════════════════════════════
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(summary = "Update document metadata",
                description = "Only DRAFT documents can be updated. "
                            + "To change the file content, upload a new version.")
@@ -199,18 +212,20 @@ public class DocumentController {
     // ═══════════════════════════════════════════════════════════
 
     @PostMapping("/{id}/submit")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(summary = "Submit a DRAFT document for approval review",
                description = "Transitions: DRAFT → UNDER_REVIEW")
     public ResponseEntity<ApiResponse<DocumentResponse>> submit(
             @PathVariable Long id,
-            @RequestParam(required = false) String comments) {
-        return ApiResponse.ok("Document submitted for review",
-                documentService.submit(id, comments));
+            @RequestParam(required = false) String comments,
+            @Valid @RequestBody(required = false) SubmitRequest request) {
+        SubmitRequest req = request != null ? request : new SubmitRequest();
+        if (req.getComments() == null) req.setComments(comments);
+        return ApiResponse.ok("Document submitted for review", documentService.submit(id, req));
     }
 
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(summary = "Approve a document under review",
                description = "Transitions: UNDER_REVIEW → APPROVED (when quorum is met). "
                            + "If multiple approvers are required, the document remains UNDER_REVIEW until quorum.")
@@ -221,7 +236,7 @@ public class DocumentController {
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(summary = "Reject a document under review",
                description = "Transitions: UNDER_REVIEW → REJECTED. "
                            + "The author must upload a corrected new version.")
@@ -232,10 +247,10 @@ public class DocumentController {
     }
 
     @PostMapping("/{id}/publish")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
     @Operation(summary = "Publish an APPROVED document, making it EFFECTIVE",
-               description = "Transitions: APPROVED → EFFECTIVE. "
-                           + "Any previous EFFECTIVE version is automatically SUPERSEDED.")
+               description = "Transitions: APPROVED → EFFECTIVE. With a future effective date the "
+                           + "document stays APPROVED (scheduled) until that day. Any previous EFFECTIVE version is automatically SUPERSEDED.")
     public ResponseEntity<ApiResponse<DocumentResponse>> publish(
             @PathVariable Long id,
             @Valid @RequestBody PublishRequest request) {
@@ -243,21 +258,134 @@ public class DocumentController {
     }
 
     @PostMapping("/{id}/obsolete")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER') or @orgSecurity.isCurrentUserQaHead()")
-    @Operation(summary = "Retire an EFFECTIVE document",
-               description = "Transitions: EFFECTIVE → OBSOLETE. A reason is mandatory.")
-    public ResponseEntity<ApiResponse<DocumentResponse>> obsolete(
+    @PreAuthorize("isAuthenticated()")   // ChangeService checks the DMS permission
+    @Operation(summary = "Ask to retire an EFFECTIVE document",
+               description = "Someone else with \"Mark Documents Obsolete\" decides the request; accepting it makes the document OBSOLETE.")
+    public ResponseEntity<ApiResponse<ChangeDtos.View>> obsolete(
             @PathVariable Long id,
             @Valid @RequestBody ObsoleteRequest request) {
-        return ApiResponse.ok("Document marked obsolete", documentService.obsolete(id, request));
+        return ApiResponse.ok("Request to retire the document sent", changeService.raise(
+                new ChangeDtos.Raise(ChangeRequest.Kind.RETIRE, id, null, request.getReason(), null)));
+    }
+
+    @PostMapping("/{id}/emergency")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Emergency release: effective now, approved afterwards")
+    public ResponseEntity<ApiResponse<DocumentResponse>> releaseInEmergency(@PathVariable Long id, @Valid @RequestBody EmergencyRequest request) {
+        return ApiResponse.ok("Document is now effective", documentService.releaseInEmergency(id, request));
+    }
+
+    @PostMapping("/{id}/emergency/check")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Approve or refuse a document after its emergency release")
+    public ResponseEntity<ApiResponse<DocumentResponse>> checkEmergency(@PathVariable Long id, @Valid @RequestBody EmergencyCheck request) {
+        return ApiResponse.ok("Decision saved", documentService.checkEmergency(id, request));
+    }
+
+    @GetMapping("/without-owner")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Documents whose owner is not an active user")
+    public ResponseEntity<ApiResponse<List<DocumentResponse>>> withoutOwner() { return ApiResponse.ok(documentService.withoutOwner()); }
+
+    public record NewOwner(@NotEmpty(message = "Choose at least one document") @Size(max = 500) List<Long> ids, @NotNull(message = "Choose the new owner") Long ownerId,
+                           @NotBlank(message = "Reason is required") @Size(max = 1000) String reason) {}
+
+    @PutMapping("/owner")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Give several documents another owner", description = "Each document is changed and recorded by itself; the answer lists the ones that could not be changed.")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> changeOwners(@Valid @RequestBody NewOwner request) {
+        List<String> failed = new ArrayList<>();
+        for (Long docId : new LinkedHashSet<>(request.ids())) {
+            try { documentService.changeOwner(docId, request.ownerId(), request.reason()); }
+            catch (AppException e) { failed.add(docId + ": " + e.getMessage()); }
+        }
+        return ApiResponse.ok(Map.of("changed", new LinkedHashSet<>(request.ids()).size() - failed.size(), "failed", failed));
     }
 
     @PostMapping("/{id}/withdraw")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DOC_CONTROLLER') or @orgSecurity.isCurrentUserQaHead()")
-    @Operation(summary = "Withdraw a DRAFT or UNDER_REVIEW document before it is approved",
-               description = "Transitions: DRAFT|UNDER_REVIEW → WITHDRAWN")
-    public ResponseEntity<ApiResponse<DocumentResponse>> withdraw(@PathVariable Long id) {
-        return ApiResponse.ok("Document withdrawn", documentService.withdraw(id));
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Withdraw a document before it becomes effective",
+               description = "Transitions: DRAFT|UNDER_REVIEW|APPROVED → WITHDRAWN")
+    public ResponseEntity<ApiResponse<DocumentResponse>> withdraw(
+            @PathVariable Long id, @Valid @RequestBody ReasonRequest request) {
+        return ApiResponse.ok("Document withdrawn", documentService.withdraw(id, request.getReason()));
+    }
+
+    @PutMapping("/{id}/approvers")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Choose other approvers while a document is under review",
+               description = "Replaces everyone who has not decided yet; at least one person.")
+    public ResponseEntity<ApiResponse<DocumentResponse>> changeApprovers(
+            @PathVariable Long id, @Valid @RequestBody SubmitRequest request) {
+        return ApiResponse.ok("Approvers changed", documentService.changeApprovers(id, request));
+    }
+
+    @PutMapping("/{id}/owner")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Give a document another owner")
+    public ResponseEntity<ApiResponse<DocumentResponse>> changeOwner(
+            @PathVariable Long id, @Valid @RequestBody ChangeOwnerRequest request) {
+        return ApiResponse.ok("Owner changed", documentService.changeOwner(id, request.getOwnerId(), request.getReason()));
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // PERIODIC REVIEW
+    // ═══════════════════════════════════════════════════════════
+
+    @PostMapping("/{id}/reviews")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Record a periodic review",
+               description = "outcome NO_CHANGE sets the next review date; CHANGE and RETIRE also raise a change request.")
+    public ResponseEntity<ApiResponse<DocumentResponse>> review(
+            @PathVariable Long id, @Valid @RequestBody ReviewRequest request) {
+        return ApiResponse.ok("Review recorded", documentService.review(id, request));
+    }
+
+    @GetMapping("/{id}/reviews")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Periodic reviews of this version, newest first")
+    public ResponseEntity<ApiResponse<List<DocumentReview>>> getReviews(@PathVariable Long id) {
+        return ApiResponse.ok(documentService.getReviews(id));
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // PEOPLE TO CHOOSE FROM
+    // ═══════════════════════════════════════════════════════════
+
+    @GetMapping("/{id}/compare")
+    @PreAuthorize("isAuthenticated()")   // DocumentTextService checks the DMS permission
+    @Operation(summary = "What changed between two versions")
+    public ResponseEntity<ApiResponse<com.qms.module.dms.text.DocumentTextService.Comparison>> compare(@PathVariable Long id, @RequestParam("with") Long other) {
+        return ApiResponse.ok(texts.compare(id, other));
+    }
+
+    @PostMapping("/{id}/keep/{what}")
+    @PreAuthorize("isAuthenticated()")   // RetentionService checks the DMS permission
+    @Operation(summary = "Archive and legal hold", description = "what: archive, restore, hold or lift")
+    public ResponseEntity<ApiResponse<DocumentResponse>> keep(@PathVariable Long id, @PathVariable String what, @Valid @RequestBody ReasonRequest body) {
+        switch (what) {
+            case "archive" -> retention.archive(id, body.getReason());
+            case "restore" -> retention.takeOut(id, body.getReason());
+            case "hold"    -> retention.hold(id, body.getReason());
+            case "lift"    -> retention.lift(id, body.getReason());
+            default -> throw com.qms.common.exception.AppException.badRequest("Unknown action.");
+        }
+        return ApiResponse.ok(documentService.getById(id));
+    }
+
+    @GetMapping("/people")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Active people who can own a document")
+    public ResponseEntity<ApiResponse<List<PersonResponse>>> getPeople() {
+        return ApiResponse.ok(documentService.getPeople());
+    }
+
+    @GetMapping("/{id}/approver-candidates")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "People who may approve this version")
+    public ResponseEntity<ApiResponse<List<PersonResponse>>> getApproverCandidates(
+            @PathVariable Long id, @RequestParam(required = false) com.qms.module.dms.enums.ApprovalStep step) {
+        return ApiResponse.ok(documentService.getApproverCandidates(id, step));
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -269,70 +397,30 @@ public class DocumentController {
     @Operation(
         summary = "Download a document file",
         description = """
-            **Local storage:** streams the file directly (Content-Disposition: attachment).
+            `kind`: MARKED (default; an effective PDF says UNCONTROLLED COPY), ORIGINAL
+            (needs its own permission) or VIEW (to read it on screen).
 
-            **Cloud storage (S3/Azure):** returns HTTP 200 with the header:
-            `X-Download-URL: https://s3.amazonaws.com/...?AWSAccessKeyId=...`
-            The client should perform a GET to that URL to download the file directly
-            from cloud storage (bypasses the application server for efficiency).
-
-            Download events are always logged for GxP compliance.
-            Controlled documents require acknowledgement via `POST /{id}/acknowledge`.
+            Every download is logged. When the header X-Download-Log-Id is set, the reader
+            still has to confirm reading with `POST /downloads/{downloadLogId}/acknowledge`.
             """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
         content = @Content(mediaType = "application/octet-stream",
         schema = @Schema(type = "string", format = "binary")))
-    public ResponseEntity<InputStreamResource> download(
+    public ResponseEntity<byte[]> download(
             @PathVariable Long id,
+            @RequestParam(defaultValue = "MARKED") com.qms.module.dms.entity.DocumentDownloadLog.Kind kind,
             HttpServletRequest request) {
-        return documentService.download(id, request);
+        return documentService.download(id, kind, request);
     }
 
-    @GetMapping("/{id}/archived")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_HEAD','QA_MANAGER')")
-    @Operation(
-        summary = "Download a SUPERSEDED / OBSOLETE / WITHDRAWN document (admin override, UR-08)",
-        description = """
-            Pulls an archived version for audit review. Hard-gated:
-            the target document must be in a terminal state, the
-            caller must supply a written reason, and they must present
-            a valid Part-11 e-signature password. The attestation is
-            persisted to qms_esignatures and the pull is recorded in
-            qms_dms_archived_download_log, linked by signature_id.
-            """
-    )
-    public ResponseEntity<InputStreamResource> downloadArchived(
-            @PathVariable Long id,
-            @RequestParam(required = true) String reason,
-            @RequestParam(required = true, name = "signaturePassword") String signaturePassword,
-            HttpServletRequest request) {
-        return documentService.downloadArchived(id, reason, signaturePassword, request);
-    }
-
-    @GetMapping("/{id}/stamped")
-    @PreAuthorize("isAuthenticated()")
-    @Operation(
-        summary = "Download a document stamped as CONTROLLED / UNCONTROLLED / DISPLAY (UR-10)",
-        description = """
-            Streams a PDF back with a copy-type watermark on every page.
-            - `type=CONTROLLED` requires `recipient`. The banner reads
-              "CONTROLLED COPY — <RECIPIENT>" and is dark red at 22 %% opacity.
-              Downloads are logged and still require acknowledgement if the
-              document is controlled.
-            - `type=UNCONTROLLED` carries "UNCONTROLLED COPY — FOR REFERENCE ONLY".
-            - `type=DISPLAY` carries "DISPLAY COPY — NOT FOR DISTRIBUTION".
-            Only PDFs can be stamped. Terminal documents (SUPERSEDED / OBSOLETE
-            / WITHDRAWN) are refused — superseded versions must not leave the
-            archive (UR-08).
-            """
-    )
-    public ResponseEntity<byte[]> downloadStamped(
-            @PathVariable Long id,
-            @RequestParam("type") com.qms.module.dms.enums.DocumentCopyType type,
-            @RequestParam(value = "recipient", required = false) String recipient,
-            HttpServletRequest request) {
-        return documentService.downloadStamped(id, type, recipient, request);
+    @PostMapping("/{id}/archived")
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Download a SUPERSEDED / OBSOLETE / WITHDRAWN version (UR-08)",
+               description = "Needs a written reason. Signed and logged in qms_dms_archived_download_log.")
+    public ResponseEntity<byte[]> downloadArchived(
+            @PathVariable Long id, @Valid @RequestBody ReasonRequest body, HttpServletRequest request) {
+        return documentService.downloadArchived(id, body.getReason(), request);
     }
 
     @PostMapping("/downloads/{downloadLogId}/acknowledge")
@@ -345,9 +433,4 @@ public class DocumentController {
         documentService.acknowledge(downloadLogId);
         return ApiResponse.noContent("Document acknowledged");
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // DELETE
-    // ═══════════════════════════════════════════════════════════
-
 }

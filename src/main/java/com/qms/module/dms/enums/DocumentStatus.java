@@ -7,10 +7,11 @@ package com.qms.module.dms.enums;
  *
  *   DRAFT ──► UNDER_REVIEW ──► APPROVED ──► EFFECTIVE ──► SUPERSEDED
  *               │                  │
- *               └──► REJECTED ──► DRAFT (rework creates new minor version)
+ *               └──► REJECTED ──► corrected file uploaded as a new DRAFT version
  *
  *   EFFECTIVE ──► OBSOLETE  (manually obsoleted by document controller)
- *   DRAFT     ──► WITHDRAWN (author withdraws before review)
+ *   DRAFT, UNDER_REVIEW, APPROVED ──► WITHDRAWN (pulled before it becomes effective)
+ *   EFFECTIVE ──► SUPERSEDED (when a newer version becomes effective)
  *
  * Terminal states: OBSOLETE, WITHDRAWN, SUPERSEDED
  * Only EFFECTIVE documents are accessible to general users.

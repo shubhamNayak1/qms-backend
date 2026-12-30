@@ -35,7 +35,7 @@ public class CcDocumentLinkController {
     public ResponseEntity<ApiResponse<List<CcDocumentLinkResponse>>>
             listForCc(@PathVariable Long ccId) {
         return ApiResponse.ok(linkService.linksForCc(ccId).stream()
-                .map(CcDocumentLinkResponse::from).toList());
+                .map(linkService::visible).toList());
     }
 
     @GetMapping("/api/v1/dms/documents/{docId}/change-controls")
@@ -44,7 +44,7 @@ public class CcDocumentLinkController {
     public ResponseEntity<ApiResponse<List<CcDocumentLinkResponse>>>
             listForDoc(@PathVariable Long docId) {
         return ApiResponse.ok(linkService.linksForDoc(docId).stream()
-                .map(CcDocumentLinkResponse::from).toList());
+                .map(linkService::visible).toList());
     }
 
     @PostMapping("/api/v1/qms/change-controls/{ccId}/documents/{docId}")

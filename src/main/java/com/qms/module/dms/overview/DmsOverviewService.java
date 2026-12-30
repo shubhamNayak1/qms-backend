@@ -1,17 +1,20 @@
 package com.qms.module.dms.overview;
 
+import com.qms.module.dms.access.DmsAccess;
+import com.qms.module.dms.access.DmsAction;
+import com.qms.module.dms.copy.*;
 import com.qms.module.dms.entity.Document;
-import com.qms.module.dms.entity.DocumentApproval;
+import com.qms.module.dms.access.DmsPeople;
+import com.qms.module.dms.enums.ApprovalStep;
 import com.qms.module.dms.enums.DocumentStatus;
 import com.qms.module.dms.repository.DocumentRepository;
 import com.qms.module.dms.service.DocumentAccessService;
+import com.qms.module.dms.workflow.DocumentWorkflowService;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.user.entity.User;
+import com.qms.module.dms.change.ChangeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,8 +29,7 @@ import java.util.stream.Collectors;
  * person, "what needs me?" and, for document control / QA, "is the document
  * set healthy?" (reviews overdue, approvals waiting, expiring documents).
  *
- * Role rules mirror DocumentController: approvers = SUPER_ADMIN, QA_MANAGER or
- * QA head; managers (may upload / submit / publish) add DOC_CONTROLLER.
+ * Which parts a person gets follows their DMS permissions (DmsAccess).
  */
 @Service
 @RequiredArgsConstructor
@@ -35,7 +37,14 @@ public class DmsOverviewService {
 
     private final DocumentRepository documentRepository;
     private final OrgSecurityService orgSecurity;
+    private final DmsAccess permissions;
     private final DocumentAccessService accessService;
+    private final DocumentCopyRepository copies;
+    private final DmsSettingsRepository settings;
+    private final DmsPeople people;
+    private final ChangeService changes;
+    private final com.qms.module.dms.reading.ReadingService reading;
+    private final com.qms.module.dms.place.PlaceRepository places;
 
     @Value("${dms.versioning.warning-days:30}")
     private int warningDays;
@@ -45,10 +54,14 @@ public class DmsOverviewService {
         LocalDate today = LocalDate.now();
         Optional<User> meOpt = orgSecurity.currentUser();
         Long myId = meOpt.map(User::getId).orElse(-1L);
-        Set<String> roles = roles();
-        boolean qaHead = orgSecurity.isCurrentUserQaHead();
-        boolean canApprove = roles.contains("ROLE_SUPER_ADMIN") || roles.contains("ROLE_QA_MANAGER") || qaHead;
-        boolean canManage = canApprove || roles.contains("ROLE_DOC_CONTROLLER");
+        boolean canApprove = permissions.has(DmsAction.APPROVE);
+        boolean canCheck = permissions.has(DmsAction.CHECK);
+        Set<Long> actingFor = people.actingFor(meOpt.map(User::getId).orElse(null));
+        boolean canPublish = permissions.has(DmsAction.PUBLISH);
+        boolean canUpload = permissions.has(DmsAction.UPLOAD);
+        boolean viewAll = permissions.has(DmsAction.VIEW_ALL);
+        // Anyone with work to do on documents gets the control desk.
+        boolean canManage = viewAll || canApprove || canCheck || canPublish || canUpload || permissions.has(DmsAction.UPDATE);
 
         // Every list and count below is built from documents the caller may read.
         DocumentAccessService.Viewer viewer = accessService.currentViewer();
@@ -59,20 +72,56 @@ public class DmsOverviewService {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("canManage", canManage);
-        out.put("canApprove", canApprove);
+        out.put("canApprove", canApprove || canCheck);
+        out.put("canPublish", canPublish);
+        out.put("canUpload", canUpload);
+        out.put("canSearchByOwner", canUpload || permissions.has(DmsAction.UPDATE) || permissions.has(DmsAction.ISSUE_COPY));
+        out.put("canChooseOwner", permissions.has(DmsAction.UPDATE));
+        if (permissions.has(DmsAction.UPDATE)) {
+            Set<Long> active = people.active().stream().map(User::getId).collect(Collectors.toSet());
+            out.put("withoutOwner", all.stream().filter(d -> !d.isTerminal() && (d.getOwnerId() == null || !active.contains(d.getOwnerId())))
+                    .map(Document::getDocNumber).distinct().count());
+        }
+        out.put("changesToDo", changes.toDo().size());
+        out.put("canAskForChange", permissions.has(DmsAction.VIEW) || viewAll);
+        out.put("canReserveNumbers", canUpload);
+        out.put("seesNumbers", canUpload || viewAll || permissions.has(DmsAction.UPDATE) || permissions.has(DmsAction.NUMBERING));
+        out.put("canDownload", permissions.has(DmsAction.DOWNLOAD));
+        out.put("viewAll", viewAll);
+        out.put("canIssueCopies", permissions.has(DmsAction.ISSUE_COPY));
+        out.put("copyRegister", viewAll || permissions.has(DmsAction.ISSUE_COPY));
+        List<DocumentCopy> myCopies = copies.findByCustodianIdOrderByIdDesc(myId);
+        out.put("myCopies", myCopies.size());
+        out.put("myCopiesToDo", myCopies.stream().filter(c -> c.getStatus() == CopyStatus.RECALLED
+                || (c.getStatus() == CopyStatus.ISSUED && c.getReceivedAt() == null)).count());
         out.put("warningDays", warningDays);
+
+        // ── What this person must read ──────────────────────────
+        Map<Long, LocalDate> toRead = reading.openOf(myId).stream().collect(Collectors.toMap(r -> r.getDocumentId(), r -> r.getDueOn()));
+        out.put("toRead", effective.stream().filter(d -> toRead.containsKey(d.getId())).sorted(Comparator.comparing(d -> toRead.get(d.getId()))).map(d -> {
+            Map<String, Object> m = item(d, today);
+            m.put("readDueOn", toRead.get(d.getId()));
+            m.put("readDaysLeft", ChronoUnit.DAYS.between(today, toRead.get(d.getId())));
+            return m;
+        }).toList());
+        out.put("canManagePlaces", permissions.has(DmsAction.ISSUE_COPY));
+        out.put("places", places.count());
 
         // ── Library (everyone) ──────────────────────────────────
         out.put("effectiveCount", effective.size());
         out.put("effectiveByCategory", effective.stream()
-                .collect(Collectors.groupingBy(d -> d.getCategory().name(), TreeMap::new, Collectors.counting())));
+                .collect(Collectors.groupingBy(d -> d.getCategory(), TreeMap::new, Collectors.counting())));
         out.put("effectiveByDepartment", effective.stream()
                 .collect(Collectors.groupingBy(d -> Optional.ofNullable(d.getDepartment()).orElse("All"),
                         TreeMap::new, Collectors.counting())));
         out.put("recentlyEffective", effective.stream()
                 .filter(d -> d.getEffectiveDate() != null && !d.getEffectiveDate().isBefore(today.minusDays(60)))
                 .sorted(Comparator.comparing(Document::getEffectiveDate).reversed())
-                .limit(6).map(d -> item(d, today)).toList());
+                .limit(6).map(d -> {
+                    Map<String, Object> m = item(d, today);
+                    m.put("downloadOff", settings.current().downloadOff(d));
+                    return m;
+                }).toList());
 
         // ── Documents I own (everyone; HODs typically own their dept's SOPs).
         //    The owner is accountable for periodic review; the author counts
@@ -91,19 +140,29 @@ public class DmsOverviewService {
                 .count());
 
         // ── Work queues ─────────────────────────────────────────
-        List<Map<String, Object>> awaitingMyReview = !canApprove ? List.of() : all.stream()
+        List<Map<String, Object>> awaitingMyReview = !canApprove && !canCheck ? List.of() : all.stream()
                 .filter(d -> d.getStatus() == DocumentStatus.UNDER_REVIEW)
-                .filter(d -> !alreadyDecidedThisCycle(d, myId))
-                .sorted(Comparator.comparing(Document::getUpdatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .filter(d -> d.currentStep() == ApprovalStep.REVIEW ? canCheck : canApprove)
+                .filter(d -> DocumentWorkflowService.isAsked(d, actingFor) && !DocumentWorkflowService.hasApproved(d, myId))
+                .filter(d -> !DocumentWorkflowService.isAuthor(d, myId, meOpt.map(User::getUsername).orElse(null)))
+                .sorted(Comparator.comparing(DmsOverviewService::submittedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(d -> item(d, today)).toList();
         out.put("awaitingMyReview", awaitingMyReview);
 
         if (canManage) {
-            out.put("toPublish", all.stream().filter(d -> d.getStatus() == DocumentStatus.APPROVED)
+            out.put("toPublish", !canPublish ? List.of() : all.stream().filter(d -> d.getStatus() == DocumentStatus.APPROVED && !d.isScheduled())
                     .sorted(Comparator.comparing(Document::getApprovedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                     .map(d -> item(d, today)).toList());
+            out.put("scheduled", all.stream().filter(Document::isScheduled)
+                    .sorted(Comparator.comparing(Document::getEffectiveDate, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .map(d -> item(d, today)).toList());
+            // A returned version is done with once its corrected version is uploaded.
+            Set<Long> corrected = all.stream()
+                    .filter(d -> d.getStatus() != DocumentStatus.WITHDRAWN && d.getParentId() != null)
+                    .map(Document::getParentId).collect(Collectors.toSet());
             out.put("drafts", all.stream()
-                    .filter(d -> d.getStatus() == DocumentStatus.DRAFT || d.getStatus() == DocumentStatus.REJECTED)
+                    .filter(d -> d.getStatus() == DocumentStatus.DRAFT
+                            || (d.getStatus() == DocumentStatus.REJECTED && !corrected.contains(d.getId())))
                     .sorted(Comparator.comparing(Document::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                     .map(d -> item(d, today)).toList());
             out.put("inReviewCount", all.stream().filter(d -> d.getStatus() == DocumentStatus.UNDER_REVIEW).count());
@@ -134,11 +193,9 @@ public class DmsOverviewService {
         return out;
     }
 
-    private static boolean alreadyDecidedThisCycle(Document d, Long myId) {
-        int cycle = d.getApprovals().stream().mapToInt(DocumentApproval::getReviewCycle).max().orElse(1);
-        return d.getApprovals().stream()
-                .anyMatch(a -> a.getReviewCycle() == cycle && myId.equals(a.getApproverId())
-                        && a.getDecision() != DocumentStatus.UNDER_REVIEW);
+    /** Documents submitted before this was stored: when they last changed. */
+    private static LocalDateTime submittedAt(Document d) {
+        return d.getSubmittedAt() != null ? d.getSubmittedAt() : d.getUpdatedAt();
     }
 
     /** Overdue reviews first, then soonest review, then everything else. */
@@ -153,28 +210,27 @@ public class DmsOverviewService {
         m.put("docNumber", d.getDocNumber());
         m.put("version", d.getVersion());
         m.put("title", d.getTitle());
-        m.put("category", d.getCategory() != null ? d.getCategory().name() : null);
+        m.put("category", d.getCategory());
         m.put("status", d.getStatus().name());
+        m.put("scheduled", d.isScheduled());
         m.put("department", d.getDepartment());
         m.put("ownerName", d.getOwnerName());
         m.put("effectiveDate", d.getEffectiveDate());
         m.put("reviewDate", d.getReviewDate());
         m.put("expiryDate", d.getExpiryDate());
+        if (d.getStatus() == DocumentStatus.UNDER_REVIEW) {
+            m.put("step", d.currentStep());
+            if (d.getStepDueOn() != null) m.put("stepDaysLeft", ChronoUnit.DAYS.between(today, d.getStepDueOn()));
+        }
         m.put("rejectionReason", d.getRejectionReason());
         if (d.getReviewDate() != null) m.put("reviewDaysLeft", ChronoUnit.DAYS.between(today, d.getReviewDate()));
         if (d.getExpiryDate() != null) m.put("expiryDaysLeft", ChronoUnit.DAYS.between(today, d.getExpiryDate()));
         LocalDateTime since = switch (d.getStatus()) {
-            case UNDER_REVIEW -> d.getUpdatedAt();
+            case UNDER_REVIEW -> submittedAt(d);
             case APPROVED -> d.getApprovedAt();
             default -> d.getCreatedAt();
         };
         if (since != null) m.put("waitingDays", ChronoUnit.DAYS.between(since.toLocalDate(), today));
         return m;
-    }
-
-    private static Set<String> roles() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) return Set.of();
-        return auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toSet());
     }
 }
