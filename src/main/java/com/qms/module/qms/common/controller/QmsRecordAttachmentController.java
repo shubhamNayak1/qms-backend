@@ -1,9 +1,13 @@
 package com.qms.module.qms.common.controller;
 
 import com.qms.common.enums.QmsRecordType;
+import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
 import com.qms.common.response.ApiResponse;
+import com.qms.module.audit.entity.RecordChangeLog;
+import com.qms.module.audit.service.RecordChangeLogService;
 import com.qms.module.org.service.OrgSecurityService;
+import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.common.entity.QmsRecordAttachment;
 import com.qms.module.qms.common.repository.QmsRecordAttachmentRepository;
 import com.qms.module.user.entity.User;
@@ -14,12 +18,16 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Generic local-file attachment endpoint (Round-2 A1).
@@ -39,18 +47,46 @@ import java.util.Map;
 public class QmsRecordAttachmentController {
 
     private static final long MAX_BYTES = 10L * 1024 * 1024; // 10 MB
+    // Keep in step with ATTACHMENT_ACCEPT in the frontend (qmsConstants.js).
+    private static final Set<String> ALLOWED = Set.of(
+            "pdf", "doc", "docx", "xls", "xlsx", "csv", "txt", "jpg", "jpeg", "png", "gif", "bmp");
 
     private final QmsRecordAttachmentRepository repository;
     private final OrgSecurityService orgSecurity;
     private final com.qms.module.qms.common.access.QmsAccess access;
     private final com.qms.module.qms.common.service.QmsRecordLookupService records;
     private final com.qms.module.qms.common.service.QmsRecordGuard recordGuard;
+    private final RecordChangeLogService changeLog;
 
     /** A record's files follow the record: whoever may open it may open them. */
     private void requireView(QmsRecordType type, Long recordId) {
         if (recordId != null && type != null && com.qms.module.qms.common.access.QmsAction.covers(type)) access.requireView(records.findByTypeAndId(type, recordId));
     }
 
+    /** Closed for good. A CAPA whose effectiveness is still being checked takes evidence. */
+    static boolean takesNoMoreFiles(QmsStatus at) {
+        return at == QmsStatus.CLOSED || at == QmsStatus.CANCELLED
+                || at == QmsStatus.DEVIATION_SPAWNED || at == QmsStatus.EFFECTIVENESS_VERIFIED;
+    }
+
+    /** Some browsers send the whole path; keep the name only. */
+    static String plainName(String original) {
+        String name = original == null ? "" : original.substring(
+                Math.max(original.lastIndexOf('/'), original.lastIndexOf('\\')) + 1).trim();
+        if (name.isEmpty()) throw AppException.badRequest("The file has no name.");
+        if (name.length() > 255) throw AppException.badRequest("The file name is too long (255 characters at most).");
+        return name;
+    }
+
+    static void requireAllowedType(String fileName) {
+        String ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        if (!fileName.contains(".") || !ALLOWED.contains(ext)) {
+            throw AppException.badRequest(
+                    "This file type can't be attached. Use PDF, Word, Excel, CSV, text or an image (JPG, PNG, GIF, BMP).");
+        }
+    }
+
+    @Transactional
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Upload a local file as a QMS record attachment")
@@ -79,31 +115,38 @@ public class QmsRecordAttachmentController {
             throw AppException.badRequest("Failed to read uploaded file: " + e.getMessage());
         }
 
-        QmsRecordType type = null;
-        if (recordType != null && !recordType.isBlank()) {
-            try {
-                type = QmsRecordType.valueOf(recordType);
-            } catch (IllegalArgumentException e) {
-                throw AppException.badRequest("Unknown record type: " + recordType);
-            }
+        String fileName = plainName(file.getOriginalFilename());
+        requireAllowedType(fileName);
+
+        // Every file belongs to a record, so the record must exist first.
+        if (recordType == null || recordType.isBlank() || recordIdStr == null || recordIdStr.isBlank()) {
+            throw AppException.badRequest("Save the record first, then attach the file to it.");
         }
-        Long recordId = null;
-        if (recordIdStr != null && !recordIdStr.isBlank()) {
-            try {
-                recordId = Long.valueOf(recordIdStr);
-            } catch (NumberFormatException e) {
-                throw AppException.badRequest("Invalid record id: " + recordIdStr);
-            }
+        QmsRecordType type;
+        try {
+            type = QmsRecordType.valueOf(recordType);
+        } catch (IllegalArgumentException e) {
+            throw AppException.badRequest("Unknown record type: " + recordType);
+        }
+        Long recordId;
+        try {
+            recordId = Long.valueOf(recordIdStr);
+        } catch (NumberFormatException e) {
+            throw AppException.badRequest("Invalid record id: " + recordIdStr);
         }
 
         recordGuard.requireNotSystemAccount();
-        requireView(type, recordId);
+        QmsRecord record = records.findByTypeAndId(type, recordId);
+        access.requireView(record);
+        if (takesNoMoreFiles(record.getStatus())) {
+            throw AppException.badRequest("This record is finished, so files can no longer be added to it.");
+        }
 
         User actor = orgSecurity.currentUser().orElse(null);
         QmsRecordAttachment att = QmsRecordAttachment.builder()
                 .recordType(type)
                 .recordId(recordId)
-                .fileName(file.getOriginalFilename())
+                .fileName(fileName)
                 .contentType(file.getContentType())
                 .sizeBytes((long) bytes.length)
                 .data(bytes)
@@ -111,6 +154,8 @@ public class QmsRecordAttachmentController {
                 .uploadedByName(actor != null ? actor.getFullName() : null)
                 .build();
         QmsRecordAttachment saved = repository.save(att);
+        changeLog.logOne(type.name(), recordId, record.getRecordNumber(), "attachment", "Attachment",
+                null, fileName, RecordChangeLog.ChangeKind.ATTACHMENT, null, null);
 
         Map<String, Object> out = new HashMap<>();
         out.put("id", saved.getId());
@@ -186,7 +231,7 @@ public class QmsRecordAttachmentController {
                 ? MediaType.parseMediaType(a.getContentType())
                 : MediaType.APPLICATION_OCTET_STREAM);
         headers.setContentDisposition(org.springframework.http.ContentDisposition
-                .attachment().filename(a.getFileName()).build());
+                .attachment().filename(a.getFileName(), StandardCharsets.UTF_8).build());
         headers.setContentLength(a.getSizeBytes());
         return new ResponseEntity<>(a.getData(), headers, org.springframework.http.HttpStatus.OK);
     }
