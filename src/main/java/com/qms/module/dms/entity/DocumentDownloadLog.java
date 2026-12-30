@@ -51,9 +51,9 @@ public class DocumentDownloadLog {
     @Column(name = "user_agent", length = 500, updatable = false)
     private String userAgent;
 
-    public enum Kind { ORIGINAL, MARKED, VIEW, PRINT, COPY }
+    public enum Kind { ORIGINAL, MARKED, VIEW, PRINT, COPY, SOURCE }
 
-    /** The original file, a marked download, a look on screen, or an issued copy. */
+    /** The original file, a marked download, a look on screen, an issued copy, or the file the PDF was made from. */
     @Enumerated(EnumType.STRING)
     @Column(name = "kind", nullable = false, length = 20, updatable = false)
     @Builder.Default
@@ -69,6 +69,9 @@ public class DocumentDownloadLog {
 
     @Column(name = "acknowledged_at")
     private LocalDateTime acknowledgedAt;
+
+    /** Issued copies go to others, and the source is for writing: neither counts as reading. */
+    public boolean isReading() { return kind != Kind.COPY && kind != Kind.SOURCE; }
 
     @PrePersist
     private void onCreate() {

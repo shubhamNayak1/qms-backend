@@ -176,6 +176,13 @@ public class Document extends BaseEntity {
     @Column(name = "sha256_checksum", length = 64)
     private String sha256Checksum;
 
+    /** What the PDF was made from (Word, Excel, …): kept for writing the next version. */
+    @Column(name = "source_storage_key", length = 1000) private String sourceStorageKey;
+    @Column(name = "source_filename", length = 255)     private String sourceFilename;
+    @Column(name = "source_mime_type", length = 100)    private String sourceMimeType;
+    @Column(name = "source_size_bytes")                 private Long   sourceSizeBytes;
+    @Column(name = "source_checksum", length = 64)      private String sourceChecksum;
+
     /** Written in the application; the file is made from the text (dms_written_texts). */
     @Column(name = "written", nullable = false)
     @Builder.Default
@@ -301,6 +308,19 @@ public class Document extends BaseEntity {
     /** In use after an emergency release and not approved yet. */
     public boolean needsEmergencyCheck() { return isEffective() && emergencyReason != null && emergencyCheckedAt == null; }
     public boolean hasFile()      { return storageKey != null; }
+    public boolean hasSource()    { return sourceStorageKey != null; }
+    public boolean isPdf()        { return mimeType != null && mimeType.toLowerCase(java.util.Locale.ROOT).contains("pdf"); }
+    /** Only a PDF can be read on screen, stamped, and issued as a numbered copy. */
+    public boolean needsPdf()     { return hasFile() && !isPdf(); }
+
+    /** Puts this PDF in as the file of the document. The file it had becomes the source, unless that was a PDF, too. */
+    public void takePdf(String key, String name, String mime, long size, String checksum) {
+        if (needsPdf()) {
+            sourceStorageKey = storageKey; sourceFilename = originalFilename; sourceMimeType = mimeType;
+            sourceSizeBytes = fileSizeBytes; sourceChecksum = sha256Checksum;
+        }
+        storageKey = key; originalFilename = name; mimeType = mime; fileSizeBytes = size; sha256Checksum = checksum;
+    }
     public ApprovalStep currentStep() { return step == null ? ApprovalStep.APPROVAL : step; }
     public boolean isDraft()      { return status == DocumentStatus.DRAFT; }
     public boolean isTerminal()   {

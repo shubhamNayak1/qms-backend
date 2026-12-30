@@ -104,7 +104,7 @@ public class DocumentService {
 
     @Audited(action = AuditAction.UPLOAD, module = AuditModule.DOCUMENT, entityType = "Document", description = "Document record created")
     @Transactional
-    public DocumentResponse upload(MultipartFile file, UploadRequest req) {
+    public DocumentResponse upload(MultipartFile file, MultipartFile pdf, UploadRequest req) {
         permissions.require(DmsAction.UPLOAD);
         DocumentType type = types.forNew(req.getCategory());
         checkDetails(req.getEffectiveDate(), req.getReviewDate(), req.getExpiryDate(), req.getAccessLevel(), req.getDepartment());
@@ -167,6 +167,7 @@ public class DocumentService {
                 .build();
         requireDetails(doc, type);
         if (!onPaper) doc.setStorageKey(storageService.store(file, docNumber, version));
+        addPdf(doc, pdf);
 
         Document saved = documentRepository.save(doc);
         changes.carryOut(saved, req.getChangeRequestIds() == null ? List.of() : req.getChangeRequestIds(), Boolean.TRUE.equals(type.getChangeRequest()));
@@ -179,8 +180,7 @@ public class DocumentService {
 
     @Audited(action = AuditAction.UPLOAD, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
     @Transactional
-    public DocumentResponse uploadNewVersion(Long parentId, MultipartFile file,
-                                              UploadRequest req) {
+    public DocumentResponse uploadNewVersion(Long parentId, MultipartFile file, MultipartFile pdf, UploadRequest req) {
         permissions.require(DmsAction.UPLOAD);
         Document parent = findReadableById(parentId);
         documentRepository.waitFor("version:" + parent.getDocNumber());
@@ -193,11 +193,7 @@ public class DocumentService {
         boolean onPaper = withoutFile(file, req, type);
         String mimeType  = onPaper ? null : fileValidator.validateAndDetectMimeType(file);
         String checksum  = onPaper ? null : fileValidator.computeChecksum(file);
-        if (!req.isAllowDuplicate() && checksum != null) {
-            versions.stream().filter(v -> checksum.equals(v.getSha256Checksum())).findFirst().ifPresent(v -> {
-                throw AppException.conflict("This is the same file as version " + v.getVersion() + ".");
-            });
-        }
+        if (!req.isAllowDuplicate()) refuseSameFile(versions, checksum);
         Authentication auth = currentAuth();
         String username = auth != null ? auth.getName() : "SYSTEM";
 
@@ -259,6 +255,8 @@ public class DocumentService {
                 .build();
 
         if (Boolean.TRUE.equals(newDoc.getTemporary()) && newDoc.getExpiryDate() == null) throw AppException.badRequest("A temporary instruction needs an expiry date.");
+        addPdf(newDoc, pdf);
+        if (!req.isAllowDuplicate()) refuseSameFile(versions, newDoc.getSha256Checksum());
         Document saved = documentRepository.save(newDoc);
         // A corrected version carries on what the returned one was asked for.
         changes.carryOut(saved, req.getChangeRequestIds(), Boolean.TRUE.equals(type.getChangeRequest()) && parent.getStatus() != DocumentStatus.REJECTED);
@@ -301,10 +299,11 @@ public class DocumentService {
         res.setReviewStep(Boolean.TRUE.equals(type.getReviewStep()));
         if (doc.isDraft()) {
             List<String> missing = new java.util.ArrayList<>(type.missingIn(doc));
+            if (doc.needsPdf()) missing.add("a PDF of the file");
             texts.emptySections(doc).forEach(s -> missing.add("the text of “" + s + "”"));
             res.setMissingDetails(missing);
         }
-        if (!doc.isTerminal() && !doc.isEffective()) res.setReleaseProblem(changes.releaseProblem(doc));
+        if (!doc.isTerminal() && !doc.isEffective()) res.setReleaseProblem(releaseProblem(doc));
         res.setApprovers(DocumentWorkflowService.pendingOf(doc).stream()
                 .map(a -> new PersonResponse(a.getApproverId(), a.getApproverName(), null, null)).toList());
         res.setActions(actionsFor(doc, res.getNewVersionProblem()));
@@ -331,7 +330,7 @@ public class DocumentService {
         permissions.requireHistory(findReadableById(id));
         Map<String, List<DocumentDownloadLog>> byUser = downloadLogRepository
                 .findAllByDocumentIdOrderByDownloadedAtDesc(id).stream()
-                .filter(l -> l.getKind() != DocumentDownloadLog.Kind.COPY)
+                .filter(DocumentDownloadLog::isReading)
                 .collect(Collectors.groupingBy(l -> String.valueOf(l.getUsername()), LinkedHashMap::new, Collectors.toList()));
         return byUser.entrySet().stream()
                 .map(e -> new DocumentReaderResponse(e.getKey(), e.getValue().get(0).getDownloadedAt(),
@@ -422,6 +421,35 @@ public class DocumentService {
         return toResponse(documentRepository.save(doc));
     }
 
+    /** Adds the PDF of a draft that was uploaded as Word, Excel, … or puts a better one in its place. */
+    @Audited(action = AuditAction.UPLOAD, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0, captureNewValue = false)
+    @Transactional
+    public DocumentResponse addPdf(Long id, MultipartFile pdf) {
+        Document doc = findReadableById(id);
+        requireWork(doc);
+        if (!doc.isDraft()) throw AppException.badRequest("Only a draft can get a PDF. Start a new version instead.");
+        if (!mayTakePdf(doc)) throw AppException.badRequest("This version doesn't need a PDF of its own.");
+        if (pdf == null || pdf.isEmpty()) throw AppException.badRequest("Choose the PDF.");
+        String before = doc.isPdf() ? doc.getOriginalFilename() : null;
+        addPdf(doc, pdf);
+        documentRepository.save(doc);
+        texts.take(id);
+        AuditContextHolder.set(AuditContext.builder().description("PDF " + (before == null ? "added" : "\"" + before + "\" replaced") + " for " + doc.getDocNumber() + " v" + doc.getVersion()
+                + ": \"" + doc.getOriginalFilename() + "\", made from \"" + doc.getSourceFilename() + "\"").build());
+        return getById(id);
+    }
+
+    private static boolean mayTakePdf(Document doc) { return doc.needsPdf() || doc.hasSource(); }
+
+    /** The source stays; the PDF becomes what people read and get. */
+    private void addPdf(Document doc, MultipartFile pdf) {
+        if (pdf == null || pdf.isEmpty()) return;
+        if (!mayTakePdf(doc)) throw AppException.badRequest("The document is a PDF already, so it needs no second one.");
+        String mime = fileValidator.validateAndDetectMimeType(pdf);
+        if (!mime.contains("pdf")) throw AppException.badRequest("\"" + pdf.getOriginalFilename() + "\" is no PDF.");
+        doc.takePdf(storageService.store(pdf, doc.getDocNumber(), doc.getVersion()), pdf.getOriginalFilename(), mime, pdf.getSize(), fileValidator.computeChecksum(pdf));
+    }
+
     // ─── Workflow transitions ─────────────────────────────────
 
     @Audited(action = AuditAction.SUBMIT, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
@@ -433,6 +461,7 @@ public class DocumentService {
         DocumentType type = types.of(doc.getCategory());
         requireDetails(doc, type);
         requireText(doc);
+        requirePdf(doc);
         List<User> reviewers = List.of();
         if (Boolean.TRUE.equals(type.getReviewStep())) {
             reviewers = chosen(doc, DmsAction.CHECK, req.getReviewerIds());
@@ -475,7 +504,7 @@ public class DocumentService {
     public DocumentResponse publish(Long id, PublishRequest req) {
         Document doc = findReadableById(id);
         permissions.require(DmsAction.PUBLISH);
-        String problem = changes.releaseProblem(doc);
+        String problem = releaseProblem(doc);
         if (problem != null) throw AppException.badRequest(problem);
         workflowService.publish(doc, req.getEffectiveDate());
         if (doc.isScheduled()) tell(DocumentEvent.Kind.SCHEDULED, doc, null);
@@ -550,6 +579,7 @@ public class DocumentService {
         if (DocumentWorkflowService.isAuthor(doc, Me.id(), Me.name())) throw AppException.badRequest("You uploaded this version, so someone else must release it.");
         requireDetails(doc, types.of(doc.getCategory()));
         requireText(doc);
+        requirePdf(doc);
         LocalDate checkBy = req.checkBy() != null ? req.checkBy() : today().plusDays(5);
         if (checkBy.isBefore(today()) || checkBy.isAfter(today().plusDays(30))) throw AppException.badRequest("The approval must follow within 30 days.");
         if (doc.getExpiryDate() != null && !doc.getExpiryDate().isAfter(today())) throw AppException.badRequest("This version has already expired.");
@@ -765,7 +795,7 @@ public class DocumentService {
         Long me = extractUserId(currentAuth());
         boolean work = mayWork(doc);
         switch (doc.getStatus()) {
-            case DRAFT -> { if (work) can.addAll(List.of("edit", "submit", "withdraw")); if (work && Boolean.TRUE.equals(doc.getWritten())) can.add("write"); emergency(doc, me, can); }
+            case DRAFT -> { if (work) can.addAll(List.of("edit", "submit", "withdraw")); if (work && Boolean.TRUE.equals(doc.getWritten())) can.add("write"); if (work && mayTakePdf(doc)) can.add("pdf"); emergency(doc, me, can); }
             case UNDER_REVIEW -> {
                 if (permissions.has(stepAction(doc)) && DocumentWorkflowService.isAsked(doc, people.actingFor(me))) {
                     if (!DocumentWorkflowService.isAuthor(doc, me, currentUsername())
@@ -800,6 +830,7 @@ public class DocumentService {
             if (doc.isEffective() && DocumentFiles.isPdf(doc) && permissions.has(DmsAction.DOWNLOAD_ORIGINAL)) can.add("original");
             if (DocumentFiles.isPdf(doc)) can.add("view");
         }
+        if (maySeeSource(doc)) can.add("source");
         if (permissions.maySeeHistory(doc)) can.add("history");
         return can;
     }
@@ -847,9 +878,32 @@ public class DocumentService {
         if (!empty.isEmpty()) throw AppException.badRequest("These sections are empty: " + String.join(", ", empty) + ". Write them, or take them out.");
     }
 
+    /** People read, stamp and copy the PDF, so there is one before anybody reviews the document. */
+    private void requirePdf(Document doc) {
+        if (doc.needsPdf()) throw AppException.badRequest("Add a PDF of \"" + doc.getOriginalFilename() + "\" first. It is what people will read.");
+        if (doc.hasFile() && files.cannotBeMarked(doc)) {
+            throw AppException.badRequest("This PDF is protected or damaged, so it can't be stamped. Save it without a password or lock, and upload that file.");
+        }
+    }
+
+    /** Why it can't become effective now, or null. */
+    private String releaseProblem(Document doc) {
+        if (doc.needsPdf() && !doc.isDraft()) {
+            return "This version has no PDF, so it can't become effective. " + (doc.getStatus() == DocumentStatus.UNDER_REVIEW ? "Return it for changes" : "Withdraw it") + " and upload it again with a PDF.";
+        }
+        return changes.releaseProblem(doc);
+    }
+
+    private static void refuseSameFile(List<Document> versions, String checksum) {
+        if (checksum == null) return;
+        versions.stream().filter(v -> checksum.equals(v.getSha256Checksum()) || checksum.equals(v.getSourceChecksum())).findFirst().ifPresent(v -> {
+            throw AppException.conflict("This is the same file as version " + v.getVersion() + ".");
+        });
+    }
+
     private void refuseSimilar(String title, String checksum) {
         documentRepository.findSimilar(title.trim().toLowerCase(java.util.Locale.ROOT), checksum == null ? "-" : checksum).stream().findFirst().ifPresent(d -> {
-            throw AppException.conflict((checksum != null && checksum.equals(d.getSha256Checksum()) ? "This file is already in the DMS" : "A document with this title already exists")
+            throw AppException.conflict((checksum != null && (checksum.equals(d.getSha256Checksum()) || checksum.equals(d.getSourceChecksum())) ? "This file is already in the DMS" : "A document with this title already exists")
                     + (accessService.canRead(d) ? ": " + d.getDocNumber() + " v" + d.getVersion() + ", " + d.getTitle() + "." : "."));
         });
     }
@@ -883,6 +937,7 @@ public class DocumentService {
     public ResponseEntity<byte[]> download(Long id, DocumentDownloadLog.Kind kind, HttpServletRequest request) {
         Document doc = findReadableById(id);
         requireFile(doc);
+        if (kind == DocumentDownloadLog.Kind.SOURCE) return source(doc, request);
         boolean print = kind == DocumentDownloadLog.Kind.PRINT;
         boolean view = kind == DocumentDownloadLog.Kind.VIEW, pdf = DocumentFiles.isPdf(doc);
         if (view) {
@@ -914,6 +969,21 @@ public class DocumentService {
         return DocumentFiles.answer(bytes, name, doc.getMimeType(), view || print, ack);
     }
 
+    private boolean maySeeSource(Document doc) {
+        return doc.hasSource() && !doc.isTerminal() && (mayWork(doc) || permissions.has(DmsAction.DOWNLOAD_ORIGINAL));
+    }
+
+    /** The Word, Excel, … file behind the PDF, for the people who write the next version. */
+    private ResponseEntity<byte[]> source(Document doc, HttpServletRequest request) {
+        if (!doc.hasSource()) throw AppException.badRequest("This version has no source file.");
+        if (doc.isTerminal()) throw AppException.badRequest("This version is closed. Use the source file of the current one.");
+        if (!maySeeSource(doc)) throw DmsAccess.missing(DmsAction.UPDATE, DmsAction.DOWNLOAD_ORIGINAL);
+        byte[] bytes = files.source(doc);
+        recordDownload(doc, DocumentDownloadLog.Kind.SOURCE, request);
+        AuditContextHolder.set(AuditContext.builder().description("Source file downloaded: " + doc.getDocNumber() + " v" + doc.getVersion()).build());
+        return DocumentFiles.answer(bytes, doc.getSourceFilename(), doc.getSourceMimeType(), false, new HttpHeaders());
+    }
+
     // ─── Archived override download (UR-08, Phase 4 Stage 8G) ─────
     //
     // Hands out a superseded, obsolete or withdrawn version, for example to an
@@ -940,7 +1010,13 @@ public class DocumentService {
             throw AppException.badRequest("A written reason is required for archived access.");
         }
 
-        AuditContextHolder.set(AuditContext.builder().description("Old version downloaded: "
+        // Only a PDF can say on its pages that it is old, and a locked one can't: the file name always does.
+        String status = doc.getStatus().name();
+        byte[] marked = null;
+        if (doc.isPdf()) try { marked = files.closed(doc, currentUsername()); } catch (AppException ex) {
+            log.warn("Old version {} v{} could not be marked: {}", doc.getDocNumber(), doc.getVersion(), ex.getMessage());
+        }
+        AuditContextHolder.set(AuditContext.builder().description("Old version downloaded" + (marked == null ? " without a mark on its pages" : "") + ": "
                 + doc.getDocNumber() + " v" + doc.getVersion() + ". Reason: " + reason).build());
 
         // Persist the dedicated override log.
@@ -969,7 +1045,10 @@ public class DocumentService {
                 doc.getDocNumber(), doc.getVersion(), doc.getStatus(),
                 auth != null ? auth.getName() : "ANON", reason);
 
-        return DocumentFiles.answer(files.unmarked(doc), doc.getOriginalFilename(), doc.getMimeType(), false, new HttpHeaders());
+        if (marked != null) {
+            return DocumentFiles.answer(marked, doc.getDocNumber() + "_v" + doc.getVersion() + "_" + status + ".pdf", doc.getMimeType(), false, new HttpHeaders());
+        }
+        return DocumentFiles.answer(files.unmarked(doc), status + "_" + doc.getOriginalFilename(), doc.getMimeType(), false, new HttpHeaders());
     }
 
     /** The signed-in person confirms they have read and understood the version they downloaded. */
@@ -995,7 +1074,7 @@ public class DocumentService {
 
     /** My downloads of the document itself; stamped copies are issued to others and need no reading. */
     private List<DocumentDownloadLog> readingsOf(Long documentId, Long userId) {
-        return downloadLogRepository.findByDocumentAndUser(documentId, userId).stream().filter(l -> l.getKind() != DocumentDownloadLog.Kind.COPY).toList();
+        return downloadLogRepository.findByDocumentAndUser(documentId, userId).stream().filter(DocumentDownloadLog::isReading).toList();
     }
 
     /** Effective controlled documents ask each reader to confirm they read them; other ones ask the people on the reading list. */
@@ -1176,6 +1255,7 @@ public class DocumentService {
                 .fileSizeBytes(doc.getFileSizeBytes())
                 .fileSizeHuman(doc.hasFile() ? humanReadableSize(doc.getFileSizeBytes()) : null)
                 .sha256Checksum(doc.getSha256Checksum())
+                .sourceFilename(doc.getSourceFilename()).sourceSizeHuman(doc.hasSource() ? humanReadableSize(doc.getSourceSizeBytes()) : null).needsPdf(doc.needsPdf())
                 .effectiveDate(doc.getEffectiveDate())
                 .expiryDate(doc.getExpiryDate())
                 .reviewDate(doc.getReviewDate())

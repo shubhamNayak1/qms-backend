@@ -240,7 +240,7 @@ public class ReportSources {
                        l.downloaded_at, l.username, TRIM(CONCAT(u.first_name, ' ', u.last_name)) AS full_name,
                        COALESCE(dep.name, u.department) AS department,
                        l.doc_number, l.version, d.title,
-                       CASE l.kind WHEN 'MARKED' THEN 'Uncontrolled copy' WHEN 'VIEW' THEN 'Read on screen' WHEN 'PRINT' THEN 'Printed' WHEN 'COPY' THEN 'Issued copy' ELSE 'Original' END AS copy_type,
+                       CASE l.kind WHEN 'MARKED' THEN 'Uncontrolled copy' WHEN 'VIEW' THEN 'Read on screen' WHEN 'PRINT' THEN 'Printed' WHEN 'COPY' THEN 'Issued copy' WHEN 'SOURCE' THEN 'Source file' ELSE 'Original' END AS copy_type,
                        CASE WHEN l.acknowledged THEN 'Yes' ELSE 'No' END AS acknowledged, l.acknowledged_at,
                        l.ip_address
                   FROM dms_download_logs l

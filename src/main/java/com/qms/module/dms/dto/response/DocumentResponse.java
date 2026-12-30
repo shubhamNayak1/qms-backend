@@ -49,6 +49,9 @@ public class DocumentResponse {
     private Long   fileSizeBytes;
     private String fileSizeHuman;          // e.g. "2.3 MB"
     private String sha256Checksum;
+    private String sourceFilename;         // the file the PDF was made from
+    private String sourceSizeHuman;
+    private boolean needsPdf;              // before it can go to review
 
     // Dates
     private LocalDate     effectiveDate;

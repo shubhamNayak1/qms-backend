@@ -150,7 +150,7 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     @Query("""
             SELECT d FROM Document d
             WHERE d.isDeleted = false AND d.status NOT IN ('OBSOLETE', 'WITHDRAWN', 'SUPERSEDED')
-              AND (LOWER(TRIM(d.title)) = :title OR d.sha256Checksum = :checksum)
+              AND (LOWER(TRIM(d.title)) = :title OR d.sha256Checksum = :checksum OR d.sourceChecksum = :checksum)
             ORDER BY d.id
             """)
     List<Document> findSimilar(@Param("title") String title, @Param("checksum") String checksum);

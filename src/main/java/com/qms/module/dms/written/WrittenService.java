@@ -69,7 +69,7 @@ public class WrittenService {
     public DocumentResponse create(New w) {
         permissions.require(DmsAction.UPLOAD);
         List<Section> sections = clean(w.sections());
-        return keep(service.upload(file(w.details().getTitle(), sections), w.details()).getId(), sections);
+        return keep(service.upload(file(w.details().getTitle(), sections), null, w.details()).getId(), sections);
     }
 
     @Transactional
@@ -82,7 +82,7 @@ public class WrittenService {
                 throw AppException.conflict("The text is the same as in the version before.");
             });
         }
-        return keep(service.uploadNewVersion(parentId, file(w.details().getTitle(), sections), w.details()).getId(), sections);
+        return keep(service.uploadNewVersion(parentId, file(w.details().getTitle(), sections), null, w.details()).getId(), sections);
     }
 
     private DocumentResponse keep(Long id, List<Section> sections) {
