@@ -28,13 +28,13 @@ import java.util.stream.Collectors;
  * What a user may do right now:
  * <pre>
  *   the permissions of their roles
- *   + the QMS permissions of the role that matches a position they hold
+ *   + the QMS and DMS permissions of the role that matches a position they hold
  *   + permissions given to them personally
  *   - permissions blocked for them personally (a block always wins)
  * </pre>
  * Heading a department, or being its reviewer, is set on the department or the
- * user and not through a role. Such a person works with the QMS permissions of
- * the matching role, read from that role every time, so changing the role in
+ * user and not through a role. Such a person works with the QMS and DMS
+ * permissions of the matching role, read from that role every time, so changing the role in
  * Admin changes them as well.
  */
 @Component
@@ -46,7 +46,11 @@ public class EffectivePermissions {
     private final DepartmentRepository     departments;
     private final SiteRepository           sites;
 
-    /** A position and the role whose QMS permissions come with it. */
+    /** Areas whose permissions come with a position: the QMS record types and documents. */
+    private static final List<String> POSITION_MODULES =
+            java.util.stream.Stream.concat(QmsAction.modules().stream(), java.util.stream.Stream.of("DMS")).toList();
+
+    /** A position and the role whose QMS and DMS permissions come with it. */
     public record HeldPosition(String position, String roleName) {}
 
     @Transactional(readOnly = true)
@@ -57,7 +61,7 @@ public class EffectivePermissions {
                 .collect(Collectors.toCollection(HashSet::new));
 
         Set<String> roles = positionsOf(user).stream().map(HeldPosition::roleName).collect(Collectors.toSet());
-        if (!roles.isEmpty()) names.addAll(permissions.findNamesByRolesAndModules(roles, QmsAction.modules()));
+        if (!roles.isEmpty()) names.addAll(permissions.findNamesByRolesAndModules(roles, POSITION_MODULES));
 
         List<UserPermission> personal = userPermissions.findByUserId(user.getId());
         if (personal.isEmpty()) return names;
@@ -76,7 +80,7 @@ public class EffectivePermissions {
         return names;
     }
 
-    /** Positions the user holds that carry QMS permissions. */
+    /** Positions the user holds that carry QMS and DMS permissions. */
     @Transactional(readOnly = true)
     public List<HeldPosition> positionsOf(User user) {
         List<HeldPosition> held = new ArrayList<>();

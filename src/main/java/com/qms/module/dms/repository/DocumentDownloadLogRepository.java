@@ -17,6 +17,13 @@ public interface DocumentDownloadLogRepository extends JpaRepository<DocumentDow
 
     Page<DocumentDownloadLog> findByDocumentIdOrderByDownloadedAtDesc(Long documentId, Pageable pageable);
 
+    List<DocumentDownloadLog> findAllByDocumentIdOrderByDownloadedAtDesc(Long documentId);
+
+    /** Confirmed readings of any version of a document. */
+    List<DocumentDownloadLog> findByDocNumberAndAcknowledgedAtIsNotNull(String docNumber);
+
+    List<DocumentDownloadLog> findByUserIdAndAcknowledgedAtIsNotNull(Long userId);
+
     Page<DocumentDownloadLog> findByUserIdOrderByDownloadedAtDesc(Long userId, Pageable pageable);
 
     @Query("""

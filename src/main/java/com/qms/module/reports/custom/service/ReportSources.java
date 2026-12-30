@@ -179,20 +179,58 @@ public class ReportSources {
                 "Controlled documents: status, owner, review and expiry dates, approvals.",
                 """
                 SELECT d.owner_id AS _owner_id, d.author_id AS _author_id,
-                       d.doc_number, d.version, d.title, d.category, d.status, d.access_level, d.department,
+                       d.doc_number, d.version, d.title, COALESCE(ty.name, d.category) AS category, d.status, d.access_level, d.department,
                        d.owner_name, d.author_name, d.approved_by_name, d.approved_at, d.effective_date,
                        d.review_date, d.expiry_date,
                        CASE WHEN d.is_controlled THEN 'Controlled' ELSE 'Uncontrolled' END AS control,
+                       CASE WHEN COALESCE(ty.external, FALSE) THEN 'External' ELSE 'Internal' END AS origin, d.publisher, d.edition, d.source_link,
+                       CASE WHEN d.temporary THEN 'Yes' ELSE 'No' END AS temporary,
+                       CASE WHEN d.emergency_reason IS NULL THEN 'No' WHEN d.emergency_checked_at IS NULL THEN 'Yes, not approved yet' ELSE 'Yes, checked' END AS emergency_release,
+                       d.emergency_reason, d.emergency_check_by,
+                       d.site, d.process, INITCAP(d.risk_level) AS risk_level, d.retention_category, d.paper_location,
+                       CASE WHEN d.status <> 'UNDER_REVIEW' THEN NULL WHEN d.step = 'REVIEW' THEN 'Review' ELSE 'Approval' END AS step,
+                       CASE WHEN d.status = 'UNDER_REVIEW' THEN d.step_due_on END AS step_due_on,
+                       d.submitted_at, d.approved_at::date - d.submitted_at::date AS days_to_approve, d.closing_reason,
+                       d.closed_on, d.retain_until, CASE WHEN d.archived_at IS NULL THEN 'No' ELSE 'Yes' END AS archived,
+                       (SELECT 'Yes: ' || h.reason FROM dms_holds h WHERE h.doc_number = d.doc_number AND h.lifted_at IS NULL) AS legal_hold,
                        d.download_count, d.created_at, d.updated_at
-                  FROM dms_documents d WHERE d.is_deleted = FALSE""",
+                  FROM dms_documents d LEFT JOIN dms_types ty ON ty.code = d.category WHERE d.is_deleted = FALSE""",
                 cols(t("doc_number", "Document number"), t("version", "Version"), t("title", "Title"), p("category", "Category"),
                      p("status", "Status"), p("access_level", "Access level"), p("department", "Department"),
                      t("owner_name", "Owner"), t("author_name", "Author"), t("approved_by_name", "Approved by"),
                      d("approved_at", "Approved on"), d("effective_date", "Effective from"), d("review_date", "Review due"),
                      d("expiry_date", "Expires on"), p("control", "Copy control"), n("download_count", "Downloads"),
+                     p("origin", "Origin"), t("publisher", "Publisher"), t("edition", "Edition"), t("source_link", "Link"), p("temporary", "Temporary instruction"),
+                     p("emergency_release", "Emergency release"), t("emergency_reason", "Emergency reason"), d("emergency_check_by", "Emergency approval by"),
+                     p("site", "Site"), p("process", "Process"), p("risk_level", "Risk level"), p("retention_category", "Retention category"),
+                     t("paper_location", "Paper original"), p("step", "Current step"), d("step_due_on", "Step due on"),
+                     d("submitted_at", "Sent for review on"), n("days_to_approve", "Days to approval"), t("closing_reason", "Closing reason"),
+                     d("closed_on", "Closed on"), d("retain_until", "Keep until"), p("archived", "In the archive"), t("legal_hold", "Legal hold"),
                      d("created_at", "Created on"), d("updated_at", "Last changed on")),
                 List.of("doc_number", "title", "category", "status", "department", "owner_name", "effective_date", "review_date"),
                 "doc_number"));
+
+        add(new Source("DOCUMENT_APPROVALS", "Document approvals", "Documents",
+                "Every review and approval of a document: who was asked, what they decided and how long it took.",
+                """
+                SELECT d.owner_id AS _owner_id, d.author_id AS _author_id, d.access_level AS _access_level, a.approver_id AS _approver_id,
+                       d.doc_number, d.version, d.title, COALESCE(ty.name, d.category) AS category, d.department,
+                       CASE a.step WHEN 'REVIEW' THEN 'Review' ELSE 'Approval' END AS step,
+                       a.approver_name, a.decided_by_name AS stand_in,
+                       CASE a.decision WHEN 'UNDER_REVIEW' THEN 'Waiting' WHEN 'APPROVED' THEN 'Approved' WHEN 'REJECTED' THEN 'Returned'
+                                       ELSE 'No longer needed' END AS decision,
+                       a.comments, a.created_at AS asked_at, a.decided_at,
+                       COALESCE(a.decided_at::date, CURRENT_DATE) - COALESCE(d.submitted_at, a.created_at)::date AS days_since_submission,
+                       CASE WHEN a.decision = 'UNDER_REVIEW' AND a.step = COALESCE(d.step, 'APPROVAL') AND d.step_due_on < CURRENT_DATE THEN 'Yes' ELSE 'No' END AS overdue
+                  FROM dms_document_approvals a
+                  JOIN dms_documents d ON d.id = a.document_id
+                  LEFT JOIN dms_types ty ON ty.code = d.category""",
+                cols(t("doc_number", "Document number"), t("version", "Version"), t("title", "Title"), p("category", "Category"),
+                     p("department", "Department"), p("step", "Step"), t("approver_name", "Person"), t("stand_in", "Decided by (stand-in)"),
+                     p("decision", "Decision"), t("comments", "Comments"), d("asked_at", "Asked on"), d("decided_at", "Decided on"),
+                     n("days_since_submission", "Days since submission"), p("overdue", "Overdue")),
+                List.of("doc_number", "version", "title", "step", "approver_name", "decision", "decided_at", "days_since_submission"),
+                "asked_at"));
 
         add(new Source("DOCUMENT_DOWNLOADS", "Document downloads", "Documents",
                 "Who downloaded which document and when, and whether they acknowledged reading it.",
@@ -202,7 +240,7 @@ public class ReportSources {
                        l.downloaded_at, l.username, TRIM(CONCAT(u.first_name, ' ', u.last_name)) AS full_name,
                        COALESCE(dep.name, u.department) AS department,
                        l.doc_number, l.version, d.title,
-                       COALESCE(INITCAP(SUBSTRING(l.user_agent FROM '\\[COPY=([A-Z]+)')), 'Original') AS copy_type,
+                       CASE l.kind WHEN 'MARKED' THEN 'Uncontrolled copy' WHEN 'VIEW' THEN 'Read on screen' WHEN 'PRINT' THEN 'Printed' WHEN 'COPY' THEN 'Issued copy' ELSE 'Original' END AS copy_type,
                        CASE WHEN l.acknowledged THEN 'Yes' ELSE 'No' END AS acknowledged, l.acknowledged_at,
                        l.ip_address
                   FROM dms_download_logs l
@@ -216,6 +254,64 @@ public class ReportSources {
                 List.of("downloaded_at", "full_name", "department", "doc_number", "title", "copy_type", "acknowledged"),
                 "downloaded_at"));
 
+        add(new Source("DOCUMENT_COPIES", "Document copies", "Documents",
+                "Every numbered copy: who keeps it, where it is, and what became of it.",
+                """
+                SELECT d.owner_id AS _owner_id, d.author_id AS _author_id, d.access_level AS _access_level, c.custodian_id AS _custodian_id,
+                       c.copy_number, c.doc_number, c.version, d.title, INITCAP(d.status) AS document_status,
+                       CASE c.type WHEN 'CONTROLLED' THEN 'Controlled copy' WHEN 'REFERENCE' THEN 'Reference copy'
+                                   WHEN 'DISPLAY' THEN 'Display copy' ELSE 'Master copy' END AS copy_type,
+                       INITCAP(c.medium) AS medium,
+                       CASE c.status WHEN 'ISSUED' THEN 'In use' ELSE INITCAP(c.status) END AS status,
+                       CASE WHEN c.status IN ('ISSUED', 'RECALLED') THEN 'Yes' ELSE 'No' END AS outstanding,
+                       CASE WHEN c.status = 'RECALLED' AND c.return_by < CURRENT_DATE THEN 'Yes' ELSE 'No' END AS overdue,
+                       c.custodian_name, c.department, c.location, c.reason, c.issued_by_name, c.issued_at, c.received_at, c.expires_on,
+                       c.recalled_at, c.recall_reason, c.return_by, c.closed_at, c.closed_by_name, c.closing_note,
+                       old.copy_number AS replaces, INITCAP(old.status) AS replaced_copy_was
+                  FROM dms_copies c
+                  JOIN dms_documents d ON d.id = c.document_id
+                  LEFT JOIN dms_copies old ON old.id = c.replaces_id""",
+                cols(t("copy_number", "Copy number"), t("doc_number", "Document number"), t("version", "Version"), t("title", "Title"),
+                     p("document_status", "Document status"), p("copy_type", "Copy type"), p("medium", "Printed or electronic"), p("status", "Copy status"),
+                     p("outstanding", "Outstanding"), p("overdue", "Overdue"), t("custodian_name", "Keeper"), p("department", "Department"),
+                     t("location", "Location"), t("reason", "Reason"), t("issued_by_name", "Issued by"), d("issued_at", "Issued on"),
+                     d("received_at", "Received on"), d("expires_on", "Valid until"), d("recalled_at", "Recalled on"), t("recall_reason", "Recall reason"),
+                     d("return_by", "Return by"), d("closed_at", "Closed on"), t("closed_by_name", "Closed by"), t("closing_note", "Closing remark"),
+                     t("replaces", "Replaces copy"), p("replaced_copy_was", "Replaced copy was")),
+                List.of("copy_number", "version", "title", "copy_type", "status", "custodian_name", "department", "location", "issued_at"),
+                "issued_at"));
+        add(new Source("DOCUMENT_CHANGES", "Document change requests", "Documents",
+                "Every request to create, change or retire a document, with its decision and open actions.",
+                """
+                SELECT r.requested_by_id AS _requested_by_id,
+                       EXISTS (SELECT 1 FROM dms_documents x WHERE x.doc_number = r.doc_number AND x.access_level = 'TOP_SECRET') AS _secret, r.number, CASE r.kind WHEN 'NEW' THEN 'New document' WHEN 'CHANGE' THEN 'Change' ELSE 'Retire' END AS kind,
+                       CASE r.status WHEN 'OPEN' THEN 'Waiting for decision' WHEN 'ACCEPTED' THEN 'In work' ELSE INITCAP(r.status) END AS status,
+                       r.doc_number, r.title, r.reason, r.wanted_by, r.requested_by_name, r.requested_at, r.decided_by_name, r.decided_at, r.decision_note,
+                       (r.decided_at::date - r.requested_at::date) AS days_to_decide, d.version AS carried_out_by,
+                       (SELECT COUNT(*) FROM dms_change_items i WHERE i.request_id = r.id AND i.affected AND i.done_at IS NULL) AS open_actions,
+                       (SELECT COUNT(*) FROM dms_change_items i WHERE i.request_id = r.id AND i.affected AND i.done_at IS NULL AND i.due_on < CURRENT_DATE) AS overdue_actions,
+                       r.closed_at, r.closed_by_name, r.closing_note
+                  FROM dms_change_requests r
+                  LEFT JOIN dms_documents d ON d.id = r.document_id""",
+                cols(t("number", "Request number"), p("kind", "Kind"), p("status", "Status"), t("doc_number", "Document number"), t("title", "Title"), t("reason", "Reason"),
+                     d("wanted_by", "Needed by"), t("requested_by_name", "Asked by"), d("requested_at", "Asked on"), t("decided_by_name", "Decided by"),
+                     d("decided_at", "Decided on"), t("decision_note", "Decision note"), n("days_to_decide", "Days to decision"), t("carried_out_by", "New version"),
+                     n("open_actions", "Open actions"), n("overdue_actions", "Overdue actions"), d("closed_at", "Closed on"), t("closed_by_name", "Closed by"), t("closing_note", "Closing remark")),
+                List.of("number", "kind", "doc_number", "title", "status", "requested_by_name", "requested_at", "open_actions"),
+                "requested_at"));
+        add(new Source("DOCUMENT_READINGS", "Required reading", "Documents",
+                "Everyone who was asked to read a document version, by when, and when they confirmed it.",
+                """
+                SELECT r.user_id AS _user_id, d.access_level AS _access_level, d.owner_id AS _owner_id, d.author_id AS _author_id,
+                       r.doc_number, r.version, d.title, r.user_name, r.department, r.asked_at, r.due_on, r.read_at,
+                       CASE WHEN r.read_at IS NOT NULL AND r.read_at::date > r.due_on THEN 'Read late' WHEN r.read_at IS NOT NULL THEN 'Read'
+                            WHEN r.ended_at IS NOT NULL THEN 'No longer needed' WHEN r.due_on < CURRENT_DATE THEN 'Overdue' ELSE 'Open' END AS status,
+                       CASE WHEN r.read_at IS NULL AND r.ended_at IS NULL AND r.due_on < CURRENT_DATE THEN CURRENT_DATE - r.due_on END AS days_late, r.end_reason
+                  FROM dms_readings r JOIN dms_documents d ON d.id = r.document_id""",
+                cols(t("doc_number", "Document number"), t("version", "Version"), t("title", "Title"), t("user_name", "Reader"), p("department", "Department"),
+                     p("status", "Status"), d("asked_at", "Asked on"), d("due_on", "Due on"), d("read_at", "Confirmed on"), n("days_late", "Days late"), t("end_reason", "Remark")),
+                List.of("doc_number", "version", "title", "user_name", "department", "status", "due_on", "read_at"),
+                "asked_at"));
         add(new Source("TRAINING", "Training assignments", "Training",
                 "Every training assignment: who, which programme, due date, status, score.",
                 """
@@ -336,13 +432,32 @@ public class ReportSources {
                         ? Optional.of(Scope.all()) : Optional.empty();
             case "DOCUMENTS":
                 return Optional.of(documentScope(c, "access_level", "status", "department"));
-            case "DOCUMENT_DOWNLOADS": {
+            case "DOCUMENT_APPROVALS": {
+                if (c.superAdmin()) return Optional.of(Scope.all());
+                if (c.docViewer().manager()) {
+                    return Optional.of(new Scope("(_access_level <> 'TOP_SECRET' OR _owner_id = ? OR _author_id = ? OR _approver_id = ?)",
+                            List.of(uid(c), uid(c), uid(c))));
+                }
+                return Optional.of(new Scope("(_owner_id = ? OR _author_id = ? OR _approver_id = ?)", List.of(uid(c), uid(c), uid(c))));
+            }
+            case "DOCUMENT_READINGS": case "DOCUMENT_DOWNLOADS": {
                 if (c.superAdmin()) return Optional.of(Scope.all());
                 if (c.docViewer().manager()) {
                     return Optional.of(new Scope("(_access_level IS NULL OR _access_level <> 'TOP_SECRET' OR _owner_id = ? OR _author_id = ?)",
                             List.of(uid(c), uid(c))));
                 }
                 return Optional.of(new Scope("_user_id = ?", List.of(uid(c))));   // your own downloads
+            }
+            case "DOCUMENT_CHANGES":
+                return Optional.of(c.superAdmin() ? Scope.all() : c.docViewer().manager() || c.has("DMS_CHANGE") ? new Scope("(NOT _secret OR _requested_by_id = ?)", List.of(uid(c)))
+                        : new Scope("_requested_by_id = ?", List.of(uid(c))));   // the requests you raised
+            case "DOCUMENT_COPIES": {
+                if (c.superAdmin()) return Optional.of(Scope.all());
+                if (c.docViewer().manager() || c.has("DMS_ISSUE_COPY")) {
+                    return Optional.of(new Scope("(_access_level <> 'TOP_SECRET' OR _owner_id = ? OR _author_id = ? OR _custodian_id = ?)",
+                            List.of(uid(c), uid(c), uid(c))));
+                }
+                return Optional.of(new Scope("_custodian_id = ?", List.of(uid(c))));   // the copies you keep
             }
             case "TRAINING": case "CERTIFICATES": {
                 if (c.admin() || c.qaHead() || c.has("ROLE_QA_MANAGER", "ROLE_TRAINING_MANAGER", "ROLE_QA_HEAD",
@@ -375,6 +490,10 @@ public class ReportSources {
             w.append(" OR ").append(accessCol).append(" <> 'TOP_SECRET')");
             return new Scope(w.toString(), ps);
         }
+        if (v.decider()) {
+            w.append(" OR (").append(statusCol).append(" IN ('UNDER_REVIEW', 'APPROVED') AND ").append(accessCol).append(" <> 'TOP_SECRET')");
+        }
+        if (!v.library()) return new Scope(w.append(")").toString(), ps);
         w.append(" OR (").append(statusCol).append(" = 'EFFECTIVE' AND (").append(accessCol).append(" = 'PUBLIC'");
         if (!v.departments().isEmpty()) {
             w.append(" OR (").append(accessCol).append(" = 'RESTRICTED' AND LOWER(TRIM(").append(deptCol).append(")) IN (")

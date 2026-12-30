@@ -116,8 +116,10 @@ dms:
       # Warn in logs when the bucket size crosses this GiB threshold (0 = disabled).
       quota-warn-gib: ${AWS_S3_QUOTA_WARN_GIB:0}
   upload:
-    allowed-mime-types: application/pdf,image/png,image/jpeg
-    max-file-size-mb: 10
+    # PDF, PNG, JPG, Word (doc, docx), Excel (xls, xlsx)
+    allowed-mime-types: application/pdf,image/png,image/jpeg,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation
+    # Same as the multipart limit above. QMS records send files over 10 MB here.
+    max-file-size-bytes: 52428800
   download:
     # Pre-signed URL TTL. Short on purpose — long enough for a click-through
     # but tight enough that a leaked URL is harmless within the morning.

@@ -130,7 +130,7 @@ public class EnrollmentService {
         }
 
         // Prevent duplicate active enrollment (allow re-enroll after CANCELLED, EXPIRED, RETRAINING)
-        enrollmentRepository.findByUserIdAndProgram_IdAndIsDeletedFalse(userId, programId)
+        enrollmentRepository.findFirstByUserIdAndProgram_IdAndIsDeletedFalseOrderByIdDesc(userId, programId)
                 .ifPresent(existing -> {
                     if (existing.getStatus() != EnrollmentStatus.CANCELLED
                             && existing.getStatus() != EnrollmentStatus.EXPIRED

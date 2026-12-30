@@ -19,7 +19,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
 
     Optional<Enrollment> findByIdAndIsDeletedFalse(Long id);
 
-    Optional<Enrollment> findByUserIdAndProgram_IdAndIsDeletedFalse(Long userId, Long programId);
+    /** The newest training of this person in this course. */
+    Optional<Enrollment> findFirstByUserIdAndProgram_IdAndIsDeletedFalseOrderByIdDesc(Long userId, Long programId);
 
     List<Enrollment> findByUserIdAndIsDeletedFalse(Long userId);
 
@@ -151,4 +152,12 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
               )
             """)
     List<Enrollment> findRefresherCandidates();
+
+    /** People whose newest training in this course is finished. */
+    @Query("""
+            SELECT e FROM Enrollment e
+            WHERE e.program.id = :programId AND e.isDeleted = false AND e.status = 'COMPLETED'
+              AND e.id = (SELECT MAX(l.id) FROM Enrollment l WHERE l.isDeleted = false AND l.userId = e.userId AND l.program.id = :programId)
+            """)
+    List<Enrollment> findLatestCompleted(@Param("programId") Long programId);
 }

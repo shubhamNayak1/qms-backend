@@ -70,6 +70,7 @@ public class QmsDepartmentAttachmentService {
     private final QmsDepartmentCommentRepository     deptCommentRepository;
     private final DepartmentRepository               departmentRepository;
     private final DocumentRepository                 documentRepository;
+    private final com.qms.module.dms.service.DocumentAccessService documentAccess;
     private final OrgSecurityService                 orgSecurity;
     private final QmsRowVoids                        voids;
 
@@ -401,7 +402,7 @@ public class QmsDepartmentAttachmentService {
                 if (doc != null) {
                     b.dmsDocumentId(doc.getId())
                      .dmsDocumentNumber(doc.getDocNumber())
-                     .dmsDocumentTitle(doc.getTitle())
+                     .dmsDocumentTitle(documentAccess.canSeeTitle(doc) ? doc.getTitle() : "Protected document")
                      .dmsDocumentVersion(doc.getVersion());
                 }
             } catch (NumberFormatException ignored) {

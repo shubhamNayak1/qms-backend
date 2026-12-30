@@ -1,10 +1,8 @@
 package com.qms.module.dms.controller;
 
-import com.qms.common.exception.AppException;
 import com.qms.common.response.ApiResponse;
-import com.qms.module.dms.entity.DocNumberConfig;
-import com.qms.module.dms.enums.DocumentCategory;
-import com.qms.module.dms.repository.DocNumberConfigRepository;
+import com.qms.module.dms.dto.response.DocNumberRuleResponse;
+import com.qms.module.dms.service.DocumentNumberService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,8 +12,6 @@ import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -31,50 +27,32 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 public class DocNumberConfigController {
 
-    private final DocNumberConfigRepository repository;
+    private final DocumentNumberService service;
 
     @Data
     public static class ConfigRequest {
-        @NotNull private DocumentCategory category;
+        @NotNull private String category;
         @NotBlank @Size(max = 32) private String prefix;
         @Size(max = 16) private String datePattern;      // optional; defaults to "yyyyMM"
         @Min(2) @Max(8) private Integer sequenceWidth;   // optional; defaults to 4
         @Size(max = 4) private String separator;         // optional; defaults to "-"
+        private Boolean withDepartment;
+        private Boolean withSite;
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_HEAD','QA_MANAGER')")
-    @Operation(summary = "List all per-category doc-number configs")
-    public ResponseEntity<ApiResponse<List<DocNumberConfig>>> list() {
-        return ApiResponse.ok(repository.findAll());
-    }
-
-    @GetMapping("/{category}")
-    @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Resolve the config for one category (404 if absent → legacy fallback applies)")
-    public ResponseEntity<ApiResponse<DocNumberConfig>> getOne(@PathVariable DocumentCategory category) {
-        return ApiResponse.ok(repository.findByCategory(category.name())
-                .orElseThrow(() -> AppException.notFound("DocNumberConfig", (Object) category.name())));
+    @PreAuthorize("isAuthenticated()")   // DocumentNumberService checks the DMS permission
+    @Operation(summary = "How numbers are built for every document type")
+    public ResponseEntity<ApiResponse<List<DocNumberRuleResponse>>> list() {
+        return ApiResponse.ok(service.rules());
     }
 
     @PutMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_HEAD')")
-    @Operation(summary = "Upsert a category's doc-number config")
-    public ResponseEntity<ApiResponse<DocNumberConfig>> upsert(@Valid @RequestBody ConfigRequest req) {
-        DocNumberConfig row = repository.findByCategory(req.getCategory().name())
-                .orElseGet(() -> DocNumberConfig.builder()
-                        .category(req.getCategory().name())
-                        .build());
-        row.setPrefix(req.getPrefix());
-        if (req.getDatePattern()   != null) row.setDatePattern(req.getDatePattern());
-        if (req.getSequenceWidth() != null) row.setSequenceWidth(req.getSequenceWidth());
-        if (req.getSeparator()     != null) row.setSeparator(req.getSeparator());
-        row.setUpdatedBy(currentUsername());
-        return ApiResponse.ok("Config saved", repository.save(row));
-    }
-
-    private String currentUsername() {
-        Authentication a = SecurityContextHolder.getContext().getAuthentication();
-        return a != null && a.getName() != null ? a.getName() : "SYSTEM";
+    @PreAuthorize("isAuthenticated()")   // DocumentNumberService checks the DMS permission
+    @Operation(summary = "Change the numbering of one document type", description = "Existing numbers stay as they are.")
+    public ResponseEntity<ApiResponse<DocNumberRuleResponse>> save(@Valid @RequestBody ConfigRequest req) {
+        return ApiResponse.ok("Numbering saved", service.save(req.getCategory(), req.getPrefix(),
+                req.getDatePattern(), req.getSequenceWidth(), req.getSeparator(),
+                req.getWithDepartment(), req.getWithSite()));
     }
 }

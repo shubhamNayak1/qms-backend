@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 public class TrainingProgramController {
 
     private final TrainingProgramService programService;
+    private final com.qms.module.lms.documents.DocumentTrainingService documentTraining;
 
     // ── Search & Read ────────────────────────────────────────
 
@@ -188,13 +189,23 @@ public class TrainingProgramController {
     public ResponseEntity<ApiResponse<ProgramResponse>> linkDocument(
             @PathVariable Long id,
             @RequestParam Long    dmsDocumentId,
-            @RequestParam String  dmsDocNumber,
-            @RequestParam String  dmsDocVersion,
-            @RequestParam(required = false) String  dmsDocTitle,
             @RequestParam(required = false, defaultValue = "true") Boolean triggerReview) {
         return ApiResponse.created("Document linked",
-                programService.linkDocument(id, dmsDocumentId, dmsDocNumber,
-                        dmsDocVersion, dmsDocTitle, triggerReview));
+                programService.linkDocument(id, dmsDocumentId, triggerReview));
+    }
+
+    @PutMapping("/{id}/document-links/{linkId}")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @Operation(summary = "Whether a new version of the linked document starts the training again")
+    public ResponseEntity<ApiResponse<ProgramResponse>> retrain(@PathVariable Long id, @PathVariable Long linkId, @RequestParam boolean retrain) {
+        return ApiResponse.ok(programService.retrainOnNewVersion(id, linkId, retrain));
+    }
+
+    @GetMapping("/of-document/{documentId}")
+    @PreAuthorize("isAuthenticated()")   // DocumentTrainingService checks the DMS access
+    @Operation(summary = "Courses that use a document")
+    public ResponseEntity<ApiResponse<java.util.List<com.qms.module.lms.documents.DocumentTrainingService.Course>>> ofDocument(@PathVariable Long documentId) {
+        return ApiResponse.ok(documentTraining.courses(documentId));
     }
 
     // ── Delete ───────────────────────────────────────────────

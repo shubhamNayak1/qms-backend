@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
  * Phase 4 Stage 8G (UR-11) — per-category doc-number prefix config.
  *
  * {@code DocumentService.generateDocNumber} resolves one row per
- * {@link com.qms.module.dms.enums.DocumentCategory}. When no row
+ * document type. When no row
  * exists the service falls back to the legacy
  * {@code DOC-<CAT3>-yyyyMM-NNNN} shape so existing installs keep
  * working without seed data.
@@ -23,7 +23,7 @@ public class DocNumberConfig {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** {@link com.qms.module.dms.enums.DocumentCategory#name()} */
+    /** Code of the document type. */
     @Column(name = "category", nullable = false, length = 40, unique = true)
     private String category;
 
@@ -42,6 +42,10 @@ public class DocNumberConfig {
     @Column(name = "separator", nullable = false, length = 4)
     @Builder.Default
     private String separator = "-";
+
+    /** Put the department's or the site's code into the number. */
+    @Column(name = "with_department", nullable = false) @Builder.Default private Boolean withDepartment = false;
+    @Column(name = "with_site",       nullable = false) @Builder.Default private Boolean withSite = false;
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

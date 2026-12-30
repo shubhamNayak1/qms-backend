@@ -4,25 +4,44 @@ import com.qms.common.exception.AppException;
 import com.qms.common.response.PageResponse;
 import com.qms.module.dms.dto.request.*;
 import com.qms.module.dms.dto.response.*;
+import com.qms.common.util.ZoneIds;
+import com.qms.module.dms.access.DmsAccess;
+import com.qms.module.dms.access.DmsAction;
+import com.qms.module.dms.access.DmsPeople;
+import com.qms.module.dms.copy.CopyService;
+import com.qms.module.dms.copy.DmsSettingsRepository;
 import com.qms.module.dms.entity.Document;
 import com.qms.module.dms.entity.DocumentApproval;
 import com.qms.module.dms.entity.DocumentDownloadLog;
-import com.qms.module.dms.enums.DocumentCategory;
+import com.qms.module.dms.entity.DocumentReview;
+import com.qms.module.dms.enums.ApprovalStep;
 import com.qms.module.dms.enums.DocumentStatus;
+import com.qms.module.dms.event.DocumentEvent;
 import com.qms.module.dms.repository.*;
 import com.qms.module.dms.service.storage.StorageService;
+import com.qms.module.dms.type.DocumentType;
+import com.qms.module.dms.type.DocumentTypeService;
 import com.qms.module.dms.workflow.DocumentWorkflowService;
+import com.qms.module.user.entity.User;
 import jakarta.servlet.http.HttpServletRequest;
+import com.qms.module.dms.change.ChangeRequest;
+import com.qms.module.dms.change.ChangeRules;
+import com.qms.module.dms.personal.FavouriteRepository;
+import com.qms.module.dms.reading.Reading;
+import com.qms.module.dms.reading.ReadingService;
+import com.qms.module.dms.retention.LegalHold;
+import com.qms.module.dms.retention.RetentionService;
+import com.qms.module.dms.text.DocumentTextService;
+import com.qms.module.dms.type.VersionScheme;
+import com.qms.module.dms.access.Me;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.InputStreamResource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -37,13 +56,16 @@ import com.qms.module.audit.context.AuditContext;
 import com.qms.module.audit.context.AuditContextHolder;
 import com.qms.module.audit.service.AuditValueSerializer;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -58,21 +80,22 @@ public class DocumentService {
     private final FileValidator                 fileValidator;
     private final DocumentWorkflowService       workflowService;
     private final AuditValueSerializer          auditSerializer;
-    // Phase 4 Stage 8A (UR-10) — DMS controlled/uncontrolled/display watermark.
-    private final DmsCopyWatermarkService       copyWatermarkService;
-    // Phase 4 Stage 8G (UR-11 / UR-08) — configurable doc-number prefix + archived-override log.
-    private final com.qms.module.dms.repository.DocNumberConfigRepository      docNumberConfigRepository;
-    private final com.qms.module.dms.repository.ArchivedDownloadLogRepository  archivedDownloadLogRepository;
-    private final com.qms.module.qms.common.service.EsignatureService          esignatureService;
+    private final DocumentFiles                 files;
+    private final CopyService                   copies;
+    private final DmsSettingsRepository         settings;
+    private final ArchivedDownloadLogRepository archivedDownloadLogRepository;
+    private final DocumentReviewRepository      reviewRepository;
+    private final DocumentNumberService         numberService;
     private final DocumentAccessService         accessService;
-
-    private static final DateTimeFormatter DOC_NUM_FMT = DateTimeFormatter.ofPattern("yyyyMM");
-
-    // Default lowered from 3600s to 300s (Phase 2 Block #9) — short enough
-    // to keep a leaked URL from being useful past the morning. Override
-    // via DMS_SIGNED_URL_TTL on Render when a customer needs more.
-    @Value("${dms.download.signed-url-ttl-seconds:300}")
-    private int signedUrlTtl;
+    private final DmsAccess                     permissions;
+    private final DmsPeople                     people;
+    private final DocumentTypeService           types;
+    private final ChangeRules                   changes;
+    private final ReadingService                reading;
+    private final DocumentTextService           texts;
+    private final RetentionService              retention;
+    private final FavouriteRepository           favourites;
+    private final ApplicationEventPublisher     events;
 
     @Value("${dms.versioning.warning-days:30}")
     private int expiryWarningDays;
@@ -82,41 +105,59 @@ public class DocumentService {
     @Audited(action = AuditAction.UPLOAD, module = AuditModule.DOCUMENT, entityType = "Document", description = "Document record created")
     @Transactional
     public DocumentResponse upload(MultipartFile file, UploadRequest req) {
+        permissions.require(DmsAction.UPLOAD);
+        DocumentType type = types.forNew(req.getCategory());
+        checkDetails(req.getEffectiveDate(), req.getReviewDate(), req.getExpiryDate(), req.getAccessLevel(), req.getDepartment());
+        if (req.isTemporary() && req.getExpiryDate() == null) throw AppException.badRequest("A temporary instruction needs an expiry date.");
+        User owner = req.getOwnerId() != null ? person(req.getOwnerId()) : null;
         // 1. Validate file: MIME, size, virus scan
-        String mimeType  = fileValidator.validateAndDetectMimeType(file);
-        String checksum  = fileValidator.computeChecksum(file);
+        boolean onPaper = withoutFile(file, req, type);
+        String mimeType  = onPaper ? null : fileValidator.validateAndDetectMimeType(file);
+        String checksum  = onPaper ? null : fileValidator.computeChecksum(file);
+        if (!req.isAllowDuplicate()) refuseSimilar(req.getTitle(), checksum);
 
         Authentication auth = currentAuth();
         String username = auth != null ? auth.getName() : "SYSTEM";
 
         // 2. Generate doc number and store file
-        String docNumber   = generateDocNumber(req.getCategory());
-        String storageKey  = storageService.store(file, docNumber, "1.0");
+        String docNumber   = blankToNull(req.getReservedNumber()) != null ? numberService.take(req.getReservedNumber().trim(), type.getCode())
+                : blankToNull(req.getKeepNumber()) != null ? numberService.adopt(req.getKeepNumber())
+                : numberService.next(type.getCode(), req.getDepartment());
+        int[] start = {1, 0};
+        if (blankToNull(req.getKeepVersion()) != null) {
+            permissions.require(DmsAction.NUMBERING);
+            start = type.scheme().parse(req.getKeepVersion().trim());
+        }
+        String version = type.scheme().label(start[0], start[1]);
 
         // 3. Build entity
         Document doc = Document.builder()
                 .docNumber(docNumber)
-                .version("1.0")
-                .majorVersion(1)
-                .minorVersion(0)
+                .version(version)
+                .majorVersion(start[0])
+                .minorVersion(start[1])
                 .title(req.getTitle())
                 .description(req.getDescription())
-                .category(req.getCategory())
+                .category(type.getCode())
                 .status(DocumentStatus.DRAFT)
                 .accessLevel(req.getAccessLevel() != null
                         ? req.getAccessLevel()
                         : com.qms.module.dms.enums.AccessLevel.PUBLIC)
                 .department(req.getDepartment())
                 .tags(req.getTags())
+                .site(blankToNull(req.getSite())).process(blankToNull(req.getProcess())).riskLevel(req.getRiskLevel())
+                .retentionCategory(blankToNull(req.getRetentionCategory()))
+                .publisher(blankToNull(req.getPublisher())).edition(blankToNull(req.getEdition())).sourceLink(blankToNull(req.getSourceLink()))
+                .temporary(req.isTemporary())
                 .authorId(extractUserId(auth))
                 .authorName(username)
-                .ownerId(req.getOwnerId() != null ? req.getOwnerId() : extractUserId(auth))
-                .ownerName(username)
-                .originalFilename(file.getOriginalFilename())
-                .storageKey(storageKey)
+                .ownerId(owner != null ? owner.getId() : extractUserId(auth))
+                .ownerName(owner != null ? DmsPeople.nameOf(owner) : username)
+                .originalFilename(onPaper ? null : file.getOriginalFilename())
                 .mimeType(mimeType)
-                .fileSizeBytes(file.getSize())
+                .fileSizeBytes(onPaper ? null : file.getSize())
                 .sha256Checksum(checksum)
+                .paperLocation(onPaper ? blankToNull(req.getPaperLocation()) : null)
                 .effectiveDate(req.getEffectiveDate())
                 .expiryDate(req.getExpiryDate())
                 .reviewDate(req.getReviewDate())
@@ -124,9 +165,13 @@ public class DocumentService {
                 .isControlled(req.getIsControlled() != null ? req.getIsControlled() : true)
                 .downloadCount(0L)
                 .build();
+        requireDetails(doc, type);
+        if (!onPaper) doc.setStorageKey(storageService.store(file, docNumber, version));
 
         Document saved = documentRepository.save(doc);
-        log.info("Document uploaded: {} v1.0 by {}", docNumber, username);
+        changes.carryOut(saved, req.getChangeRequestIds() == null ? List.of() : req.getChangeRequestIds(), Boolean.TRUE.equals(type.getChangeRequest()));
+        log.info("Document uploaded: {} v{} by {}", docNumber, version, username);
+        if (owner != null) tell(DocumentEvent.Kind.OWNER_CHANGED, saved, null);
         return toResponse(saved);
     }
 
@@ -136,32 +181,43 @@ public class DocumentService {
     @Transactional
     public DocumentResponse uploadNewVersion(Long parentId, MultipartFile file,
                                               UploadRequest req) {
-        Document parent = findById(parentId);
+        permissions.require(DmsAction.UPLOAD);
+        Document parent = findReadableById(parentId);
+        documentRepository.waitFor("version:" + parent.getDocNumber());
+        List<Document> versions = documentRepository.findAllVersionsByDocNumber(parent.getDocNumber());
+        String problem = newVersionProblem(parent, versions);
+        if (problem != null) throw AppException.badRequest(problem);
+        checkDetails(req.getEffectiveDate(), req.getReviewDate(), req.getExpiryDate(), null, null);
 
-        if (parent.isTerminal()) {
-            throw AppException.badRequest(
-                    "Cannot create a new version of a " + parent.getStatus() + " document");
+        DocumentType type = types.of(parent.getCategory());
+        boolean onPaper = withoutFile(file, req, type);
+        String mimeType  = onPaper ? null : fileValidator.validateAndDetectMimeType(file);
+        String checksum  = onPaper ? null : fileValidator.computeChecksum(file);
+        if (!req.isAllowDuplicate() && checksum != null) {
+            versions.stream().filter(v -> checksum.equals(v.getSha256Checksum())).findFirst().ifPresent(v -> {
+                throw AppException.conflict("This is the same file as version " + v.getVersion() + ".");
+            });
         }
-
-        String mimeType  = fileValidator.validateAndDetectMimeType(file);
-        String checksum  = fileValidator.computeChecksum(file);
         Authentication auth = currentAuth();
         String username = auth != null ? auth.getName() : "SYSTEM";
 
-        // Determine new version — major bump if parent was rejected
+        // Next free number — major bump if the parent was returned. Withdrawn
+        // versions keep theirs, so count on from the highest one in use.
         int newMajor = parent.getMajorVersion();
-        int newMinor = parent.getMinorVersion() + 1;
-        if (parent.getStatus() == DocumentStatus.REJECTED) {
-            newMajor++;
+        int newMinor;
+        if (parent.getStatus() == DocumentStatus.REJECTED || req.isMajorVersion() || type.scheme() != VersionScheme.DECIMAL) {
+            newMajor = versions.stream().mapToInt(Document::getMajorVersion).max().orElse(newMajor) + 1;
             newMinor = 0;
+        } else {
+            int major = newMajor;
+            newMinor = versions.stream().filter(v -> v.getMajorVersion() == major)
+                    .mapToInt(Document::getMinorVersion).max().orElse(parent.getMinorVersion()) + 1;
         }
-        String newVersion = newMajor + "." + newMinor;
+        String newVersion = type.scheme().label(newMajor, newMinor);
 
-        String storageKey = storageService.store(file, parent.getDocNumber(), newVersion);
+        String storageKey = onPaper ? null : storageService.store(file, parent.getDocNumber(), newVersion);
 
-        // Supersede the parent if it is EFFECTIVE or APPROVED
-        workflowService.supersede(parent);
-        documentRepository.save(parent);
+        // The parent stays effective until this version replaces it (see goLive).
 
         Document newDoc = Document.builder()
                 .docNumber(parent.getDocNumber())
@@ -175,41 +231,52 @@ public class DocumentService {
                 .accessLevel(parent.getAccessLevel())
                 .department(parent.getDepartment())
                 .tags(req.getTags() != null ? req.getTags() : parent.getTags())
+                .site(req.getSite() != null ? blankToNull(req.getSite()) : parent.getSite())
+                .process(req.getProcess() != null ? blankToNull(req.getProcess()) : parent.getProcess())
+                .riskLevel(req.getRiskLevel() != null ? req.getRiskLevel() : parent.getRiskLevel())
+                .retentionCategory(req.getRetentionCategory() != null ? blankToNull(req.getRetentionCategory()) : parent.getRetentionCategory())
                 .authorId(extractUserId(auth))
                 .authorName(username)
                 .ownerId(parent.getOwnerId())
                 .ownerName(parent.getOwnerName())
-                .originalFilename(file.getOriginalFilename())
+                .originalFilename(onPaper ? null : file.getOriginalFilename())
                 .storageKey(storageKey)
+                .paperLocation(onPaper ? blankToNull(req.getPaperLocation()) : null)
+                .publisher(req.getPublisher() != null ? blankToNull(req.getPublisher()) : parent.getPublisher())
+                .edition(req.getEdition() != null ? blankToNull(req.getEdition()) : parent.getEdition())
+                .sourceLink(req.getSourceLink() != null ? blankToNull(req.getSourceLink()) : parent.getSourceLink())
+                .temporary(parent.getTemporary())
                 .mimeType(mimeType)
-                .fileSizeBytes(file.getSize())
+                .fileSizeBytes(onPaper ? null : file.getSize())
                 .sha256Checksum(checksum)
                 .effectiveDate(req.getEffectiveDate())
-                .expiryDate(req.getExpiryDate() != null ? req.getExpiryDate() : parent.getExpiryDate())
-                .reviewDate(req.getReviewDate() != null ? req.getReviewDate() : parent.getReviewDate())
+                .expiryDate(req.getExpiryDate() != null ? req.getExpiryDate() : ifAhead(parent.getExpiryDate()))
+                .reviewDate(req.getReviewDate() != null ? req.getReviewDate() : ifAhead(parent.getReviewDate()))
                 .changeSummary(req.getChangeSummary())
                 .isControlled(parent.getIsControlled())
                 .parentId(parentId)
                 .downloadCount(0L)
                 .build();
 
+        if (Boolean.TRUE.equals(newDoc.getTemporary()) && newDoc.getExpiryDate() == null) throw AppException.badRequest("A temporary instruction needs an expiry date.");
         Document saved = documentRepository.save(newDoc);
+        // A corrected version carries on what the returned one was asked for.
+        changes.carryOut(saved, req.getChangeRequestIds(), Boolean.TRUE.equals(type.getChangeRequest()) && parent.getStatus() != DocumentStatus.REJECTED);
         log.info("New version uploaded: {} v{} by {}", saved.getDocNumber(), newVersion, username);
         return toResponse(saved);
     }
 
     // ─── Queries ──────────────────────────────────────────────
 
-    public PageResponse<DocumentResponse> search(DocumentStatus status,
-                                                  DocumentCategory category,
-                                                  String department, Long ownerId,
-                                                  String search, int page, int size) {
+    public PageResponse<DocumentResponse> search(DocumentFilter filter, int page, int size) {
         // Access rules are part of the query (not a post-filter) so paging and
         // totals only count documents the caller may read. The Criteria API only
         // binds non-null filters, so the Hibernate 6 null-as-bytea issue the old
         // JPQL query worked around does not arise.
+        filter.setUserId(extractUserId(currentAuth()));
+        filter.setTextMatches(filter.isInText() ? texts.containing(filter.getSearch()) : null);
         Specification<Document> spec = DocumentSpecification
-                .filter(status, category, department, ownerId, search)
+                .filter(filter)
                 .and(accessService.readableSpec());
         return PageResponse.of(
                 documentRepository.findAll(spec,
@@ -218,7 +285,54 @@ public class DocumentService {
     }
 
     public DocumentResponse getById(Long id) {
-        return toResponse(findReadableById(id));
+        Document doc = findReadableById(id);
+        DocumentResponse res = toResponse(doc);
+        Authentication auth = currentAuth();
+        Long me = extractUserId(auth);
+        res.setAuthoredByMe(DocumentWorkflowService.isAuthor(doc, me, auth != null ? auth.getName() : null));
+        res.setApprovedByMe(DocumentWorkflowService.hasApproved(doc, me));
+        List<Document> versions = documentRepository.findAllVersionsByDocNumber(doc.getDocNumber());
+        res.setNewVersionProblem(newVersionProblem(doc, versions));
+        if (doc.isTerminal()) {
+            versions.stream().filter(v -> v.isEffective() && accessService.canRead(v)).findFirst()
+                    .ifPresent(v -> { res.setCurrentId(v.getId()); res.setCurrentVersion(v.getVersion()); });
+        }
+        DocumentType type = types.of(doc.getCategory());
+        res.setReviewStep(Boolean.TRUE.equals(type.getReviewStep()));
+        if (doc.isDraft()) res.setMissingDetails(type.missingIn(doc));
+        if (!doc.isTerminal() && !doc.isEffective()) res.setReleaseProblem(changes.releaseProblem(doc));
+        res.setApprovers(DocumentWorkflowService.pendingOf(doc).stream()
+                .map(a -> new PersonResponse(a.getApproverId(), a.getApproverName(), null, null)).toList());
+        res.setActions(actionsFor(doc, res.getNewVersionProblem()));
+        LegalHold hold = retention.holdOn(doc.getDocNumber());
+        if (hold != null) { res.setHoldReason(hold.getReason()); res.setHoldByName(hold.getPlacedByName()); res.setHoldSince(hold.getPlacedAt()); }
+        retention.addActions(doc, hold, res.getActions());
+        res.setFavourite(me != null && favourites.existsByUserIdAndDocNumberAndActiveTrue(me, doc.getDocNumber()));
+        res.setMajorVersions(type.scheme() == VersionScheme.DECIMAL);
+        res.setReadRequired(needsReading(doc, me));
+        res.setReadDueOn(reading.openFor(id, me).map(Reading::getDueOn).orElse(null));
+        if (res.getReadRequired() && me != null) {
+            List<DocumentDownloadLog> mine = readingsOf(id, me);
+            res.setReadAcknowledgedAt(acknowledgedAt(mine));
+            if (res.getReadAcknowledgedAt() == null) {
+                res.setReadLogId(mine.stream().filter(l -> !Boolean.TRUE.equals(l.getAcknowledged()))
+                        .map(DocumentDownloadLog::getId).findFirst().orElse(null));
+            }
+        }
+        return res;
+    }
+
+    /** Who downloaded this version and who confirmed reading it, one row per person. */
+    public List<DocumentReaderResponse> getReaders(Long id) {
+        permissions.requireHistory(findReadableById(id));
+        Map<String, List<DocumentDownloadLog>> byUser = downloadLogRepository
+                .findAllByDocumentIdOrderByDownloadedAtDesc(id).stream()
+                .filter(l -> l.getKind() != DocumentDownloadLog.Kind.COPY)
+                .collect(Collectors.groupingBy(l -> String.valueOf(l.getUsername()), LinkedHashMap::new, Collectors.toList()));
+        return byUser.entrySet().stream()
+                .map(e -> new DocumentReaderResponse(e.getKey(), e.getValue().get(0).getDownloadedAt(),
+                        acknowledgedAt(e.getValue())))
+                .toList();
     }
 
     public DocumentResponse getCurrentVersion(String docNumber) {
@@ -231,10 +345,12 @@ public class DocumentService {
     }
 
     public List<VersionSummaryResponse> getVersionHistory(String docNumber) {
-        List<Document> versions = documentRepository.findAllVersionsByDocNumber(docNumber);
+        List<Document> versions = documentRepository.findAllVersionsByDocNumber(docNumber).stream()
+                .filter(accessService::canRead).toList();
         if (versions.isEmpty()) {
             throw AppException.notFound("Document not found with number: " + docNumber);
         }
+        permissions.requireHistory(versions.get(0));
         String latest = versions.get(0).getVersion();
         return versions.stream()
                 .map(d -> VersionSummaryResponse.builder()
@@ -248,7 +364,7 @@ public class DocumentService {
     }
 
     public List<ApprovalResponse> getApprovals(Long documentId) {
-        findById(documentId); // ensure document exists
+        permissions.requireHistory(findReadableById(documentId));
         return approvalRepository.findByDocument_IdOrderByCreatedAtAsc(documentId)
                 .stream().map(this::toApprovalResponse).toList();
     }
@@ -258,7 +374,8 @@ public class DocumentService {
     @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
     @Transactional
     public DocumentResponse updateMetadata(Long id, UpdateDocumentRequest req) {
-        Document doc = findById(id);
+        Document doc = findReadableById(id);
+        requireWork(doc);
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(doc)))
                 .build());
@@ -266,7 +383,10 @@ public class DocumentService {
             throw AppException.badRequest(
                     "Only DRAFT documents can have their metadata updated. Current: " + doc.getStatus());
         }
-        if (req.getTitle()        != null) doc.setTitle(req.getTitle());
+        if (req.getTitle() != null) {
+            if (req.getTitle().isBlank()) throw AppException.badRequest("Title is required");
+            doc.setTitle(req.getTitle());
+        }
         if (req.getDescription()  != null) doc.setDescription(req.getDescription());
         if (req.getDepartment()   != null) doc.setDepartment(req.getDepartment());
         if (req.getTags()         != null) doc.setTags(req.getTags());
@@ -274,9 +394,27 @@ public class DocumentService {
         if (req.getEffectiveDate() != null) doc.setEffectiveDate(req.getEffectiveDate());
         if (req.getExpiryDate()   != null) doc.setExpiryDate(req.getExpiryDate());
         if (req.getReviewDate()   != null) doc.setReviewDate(req.getReviewDate());
+        if (req.getSite()     != null) doc.setSite(blankToNull(req.getSite()));
+        if (req.getProcess()  != null) doc.setProcess(blankToNull(req.getProcess()));
+        if (req.getRiskLevel() != null || req.isClearRiskLevel()) doc.setRiskLevel(req.getRiskLevel());
+        if (req.getPublisher()  != null) doc.setPublisher(blankToNull(req.getPublisher()));
+        if (req.getEdition()    != null) doc.setEdition(blankToNull(req.getEdition()));
+        if (req.getSourceLink() != null) doc.setSourceLink(blankToNull(req.getSourceLink()));
+        if (req.getRetentionCategory() != null) doc.setRetentionCategory(blankToNull(req.getRetentionCategory()));
+        if (req.getPaperLocation() != null && !doc.hasFile() && !req.getPaperLocation().isBlank()) doc.setPaperLocation(req.getPaperLocation().trim());
+        Set<String> clear = req.getClearDates() != null ? req.getClearDates() : Set.of();
+        if (clear.contains("effectiveDate")) doc.setEffectiveDate(null);
+        if (clear.contains("expiryDate"))    doc.setExpiryDate(null);
+        if (clear.contains("reviewDate"))    doc.setReviewDate(null);
         if (req.getChangeSummary() != null) doc.setChangeSummary(req.getChangeSummary());
         if (req.getIsControlled() != null) doc.setIsControlled(req.getIsControlled());
-        if (req.getOwnerId()      != null) doc.setOwnerId(req.getOwnerId());
+        if (req.getOwnerId() != null && !req.getOwnerId().equals(doc.getOwnerId())) setOwner(doc, person(req.getOwnerId()));
+        checkDetails(null, doc.getReviewDate(), doc.getExpiryDate(), doc.getAccessLevel(), doc.getDepartment());
+        if (doc.getEffectiveDate() != null && doc.getExpiryDate() != null && !doc.getExpiryDate().isAfter(doc.getEffectiveDate())) {
+            throw AppException.badRequest("The expiry date must be after the effective date.");
+        }
+        if (Boolean.TRUE.equals(doc.getTemporary()) && doc.getExpiryDate() == null) throw AppException.badRequest("A temporary instruction needs an expiry date.");
+        requireDetails(doc, types.of(doc.getCategory()));
         return toResponse(documentRepository.save(doc));
     }
 
@@ -284,129 +422,514 @@ public class DocumentService {
 
     @Audited(action = AuditAction.SUBMIT, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
     @Transactional
-    public DocumentResponse submit(Long id, String comments) {
-        Document doc = findById(id);
-        workflowService.submit(doc, comments);
+    public DocumentResponse submit(Long id, SubmitRequest req) {
+        Document doc = findReadableById(id);
+        requireWork(doc);
+        checkDetails(null, doc.getReviewDate(), doc.getExpiryDate(), doc.getAccessLevel(), doc.getDepartment());
+        DocumentType type = types.of(doc.getCategory());
+        requireDetails(doc, type);
+        List<User> reviewers = List.of();
+        if (Boolean.TRUE.equals(type.getReviewStep())) {
+            reviewers = chosen(doc, DmsAction.CHECK, req.getReviewerIds());
+            requireSomeone(doc, DmsAction.CHECK, Set.of());
+        }
+        List<User> approvers = chosen(doc, DmsAction.APPROVE, req.getApproverIds());
+        requireSomeone(doc, DmsAction.APPROVE, reviewers.stream().map(User::getId).collect(Collectors.toSet()));
+        workflowService.submit(doc, blankToNull(req.getComments()), type, reviewers, approvers);
+        tell(DocumentEvent.Kind.SUBMITTED, doc, req.getComments());
         return toResponse(documentRepository.save(doc));
     }
 
     @Audited(action = AuditAction.APPROVE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
     @Transactional
     public DocumentResponse approve(Long id, ApprovalRequest req) {
-        Document doc = findById(id);
-        workflowService.approve(doc, req.getComments());
+        Document doc = findReadableById(id);
+        permissions.require(stepAction(doc));
+        Long me = extractUserId(currentAuth());
+        boolean reviewed = workflowService.approve(doc, blankToNull(req.getComments()), types.of(doc.getCategory()), people.actingFor(me));
+        if (reviewed) {
+            if (DocumentWorkflowService.pendingOf(doc).isEmpty()) requireSomeone(doc, DmsAction.APPROVE, Set.of());
+            tell(DocumentEvent.Kind.REVIEWED, doc, req.getComments());
+        }
+        if (doc.getStatus() == DocumentStatus.APPROVED) tell(DocumentEvent.Kind.APPROVED, doc, req.getComments());
         return toResponse(documentRepository.save(doc));
     }
 
     @Audited(action = AuditAction.REJECT, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
     @Transactional
     public DocumentResponse reject(Long id, ApprovalRequest req) {
-        Document doc = findById(id);
-        workflowService.reject(doc, req.getComments());
+        Document doc = findReadableById(id);
+        permissions.require(stepAction(doc));
+        workflowService.reject(doc, req.getComments(), people.actingFor(extractUserId(currentAuth())));
+        tell(DocumentEvent.Kind.RETURNED, doc, req.getComments());
         return toResponse(documentRepository.save(doc));
     }
 
     @Audited(action = AuditAction.PUBLISH, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
     @Transactional
     public DocumentResponse publish(Long id, PublishRequest req) {
-        Document doc = findById(id);
+        Document doc = findReadableById(id);
+        permissions.require(DmsAction.PUBLISH);
+        String problem = changes.releaseProblem(doc);
+        if (problem != null) throw AppException.badRequest(problem);
         workflowService.publish(doc, req.getEffectiveDate());
+        if (doc.isScheduled()) tell(DocumentEvent.Kind.SCHEDULED, doc, null);
+        return doc.isEffective() ? goLive(doc) : toResponse(documentRepository.save(doc));
+    }
+
+    /** Called by EffectiveDateScheduler on the scheduled date. */
+    @Audited(action = AuditAction.PUBLISH, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0,
+             description = "Became effective on its scheduled date")
+    @Transactional
+    public DocumentResponse activateScheduled(Long id) {
+        Document doc = findById(id);
+        workflowService.activateScheduled(doc);
+        return goLive(doc);
+    }
+
+    /** The document is now effective: the version it replaces is superseded in the same transaction. */
+    private DocumentResponse goLive(Document doc) {
+        documentRepository.findAllVersionsByDocNumber(doc.getDocNumber()).stream()
+                .filter(v -> v.isEffective() && !v.getId().equals(doc.getId()))
+                .forEach(v -> {
+                    workflowService.supersede(v);
+                    keep(v);
+                    documentRepository.save(v);
+                    int recalled = copies.recallAll(v, "Version " + doc.getVersion() + " is effective");
+                    if (recalled > 0) AuditContextHolder.set(AuditContext.builder().description("Version " + doc.getVersion()
+                            + " made effective. Copies of version " + v.getVersion() + " recalled: " + recalled).build());
+                });
+        Integer months = types.of(doc.getCategory()).getReviewMonths();
+        if (doc.getReviewDate() == null && months != null) doc.setReviewDate(doc.getEffectiveDate().plusMonths(months));
+        tell(DocumentEvent.Kind.EFFECTIVE, doc, doc.getChangeSummary());
+        changes.wentLive(doc);
+        Document saved = documentRepository.save(doc);
+        reading.bringUpToDate(doc.getDocNumber());
+        return toResponse(saved);
+    }
+
+    /** Called by DocumentExpiryScheduler once the expiry date has passed. */
+    @Audited(action = AuditAction.OBSOLETE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0,
+             description = "Became obsolete: expiry date passed")
+    @Transactional
+    public DocumentResponse expire(Long id) {
+        Document doc = findById(id);
+        workflowService.obsolete(doc, "Expiry date passed");
+        keep(doc);
+        copies.recallAll(doc, "The document has expired");
+        reading.bringUpToDate(doc.getDocNumber());
+        tell(DocumentEvent.Kind.EXPIRED, doc, null);
         return toResponse(documentRepository.save(doc));
     }
 
+    /** Carries out an accepted request to retire the document (ChangeService): two people are always involved. */
     @Audited(action = AuditAction.OBSOLETE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
     @Transactional
-    public DocumentResponse obsolete(Long id, ObsoleteRequest req) {
-        Document doc = findById(id);
-        workflowService.obsolete(doc, req.getReason());
+    public DocumentResponse retire(Long id, String reason) {
+        Document doc = findReadableById(id);
+        permissions.require(DmsAction.OBSOLETE);
+        workflowService.obsolete(doc, reason);
+        keep(doc);
+        copies.recallAll(doc, "The document is obsolete: " + reason);
+        reading.bringUpToDate(doc.getDocNumber());
         return toResponse(documentRepository.save(doc));
+    }
+
+    // ─── Emergency release ────────────────────────────────────
+
+    @Audited(action = AuditAction.PUBLISH, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
+    @Transactional
+    public DocumentResponse releaseInEmergency(Long id, EmergencyRequest req) {
+        Document doc = findReadableById(id);
+        permissions.require(DmsAction.EMERGENCY);
+        if (DocumentWorkflowService.isAuthor(doc, Me.id(), Me.name())) throw AppException.badRequest("You uploaded this version, so someone else must release it.");
+        requireDetails(doc, types.of(doc.getCategory()));
+        LocalDate checkBy = req.checkBy() != null ? req.checkBy() : today().plusDays(5);
+        if (checkBy.isBefore(today()) || checkBy.isAfter(today().plusDays(30))) throw AppException.badRequest("The approval must follow within 30 days.");
+        if (doc.getExpiryDate() != null && !doc.getExpiryDate().isAfter(today())) throw AppException.badRequest("This version has already expired.");
+        requireSomeone(doc, DmsAction.APPROVE, Me.id() == null ? Set.of() : Set.of(Me.id()));
+        workflowService.releaseInEmergency(doc, req.reason().trim(), checkBy);
+        DocumentResponse res = goLive(doc);
+        AuditContextHolder.set(AuditContext.builder().description("Released in an emergency, approval to follow by " + checkBy + ". Reason: " + req.reason().trim()).build());
+        tell(DocumentEvent.Kind.EMERGENCY, doc, req.reason());
+        return res;
+    }
+
+    @Audited(action = AuditAction.APPROVE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
+    @Transactional
+    public DocumentResponse checkEmergency(Long id, EmergencyCheck req) {
+        Document doc = findReadableById(id);
+        permissions.require(DmsAction.APPROVE);
+        if (!doc.needsEmergencyCheck()) throw AppException.badRequest("This document does not wait for an approval after an emergency release.");
+        if (!mayCheckEmergency(doc)) throw AppException.badRequest("You wrote or released this version, so someone else must approve it.");
+        if (!req.approved() && blankToNull(req.comments()) == null) throw AppException.badRequest("Write what needs to change.");
+        workflowService.checkEmergency(doc, req.approved(), blankToNull(req.comments()));
+        if (!req.approved()) {
+            keep(doc);
+            copies.recallAll(doc, "Not approved after its emergency release");
+            reading.bringUpToDate(doc.getDocNumber());
+            tell(DocumentEvent.Kind.RETURNED, doc, req.comments());
+        }
+        AuditContextHolder.set(AuditContext.builder().description(req.approved() ? "Approved after its emergency release" : "Not approved after its emergency release: " + req.comments()).build());
+        return toResponse(documentRepository.save(doc));
+    }
+
+    private boolean mayCheckEmergency(Document doc) {
+        return permissions.has(DmsAction.APPROVE) && !DocumentWorkflowService.isAuthor(doc, Me.id(), Me.name()) && !java.util.Objects.equals(Me.id(), doc.getEmergencyById());
+    }
+
+    // ─── Documents without an active owner ────────────────────
+
+    /** The newest version in use or in progress of every document whose owner left or was never set. */
+    public List<DocumentResponse> withoutOwner() {
+        permissions.require(DmsAction.UPDATE);
+        Set<Long> active = people.active().stream().map(User::getId).collect(Collectors.toSet());
+        Map<String, Document> newest = new LinkedHashMap<>();
+        documentRepository.findAll(accessService.readableSpec()).stream()
+                .filter(d -> !d.isTerminal() && !Boolean.TRUE.equals(d.getIsDeleted()) && (d.getOwnerId() == null || !active.contains(d.getOwnerId())))
+                .sorted(Comparator.comparing(Document::getId))
+                .forEach(d -> newest.merge(d.getDocNumber(), d, (a, b) -> a.isEffective() ? a : b));
+        return newest.values().stream().map(this::toResponse).toList();
     }
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
     @Transactional
-    public DocumentResponse withdraw(Long id) {
-        Document doc = findById(id);
-        workflowService.withdraw(doc);
+    public DocumentResponse withdraw(Long id, String reason) {
+        Document doc = findReadableById(id);
+        requireWork(doc);
+        workflowService.withdraw(doc, reason);
+        keep(doc);
         return toResponse(documentRepository.save(doc));
+    }
+
+    /** Someone chosen to approve is away or was picked by mistake. */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0,
+             description = "Approvers changed")
+    @Transactional
+    public DocumentResponse changeApprovers(Long id, SubmitRequest req) {
+        Document doc = findReadableById(id);
+        requireWork(doc);
+        List<User> approvers = chosen(doc, stepAction(doc), req.getApproverIds());
+        Set<Long> added = workflowService.changeApprovers(doc, approvers);
+        AuditContextHolder.set(AuditContext.builder().description((doc.currentStep() == ApprovalStep.REVIEW ? "Reviewers" : "Approvers") + " changed to "
+                + approvers.stream().map(DmsPeople::nameOf).collect(Collectors.joining(", "))).build());
+        if (!added.isEmpty()) {
+            events.publishEvent(new DocumentEvent(DocumentEvent.Kind.ASKED_TO_APPROVE, id, extractUserId(currentAuth()),
+                    doc.getSubmissionComment(), added));
+        }
+        return toResponse(documentRepository.save(doc));
+    }
+
+    /** Hands the document over, together with the versions in progress. */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0,
+             description = "Owner changed")
+    @Transactional
+    public DocumentResponse changeOwner(Long id, Long ownerId, String reason) {
+        Document doc = findReadableById(id);
+        permissions.require(DmsAction.UPDATE);
+        if (doc.isTerminal()) throw AppException.badRequest("This version is closed, so its owner stays.");
+        User owner = person(ownerId);
+        if (owner.getId().equals(doc.getOwnerId())) throw AppException.badRequest(DmsPeople.nameOf(owner) + " already owns this document.");
+        String before = doc.getOwnerName();
+        documentRepository.findAllVersionsByDocNumber(doc.getDocNumber()).stream()
+                .filter(v -> !v.isTerminal() && accessService.canRead(v))
+                .forEach(v -> { setOwner(v, owner); documentRepository.save(v); });
+        AuditContextHolder.set(AuditContext.builder()
+                .description("Owner changed from " + before + " to " + DmsPeople.nameOf(owner) + ". Reason: " + reason.trim()).build());
+        tell(DocumentEvent.Kind.OWNER_CHANGED, doc, reason);
+        return toResponse(doc);
+    }
+
+    // ─── Periodic review ──────────────────────────────────────
+
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0,
+             description = "Periodic review: no change needed")
+    @Transactional
+    public DocumentResponse review(Long id, ReviewRequest req) {
+        Document doc = findReadableById(id);
+        if (!mayReview(doc)) {
+            permissions.require(DmsAction.REVIEW);
+            throw AppException.forbidden("Only the owner reviews this document, or someone with \"" + DmsAction.VIEW_ALL.label() + "\".");
+        }
+        if (!doc.isEffective()) throw AppException.badRequest("Only an effective document has a periodic review.");
+        DocumentReview.Outcome outcome = req.getOutcome() == null ? DocumentReview.Outcome.NO_CHANGE : req.getOutcome();
+        if (req.getNextReviewDate() == null) {
+            if (outcome == DocumentReview.Outcome.NO_CHANGE) throw AppException.badRequest("Next review date is required");
+            // Look again soon, in case the change does not happen.
+            LocalDate soon = today().plusDays(90);
+            req.setNextReviewDate(doc.getExpiryDate() != null && soon.isAfter(doc.getExpiryDate()) ? doc.getExpiryDate() : soon);
+        }
+        if (!req.getNextReviewDate().isAfter(today())) throw AppException.badRequest("The next review date must be in the future.");
+        if (doc.getExpiryDate() != null && req.getNextReviewDate().isAfter(doc.getExpiryDate())) {
+            throw AppException.badRequest("This document expires on " + doc.getExpiryDate() + ". Choose a review date before that.");
+        }
+        Authentication auth = currentAuth();
+        reviewRepository.save(DocumentReview.builder().documentId(id).outcome(outcome).dueDate(doc.getReviewDate())
+                .nextReviewDate(req.getNextReviewDate()).comments(req.getComments().trim())
+                .reviewedById(extractUserId(auth)).reviewedByName(currentUsername())
+                .reviewedAt(LocalDateTime.now()).build());
+        doc.setReviewDate(req.getNextReviewDate());
+        doc.setReviewDueNotifiedAt(null);
+        if (outcome != DocumentReview.Outcome.NO_CHANGE) {
+            ChangeRequest r = changes.raise(outcome == DocumentReview.Outcome.CHANGE ? ChangeRequest.Kind.CHANGE : ChangeRequest.Kind.RETIRE,
+                    doc, doc.getTitle(), "Periodic review: " + req.getComments().trim(), null);
+            AuditContextHolder.set(AuditContext.builder().description("Periodic review: " + (outcome == DocumentReview.Outcome.CHANGE ? "change needed" : "no longer needed") + ". Request " + r.getNumber() + " raised").build());
+        }
+        return toResponse(documentRepository.save(doc));
+    }
+
+    public List<DocumentReview> getReviews(Long id) {
+        permissions.requireHistory(findReadableById(id));
+        return reviewRepository.findByDocumentIdOrderByReviewedAtDesc(id);
+    }
+
+    // ─── People to choose from ────────────────────────────────
+
+    public List<PersonResponse> getPeople() {
+        permissions.require(DmsAction.UPLOAD, DmsAction.UPDATE, DmsAction.ISSUE_COPY, DmsAction.CHANGE, DmsAction.VIEW);
+        return people.active().stream().map(DmsPeople::toResponse).toList();
+    }
+
+    public List<PersonResponse> getApproverCandidates(Long id, ApprovalStep step) {
+        Document doc = findReadableById(id);
+        requireWork(doc);
+        return candidates(doc, step == null ? stepAction(doc) : actionOf(step)).stream().map(DmsPeople::toResponse).toList();
+    }
+
+    private static DmsAction actionOf(ApprovalStep step) { return step == ApprovalStep.REVIEW ? DmsAction.CHECK : DmsAction.APPROVE; }
+
+    /** The permission the current step of this document needs. */
+    private static DmsAction stepAction(Document doc) { return actionOf(doc.currentStep()); }
+
+    /** Everyone who could take this step: not the author, and not someone who did the step before. */
+    private List<User> candidates(Document doc, DmsAction action) {
+        return people.allowedTo(action).stream()
+                .filter(u -> !DocumentWorkflowService.isAuthor(doc, u.getId(), u.getUsername())
+                        && !DocumentWorkflowService.hasApproved(doc, u.getId())).toList();
+    }
+
+    private void requireSomeone(Document doc, DmsAction action, Set<Long> busy) {
+        if (candidates(doc, action).stream().allMatch(u -> busy.contains(u.getId()))) {
+            throw AppException.badRequest("Nobody else has the permission \"" + action.label()
+                    + "\", so nobody could take that step. Ask an admin to give it to someone.");
+        }
+    }
+
+    private List<User> chosen(Document doc, DmsAction action, List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        Map<Long, User> can = candidates(doc, action).stream().collect(Collectors.toMap(User::getId, u -> u));
+        return ids.stream().distinct().map(i -> {
+            User u = can.get(i);
+            if (u == null) throw AppException.badRequest("One of the chosen people can't " + (action == DmsAction.CHECK ? "review" : "approve") + " this version.");
+            return u;
+        }).toList();
+    }
+
+    private User person(Long id) {
+        return people.findActive(id).orElseThrow(() -> AppException.badRequest("Choose an active user as owner."));
+    }
+
+    private static void setOwner(Document doc, User owner) {
+        doc.setOwnerId(owner.getId());
+        doc.setOwnerName(DmsPeople.nameOf(owner));
+    }
+
+    // ─── Who may do what ──────────────────────────────────────
+
+    private boolean isMine(Document doc) {
+        Long me = extractUserId(currentAuth());
+        return me != null && (me.equals(doc.getOwnerId()) || me.equals(doc.getAuthorId()));
+    }
+
+    private boolean mayWork(Document doc) {
+        return permissions.mayWork(doc);
+    }
+
+    private void requireWork(Document doc) {
+        if (!mayWork(doc)) throw DmsAccess.missing(DmsAction.UPDATE);
+    }
+
+    private boolean mayReview(Document doc) {
+        return permissions.has(DmsAction.REVIEW) && (isMine(doc) || permissions.has(DmsAction.VIEW_ALL));
+    }
+
+    /** What the signed-in person can do with this document now; the screen shows exactly these. */
+    private Set<String> actionsFor(Document doc, String newVersionProblem) {
+        Set<String> can = new LinkedHashSet<>();
+        Long me = extractUserId(currentAuth());
+        boolean work = mayWork(doc);
+        switch (doc.getStatus()) {
+            case DRAFT -> { if (work) can.addAll(List.of("edit", "submit", "withdraw")); emergency(doc, me, can); }
+            case UNDER_REVIEW -> {
+                if (permissions.has(stepAction(doc)) && DocumentWorkflowService.isAsked(doc, people.actingFor(me))) {
+                    if (!DocumentWorkflowService.isAuthor(doc, me, currentUsername())
+                            && !DocumentWorkflowService.hasApproved(doc, me)) can.add("approve");
+                    can.add("reject");
+                }
+                if (work) can.addAll(List.of("approvers", "withdraw"));
+                emergency(doc, me, can);
+            }
+            case APPROVED -> {
+                if (permissions.has(DmsAction.PUBLISH)) can.add("publish");
+                if (work) can.add("withdraw");
+            }
+            case EFFECTIVE -> {
+                if (mayReview(doc)) can.add("review");
+                if (DocumentFiles.isPdf(doc)) can.add(permissions.has(DmsAction.ISSUE_COPY) ? "copy" : "askCopy");
+                if (permissions.has(DmsAction.OBSOLETE) || permissions.has(DmsAction.UPDATE) || (me != null && me.equals(doc.getOwnerId()))) can.add("obsolete");
+                if (permissions.has(DmsAction.VIEW) || permissions.has(DmsAction.VIEW_ALL)) can.add("askChange");
+                if (doc.needsEmergencyCheck() && mayCheckEmergency(doc)) can.add("emergencyCheck");
+            }
+            default -> { }
+        }
+        if (newVersionProblem == null && permissions.has(DmsAction.UPLOAD)) can.add("newVersion");
+        if (doc.isTerminal()) {
+            if (doc.hasFile() && permissions.has(DmsAction.ARCHIVE_DOWNLOAD)) can.add("archive");
+        } else {
+            if (permissions.has(DmsAction.UPDATE)) can.add("owner");
+            if (doc.hasFile() && permissions.has(DmsAction.DOWNLOAD) && !settings.current().downloadOff(doc)) {
+                can.add("download");
+                if (DocumentFiles.isPdf(doc)) can.add("print");
+            }
+            if (doc.isEffective() && DocumentFiles.isPdf(doc) && permissions.has(DmsAction.DOWNLOAD_ORIGINAL)) can.add("original");
+            if (DocumentFiles.isPdf(doc)) can.add("view");
+        }
+        if (permissions.maySeeHistory(doc)) can.add("history");
+        return can;
+    }
+
+    private void emergency(Document doc, Long me, Set<String> can) {
+        if (permissions.has(DmsAction.EMERGENCY) && !DocumentWorkflowService.isAuthor(doc, me, currentUsername())) can.add("emergency");
+    }
+
+    /** A closed document is kept as long as its type says. */
+    private void keep(Document doc) {
+        Integer years = types.of(doc.getCategory()).getRetentionYears();
+        doc.setRetainUntil(years == null || doc.getClosedOn() == null ? null : doc.getClosedOn().plusYears(years));
+    }
+
+    // ─── Small helpers ────────────────────────────────────────
+
+    private void tell(DocumentEvent.Kind kind, Document doc, String note) {
+        events.publishEvent(DocumentEvent.of(kind, doc.getId(), extractUserId(currentAuth()), note));
+    }
+
+    private static LocalDate today() { return LocalDate.now(ZoneIds.app()); }
+
+    private static LocalDate ifAhead(LocalDate d) { return d != null && d.isAfter(today()) ? d : null; }
+
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+
+    /** True when there is no file but a place where the original is: on paper, or online for an external document. */
+    private static boolean withoutFile(MultipartFile file, UploadRequest req, DocumentType type) {
+        if (file != null && !file.isEmpty()) return false;
+        boolean online = Boolean.TRUE.equals(type.getExternal()) && blankToNull(req.getSourceLink()) != null;
+        if (!online && blankToNull(req.getPaperLocation()) == null) {
+            throw AppException.badRequest("Choose a file, or enter where the paper original is kept" + (Boolean.TRUE.equals(type.getExternal()) ? " or a link." : "."));
+        }
+        return true;
+    }
+
+    private static void requireDetails(Document doc, DocumentType type) {
+        List<String> missing = type.missingIn(doc);
+        if (!missing.isEmpty()) throw AppException.badRequest("This document type also needs: " + String.join(", ", missing) + ".");
+    }
+
+    private void refuseSimilar(String title, String checksum) {
+        documentRepository.findSimilar(title.trim().toLowerCase(java.util.Locale.ROOT), checksum == null ? "-" : checksum).stream().findFirst().ifPresent(d -> {
+            throw AppException.conflict((checksum != null && checksum.equals(d.getSha256Checksum()) ? "This file is already in the DMS" : "A document with this title already exists")
+                    + (accessService.canRead(d) ? ": " + d.getDocNumber() + " v" + d.getVersion() + ", " + d.getTitle() + "." : "."));
+        });
+    }
+
+    public static void checkDetails(LocalDate effective, LocalDate review, LocalDate expiry,
+                                     com.qms.module.dms.enums.AccessLevel level, String department) {
+        if (review != null && !review.isAfter(today())) throw AppException.badRequest("The review date must be in the future.");
+        if (expiry != null && !expiry.isAfter(today())) throw AppException.badRequest("The expiry date must be in the future.");
+        if (expiry != null && effective != null && !expiry.isAfter(effective)) {
+            throw AppException.badRequest("The expiry date must be after the effective date.");
+        }
+        if (level == com.qms.module.dms.enums.AccessLevel.RESTRICTED && blankToNull(department) == null) {
+            throw AppException.badRequest("A restricted document needs a department: only that department can open it.");
+        }
     }
 
     // ─── Download ─────────────────────────────────────────────
 
+    /**
+     * Hands out the file. An effective PDF is marked UNCONTROLLED COPY unless the
+     * original is asked for, which needs its own permission; a version in progress
+     * is only unmarked for the people who write it. Other file types can't be marked.
+     *
+     * @param kind MARKED (ordinary download), ORIGINAL, VIEW to read it on screen, or PRINT
+     */
     @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.DOCUMENT,
              entityType = "Document", entityIdArgIndex = 0,
              captureNewValue = false, captureOldValue = false,
              description = "Document file downloaded")
     @Transactional
-    public ResponseEntity<InputStreamResource> download(Long id, HttpServletRequest request) {
+    public ResponseEntity<byte[]> download(Long id, DocumentDownloadLog.Kind kind, HttpServletRequest request) {
         Document doc = findReadableById(id);
-
+        requireFile(doc);
+        boolean print = kind == DocumentDownloadLog.Kind.PRINT;
+        boolean view = kind == DocumentDownloadLog.Kind.VIEW, pdf = DocumentFiles.isPdf(doc);
+        if (view) {
+            if (!pdf) throw AppException.badRequest("Only PDF documents can be read on screen.");
+        } else {
+            if (print && !pdf) throw AppException.badRequest("Only PDF documents can be printed from here. Download the file instead.");
+            permissions.require(kind == DocumentDownloadLog.Kind.ORIGINAL ? DmsAction.DOWNLOAD_ORIGINAL : DmsAction.DOWNLOAD);
+            if (kind != DocumentDownloadLog.Kind.ORIGINAL && settings.current().downloadOff(doc)) {
+                throw AppException.forbidden(pdf ? "This document can't be downloaded. Read it on screen, or ask for a controlled copy."
+                        : "This document can't be downloaded. Ask document control for a copy.");
+            }
+        }
         if (doc.isTerminal()) {
-            throw AppException.badRequest(
-                    "Cannot download a " + doc.getStatus() + " document");
+            throw AppException.badRequest("Cannot download a " + doc.getStatus() + " document");
         }
 
-        // For cloud storage: redirect to signed URL instead of streaming through app
-        String signedUrl = storageService.getSignedUrl(doc.getStorageKey(), signedUrlTtl, doc.getOriginalFilename());
-        if (signedUrl != null) {
-            // Cloud: log the download and return redirect URL in header
-            recordDownload(doc, request);
-            documentRepository.incrementDownloadCount(id);
-            return ResponseEntity.ok()
-                    .header("X-Download-URL", signedUrl)
-                    .build();
-        }
-
-        // Local: stream the file through the application
-        InputStream stream = storageService.retrieve(doc.getStorageKey());
-        recordDownload(doc, request);
-        documentRepository.incrementDownloadCount(id);
-
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment()
-                                .filename(doc.getOriginalFilename(), StandardCharsets.UTF_8)
-                                .build().toString())
-                .contentType(MediaType.parseMediaType(doc.getMimeType()))
-                .contentLength(doc.getFileSizeBytes())
-                .body(new InputStreamResource(stream));
+        boolean mark = pdf && (view || kind != DocumentDownloadLog.Kind.ORIGINAL && (doc.isEffective() || !mayWork(doc)));
+        byte[] bytes = mark ? files.marked(doc, currentUsername()) : files.original(doc);
+        DocumentDownloadLog.Kind given = view || print ? kind : mark ? DocumentDownloadLog.Kind.MARKED : DocumentDownloadLog.Kind.ORIGINAL;
+        AuditContextHolder.set(AuditContext.builder().description(switch (given) {
+            case VIEW -> "Read on screen: ";
+            case PRINT -> "Uncontrolled copy printed: ";
+            case MARKED -> doc.isEffective() ? "Uncontrolled copy downloaded: " : "Marked file downloaded: ";
+            default -> "Original file downloaded: ";
+        } + doc.getDocNumber() + " v" + doc.getVersion()).build());
+        HttpHeaders ack = readingHeader(doc, recordDownload(doc, given, request));
+        if (!view) documentRepository.incrementDownloadCount(id);
+        String name = mark && doc.isEffective() ? doc.getDocNumber() + "_v" + doc.getVersion() + "_UNCONTROLLED.pdf" : doc.getOriginalFilename();
+        return DocumentFiles.answer(bytes, name, doc.getMimeType(), view || print, ack);
     }
 
     // ─── Archived override download (UR-08, Phase 4 Stage 8G) ─────
     //
-    // Allows a SUPER_ADMIN / QA role to pull a SUPERSEDED / OBSOLETE /
-    // WITHDRAWN version for audit review. Hard guard: must be a
-    // terminal document (live docs go through {@link #download}
-    // instead), must carry a non-empty reason, and must present a
-    // valid Part-11 e-signature password. The attestation row from
-    // qms_esignatures is linked to the archived-download log entry
-    // so the two can be joined for a forensic replay.
+    // Hands out a superseded, obsolete or withdrawn version, for example to an
+    // auditor. Needs its own permission and a reason; like every change it is
+    // signed (X-ESign-Token), and it gets its own log row.
     @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.DOCUMENT,
              entityType = "Document", entityIdArgIndex = 0,
              captureNewValue = false, captureOldValue = false,
              description = "Archived document downloaded (admin override)")
     @Transactional
-    public ResponseEntity<InputStreamResource> downloadArchived(Long id,
+    public ResponseEntity<byte[]> downloadArchived(Long id,
                                                                  String reason,
-                                                                 String signaturePassword,
                                                                  HttpServletRequest request) {
         Document doc = findReadableById(id);
 
+        permissions.require(DmsAction.ARCHIVE_DOWNLOAD);
         if (!doc.isTerminal()) {
             throw AppException.badRequest(
                     "Archived override is only for SUPERSEDED / OBSOLETE / WITHDRAWN documents."
                     + " Current status: " + doc.getStatus() + " — use the standard download.");
         }
+        requireFile(doc);
         if (reason == null || reason.isBlank()) {
             throw AppException.badRequest("A written reason is required for archived access.");
         }
 
-        // Part-11 attestation — reuse the REOPEN meaning added in 8F so
-        // this high-risk pull sits next to reopen signatures in the
-        // qms_esignatures table.
-        com.qms.module.qms.common.entity.QmsEsignature sig =
-                esignatureService.require(signaturePassword, "REOPEN",
-                        "DOCUMENT", doc.getId(), doc.getDocNumber(),
-                        "ARCHIVED_DOWNLOAD", doc.getStatus().name(), reason);
+        AuditContextHolder.set(AuditContext.builder().description("Old version downloaded: "
+                + doc.getDocNumber() + " v" + doc.getVersion() + ". Reason: " + reason).build());
 
         // Persist the dedicated override log.
         Authentication auth = currentAuth();
@@ -427,7 +950,6 @@ public class DocumentService {
                         .reason(reason)
                         .ipAddress(ip)
                         .userAgent(ua)
-                        .signatureId(sig != null ? sig.getId() : null)
                         .build();
         archivedDownloadLogRepository.save(logRow);
 
@@ -435,95 +957,90 @@ public class DocumentService {
                 doc.getDocNumber(), doc.getVersion(), doc.getStatus(),
                 auth != null ? auth.getName() : "ANON", reason);
 
-        // Stream the file.
-        InputStream stream = storageService.retrieve(doc.getStorageKey());
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment()
-                                .filename(doc.getOriginalFilename(), StandardCharsets.UTF_8)
-                                .build().toString())
-                .contentType(MediaType.parseMediaType(doc.getMimeType()))
-                .contentLength(doc.getFileSizeBytes())
-                .body(new InputStreamResource(stream));
+        return DocumentFiles.answer(files.original(doc), doc.getOriginalFilename(), doc.getMimeType(), false, new HttpHeaders());
     }
 
-    // ─── Stamped download (UR-10, Phase 4 Stage 8A) ────────────────
-    //
-    // Serves the PDF bytes with a copy-type banner stamped on every
-    // page. Rejects terminal documents (SUPERSEDED / OBSOLETE / WITHDRAWN)
-    // via the same {@code isTerminal()} guard as {@link #download}; also
-    // refuses non-PDF MIME types so the controlled-copy guarantee is
-    // unambiguous. Download is still logged against the user with the
-    // copy type and (for CONTROLLED) the recipient recorded on the log
-    // entry's user-agent field for later audit correlation.
-    @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.DOCUMENT,
-             entityType = "Document", entityIdArgIndex = 0,
-             captureNewValue = false, captureOldValue = false,
-             description = "Document file downloaded as stamped copy")
-    @Transactional
-    public ResponseEntity<byte[]> downloadStamped(Long id,
-                                                   com.qms.module.dms.enums.DocumentCopyType type,
-                                                   String recipient,
-                                                   HttpServletRequest request) {
-        Document doc = findReadableById(id);
-
-        if (doc.isTerminal()) {
-            throw AppException.badRequest(
-                    "Cannot issue a " + type + " copy of a " + doc.getStatus() + " document.");
-        }
-        if (doc.getMimeType() == null || !doc.getMimeType().toLowerCase().contains("pdf")) {
-            throw AppException.badRequest(
-                    "Only PDF documents can be stamped — this document is " + doc.getMimeType() + ".");
-        }
-
-        String viewer = currentUsername();
-        byte[] stamped;
-        try (InputStream raw = storageService.retrieve(doc.getStorageKey())) {
-            stamped = copyWatermarkService.stamp(
-                    raw, type, recipient, doc.getDocNumber(), doc.getFullVersion(), viewer);
-        } catch (java.io.IOException io) {
-            throw AppException.badRequest("Unable to read source file: " + io.getMessage());
-        }
-
-        recordStampedDownload(doc, request, type, recipient);
-        documentRepository.incrementDownloadCount(id);
-
-        String stampedName = doc.getDocNumber() + "_v" + doc.getFullVersion()
-                + "_" + type.name() + ".pdf";
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment()
-                                .filename(stampedName, StandardCharsets.UTF_8)
-                                .build().toString())
-                .contentType(MediaType.APPLICATION_PDF)
-                .contentLength(stamped.length)
-                .body(stamped);
-    }
-
+    /** The signed-in person confirms they have read and understood the version they downloaded. */
     @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT,
-             entityType = "DocumentDownloadLog", entityIdArgIndex = 0,
-             captureNewValue = false,
-             description = "Controlled document reading acknowledged by user")
+             entityType = "Document", captureNewValue = false, captureOldValue = false,
+             description = "Controlled document read and understood")
     @Transactional
     public void acknowledge(Long downloadLogId) {
-        Authentication auth = currentAuth();
-        Long userId = extractUserId(auth);
-        DocumentDownloadLog log = downloadLogRepository
+        Long userId = extractUserId(currentAuth());
+        DocumentDownloadLog entry = downloadLogRepository
                 .findByIdAndUserId(downloadLogId, userId)
                 .orElseThrow(() -> AppException.notFound("Download record", downloadLogId));
-        log.setAcknowledged(true);
-        log.setAcknowledgedAt(LocalDateTime.now());
-        downloadLogRepository.save(log);
+        AuditContextHolder.set(AuditContext.builder()
+                .entityId(entry.getDocumentId())
+                .description("Read and understood: " + entry.getDocNumber() + " v" + entry.getVersion())
+                .build());
+        if (Boolean.TRUE.equals(entry.getAcknowledged())) return;
+        entry.setAcknowledged(true);
+        entry.setAcknowledgedAt(LocalDateTime.now());
+        downloadLogRepository.save(entry);
+        reading.confirm(entry.getDocumentId(), userId, entry.getAcknowledgedAt());
+    }
+
+    /** My downloads of the document itself; stamped copies are issued to others and need no reading. */
+    private List<DocumentDownloadLog> readingsOf(Long documentId, Long userId) {
+        return downloadLogRepository.findByDocumentAndUser(documentId, userId).stream().filter(l -> l.getKind() != DocumentDownloadLog.Kind.COPY).toList();
+    }
+
+    /** Effective controlled documents ask each reader to confirm they read them; other ones ask the people on the reading list. */
+    private boolean needsReading(Document doc, Long userId) {
+        return doc.isEffective() && (Boolean.TRUE.equals(doc.getIsControlled()) || reading.openFor(doc.getId(), userId).isPresent());
+    }
+
+    private static LocalDateTime acknowledgedAt(List<DocumentDownloadLog> logs) {
+        return logs.stream().map(DocumentDownloadLog::getAcknowledgedAt).filter(Objects::nonNull)
+                .max(Comparator.naturalOrder()).orElse(null);
+    }
+
+    /** Names the download to confirm, unless nothing needs confirming or this person already did. */
+    private HttpHeaders readingHeader(Document doc, DocumentDownloadLog entry) {
+        HttpHeaders headers = new HttpHeaders();
+        if (needsReading(doc, entry.getUserId()) && entry.getUserId() != null
+                && acknowledgedAt(readingsOf(doc.getId(), entry.getUserId())) == null) {
+            headers.set("X-Download-Log-Id", String.valueOf(entry.getId()));
+        }
+        return headers;
+    }
+
+    /**
+     * Why a new version cannot be started from this document, or null when it can.
+     * One version is worked on at a time; the effective one stays live meanwhile.
+     */
+    private static String newVersionProblem(Document doc, List<Document> versions) {
+        for (Document v : versions) {
+            if (v.getStatus() == DocumentStatus.DRAFT || v.getStatus() == DocumentStatus.UNDER_REVIEW
+                    || v.getStatus() == DocumentStatus.APPROVED) {
+                return "Version " + v.getVersion() + " is still in progress. Finish or withdraw it first.";
+            }
+        }
+        // newest first; withdrawn versions do not count
+        boolean newest = versions.stream().filter(v -> v.getStatus() != DocumentStatus.WITHDRAWN)
+                .findFirst().map(v -> v.getId().equals(doc.getId())).orElse(false);
+        boolean allowed = switch (doc.getStatus()) {
+            case EFFECTIVE -> true;
+            case REJECTED -> newest;
+            // Superseded with nothing live after it (its replacement was withdrawn).
+            case SUPERSEDED -> newest && versions.stream().noneMatch(Document::isEffective);
+            default -> false;
+        };
+        return allowed ? null : "A new version can only be started from the current version of a document.";
     }
 
     // ─── Stats dashboard ──────────────────────────────────────
 
     public DocumentStatsResponse getStats() {
+        permissions.require(DmsAction.VIEW_ALL);
         LocalDate today = LocalDate.now();
         LocalDate warningDate = today.plusDays(expiryWarningDays);
 
-        List<Document> expiringSoon = documentRepository.findExpiringSoon(today, warningDate);
-        List<Document> dueForReview = documentRepository.findDueForReview(today, warningDate);
+        List<Document> expiringSoon = documentRepository.findExpiringSoon(today, warningDate)
+                .stream().filter(accessService::canRead).toList();
+        List<Document> dueForReview = documentRepository.findDueForReview(today, warningDate)
+                .stream().filter(accessService::canRead).toList();
         List<Document> expired      = documentRepository.findExpired(today);
 
         return DocumentStatsResponse.builder()
@@ -543,23 +1060,6 @@ public class DocumentService {
                 .build();
     }
 
-    @Audited(action = AuditAction.DELETE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0, captureNewValue = false, description = "Document record deleted")
-    @Transactional
-    public void softDelete(Long id) {
-        Document doc = findById(id);
-        AuditContextHolder.set(AuditContext.builder()
-                .oldValue(auditSerializer.serialize(toResponse(doc)))
-                .build());
-        if (doc.getStatus() == DocumentStatus.EFFECTIVE) {
-            throw AppException.badRequest("Cannot delete an EFFECTIVE document. Obsolete it first.");
-        }
-        doc.setIsDeleted(true);
-        // Optionally remove from storage (disabled for compliance — keeps evidence)
-        // storageService.delete(doc.getStorageKey());
-        documentRepository.save(doc);
-        log.info("Document soft-deleted: {} v{}", doc.getDocNumber(), doc.getVersion());
-    }
-
     // ─── Helpers ──────────────────────────────────────────────
 
     private Document findById(Long id) {
@@ -572,40 +1072,11 @@ public class DocumentService {
         return accessService.requireReadable(findById(id));
     }
 
-    private String generateDocNumber(DocumentCategory category) {
-        // Phase 4 Stage 8G (UR-11) — honour per-category config when set.
-        // The legacy shape (DOC-<CAT3>-yyyyMM-NNNN) is kept as the fallback
-        // so installs without any config row continue unchanged.
-        com.qms.module.dms.entity.DocNumberConfig cfg =
-                docNumberConfigRepository.findByCategory(category.name()).orElse(null);
-
-        String prefix;
-        int sequenceWidth = 4;
-        if (cfg != null) {
-            java.time.format.DateTimeFormatter fmt;
-            try {
-                fmt = java.time.format.DateTimeFormatter.ofPattern(cfg.getDatePattern());
-            } catch (IllegalArgumentException ex) {
-                // Bad config pattern — fall back to the default so uploads
-                // never fail mid-flight because an admin mistyped a format.
-                fmt = DOC_NUM_FMT;
-            }
-            String sep = cfg.getSeparator() != null ? cfg.getSeparator() : "-";
-            prefix = cfg.getPrefix() + sep + fmt.format(LocalDate.now()) + sep;
-            sequenceWidth = cfg.getSequenceWidth() != null && cfg.getSequenceWidth() >= 2
-                    ? cfg.getSequenceWidth() : 4;
-        } else {
-            prefix = "DOC-" + category.name().substring(0, Math.min(3, category.name().length()))
-                    + "-" + DOC_NUM_FMT.format(LocalDate.now()) + "-";
-        }
-
-        // Use the per-prefix max rather than a global count — avoids cross-category collisions.
-        // The unique constraint on doc_number guards the narrow concurrent-insert window.
-        int nextSeq = documentRepository.findMaxSequenceForPrefix(prefix, prefix.length() + 1) + 1;
-        return prefix + String.format("%0" + sequenceWidth + "d", nextSeq);
+    private static void requireFile(Document doc) {
+        if (!doc.hasFile()) throw AppException.badRequest(doc.getPaperLocation() != null ? "This document is kept on paper: " + doc.getPaperLocation() + "." : "This document has no file here. Open its link instead.");
     }
 
-    private void recordDownload(Document doc, HttpServletRequest request) {
+    private DocumentDownloadLog recordDownload(Document doc, DocumentDownloadLog.Kind kind, HttpServletRequest request) {
         Authentication auth = currentAuth();
         String forwarded = request != null ? request.getHeader("X-Forwarded-For") : null;
         String ip = forwarded != null ? forwarded.split(",")[0].trim()
@@ -619,47 +1090,14 @@ public class DocumentService {
                 .username(auth != null ? auth.getName() : "ANONYMOUS")
                 .ipAddress(ip)
                 .userAgent(request != null ? request.getHeader("User-Agent") : null)
-                .acknowledged(!doc.getIsControlled()) // non-controlled docs auto-acknowledged
+                .kind(kind)
+                .acknowledged(!Boolean.TRUE.equals(doc.getIsControlled()) && reading.openFor(doc.getId(), extractUserId(auth)).isEmpty())
                 .build();
-        downloadLogRepository.save(entry);
+        return downloadLogRepository.save(entry);
     }
 
     private Authentication currentAuth() {
         return SecurityContextHolder.getContext().getAuthentication();
-    }
-
-    /**
-     * Phase 4 Stage 8A (UR-10) — stamped-copy download log. Mirrors
-     * {@link #recordDownload} but adds the copy-type tag and (for
-     * CONTROLLED) the recipient name onto the user-agent column so
-     * the forensic trail survives in the existing table shape without
-     * a Flyway migration.
-     */
-    private void recordStampedDownload(Document doc, HttpServletRequest request,
-                                       com.qms.module.dms.enums.DocumentCopyType type,
-                                       String recipient) {
-        Authentication auth = currentAuth();
-        String forwarded = request != null ? request.getHeader("X-Forwarded-For") : null;
-        String ip = forwarded != null ? forwarded.split(",")[0].trim()
-                : (request != null ? request.getRemoteAddr() : null);
-        String uaRaw = request != null ? request.getHeader("User-Agent") : null;
-        String uaTagged = "[COPY=" + type.name()
-                + (type.requiresRecipient() ? "; RECIPIENT=" + recipient : "")
-                + "] " + (uaRaw == null ? "" : uaRaw);
-
-        DocumentDownloadLog entry = DocumentDownloadLog.builder()
-                .documentId(doc.getId())
-                .docNumber(doc.getDocNumber())
-                .version(doc.getVersion())
-                .userId(extractUserId(auth))
-                .username(auth != null ? auth.getName() : "ANONYMOUS")
-                .ipAddress(ip)
-                .userAgent(uaTagged.length() > 500 ? uaTagged.substring(0, 500) : uaTagged)
-                .acknowledged(type == com.qms.module.dms.enums.DocumentCopyType.CONTROLLED
-                        ? !doc.getIsControlled()   // controlled copies still need user ACK on the log
-                        : true)                     // uncontrolled / display: no ACK required
-                .build();
-        downloadLogRepository.save(entry);
     }
 
     /**
@@ -683,9 +1121,8 @@ public class DocumentService {
     private Set<DocumentStatus> allowedTransitions(DocumentStatus current) {
         return switch (current) {
             case DRAFT        -> Set.of(DocumentStatus.UNDER_REVIEW, DocumentStatus.WITHDRAWN);
-            case UNDER_REVIEW -> Set.of(DocumentStatus.APPROVED, DocumentStatus.REJECTED);
-            case APPROVED     -> Set.of(DocumentStatus.EFFECTIVE);
-            case REJECTED     -> Set.of(DocumentStatus.UNDER_REVIEW);
+            case UNDER_REVIEW -> Set.of(DocumentStatus.APPROVED, DocumentStatus.REJECTED, DocumentStatus.WITHDRAWN);
+            case APPROVED     -> Set.of(DocumentStatus.EFFECTIVE, DocumentStatus.WITHDRAWN);
             case EFFECTIVE    -> Set.of(DocumentStatus.OBSOLETE);
             default           -> Set.of();
         };
@@ -708,6 +1145,16 @@ public class DocumentService {
                 .accessLevel(doc.getAccessLevel())
                 .department(doc.getDepartment())
                 .tags(doc.getTags())
+                .site(doc.getSite()).process(doc.getProcess()).riskLevel(doc.getRiskLevel())
+                .retentionCategory(doc.getRetentionCategory())
+                .closedOn(doc.getClosedOn()).retainUntil(doc.getRetainUntil()).archivedAt(doc.getArchivedAt()).archivedByName(doc.getArchivedByName())
+                .paperLocation(doc.getPaperLocation()).hasFile(doc.hasFile())
+                .publisher(doc.getPublisher()).edition(doc.getEdition()).sourceLink(doc.getSourceLink())
+                .temporary(Boolean.TRUE.equals(doc.getTemporary()))
+                .emergencyReason(doc.getEmergencyReason()).emergencyByName(doc.getEmergencyByName())
+                .emergencyCheckBy(doc.needsEmergencyCheck() ? doc.getEmergencyCheckBy() : null)
+                .step(doc.getStatus() == DocumentStatus.UNDER_REVIEW ? doc.currentStep() : null)
+                .stepDueOn(doc.getStatus() == DocumentStatus.UNDER_REVIEW ? doc.getStepDueOn() : null)
                 .ownerId(doc.getOwnerId())
                 .ownerName(doc.getOwnerName())
                 .authorId(doc.getAuthorId())
@@ -715,7 +1162,7 @@ public class DocumentService {
                 .originalFilename(doc.getOriginalFilename())
                 .mimeType(doc.getMimeType())
                 .fileSizeBytes(doc.getFileSizeBytes())
-                .fileSizeHuman(humanReadableSize(doc.getFileSizeBytes()))
+                .fileSizeHuman(doc.hasFile() ? humanReadableSize(doc.getFileSizeBytes()) : null)
                 .sha256Checksum(doc.getSha256Checksum())
                 .effectiveDate(doc.getEffectiveDate())
                 .expiryDate(doc.getExpiryDate())
@@ -731,6 +1178,7 @@ public class DocumentService {
                 .changeSummary(doc.getChangeSummary())
                 .isControlled(doc.getIsControlled())
                 .downloadCount(doc.getDownloadCount())
+                .downloadOff(settings.current().downloadOff(doc))
                 .expired(doc.isExpired())
                 .expiringSoon(doc.isExpiringSoon(expiryWarningDays))
                 .allowedTransitions(allowedTransitions(doc.getStatus()))
@@ -739,6 +1187,9 @@ public class DocumentService {
                 .createdBy(doc.getCreatedBy())
                 .updatedBy(doc.getUpdatedBy())
                 .disabled(Boolean.TRUE.equals(doc.getIsDeleted()))
+                .scheduled(doc.isScheduled())
+                .submittedAt(doc.getSubmittedAt()).submittedByName(doc.getSubmittedByName())
+                .submissionComment(doc.getSubmissionComment()).closingReason(doc.getClosingReason())
                 .build();
     }
 
@@ -747,7 +1198,7 @@ public class DocumentService {
                 .id(a.getId()).approverId(a.getApproverId()).approverName(a.getApproverName())
                 .approverRole(a.getApproverRole()).decision(a.getDecision())
                 .comments(a.getComments()).decidedAt(a.getDecidedAt())
-                .reviewCycle(a.getReviewCycle()).createdAt(a.getCreatedAt())
+                .reviewCycle(a.getReviewCycle()).step(a.getStep()).decidedByName(a.getDecidedByName()).createdAt(a.getCreatedAt())
                 .build();
     }
 

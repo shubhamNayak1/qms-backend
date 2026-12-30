@@ -17,5 +17,7 @@ public class ApprovalResponse {
     private String         comments;
     private LocalDateTime  decidedAt;
     private Integer        reviewCycle;
+    private com.qms.module.dms.enums.ApprovalStep step;
+    private String         decidedByName;   // someone who stood in for the approver
     private LocalDateTime  createdAt;
 }

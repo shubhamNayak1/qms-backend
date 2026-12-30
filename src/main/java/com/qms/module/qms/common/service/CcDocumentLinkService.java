@@ -24,6 +24,7 @@ public class CcDocumentLinkService {
     private final QmsCcDocumentLinkRepository linkRepository;
     private final DocumentRepository          documentRepository;
     private final OrgSecurityService          orgSecurity;
+    private final com.qms.module.dms.service.DocumentAccessService documentAccess;
 
     @Transactional(readOnly = true)
     public List<QmsCcDocumentLink> linksForCc(Long ccId) {
@@ -32,6 +33,8 @@ public class CcDocumentLinkService {
 
     @Transactional(readOnly = true)
     public List<QmsCcDocumentLink> linksForDoc(Long docId) {
+        documentAccess.requireReadable(documentRepository.findById(docId)
+                .orElseThrow(() -> AppException.notFound("Document", docId)));
         return linkRepository.findAllByDocumentIdAndIsDeletedFalseOrderByLinkedAtDesc(docId);
     }
 
@@ -40,8 +43,8 @@ public class CcDocumentLinkService {
         if (linkRepository.existsByChangeControlIdAndDocumentIdAndIsDeletedFalse(ccId, docId)) {
             throw AppException.conflict("That document is already linked to this change control.");
         }
-        Document doc = documentRepository.findById(docId)
-                .orElseThrow(() -> AppException.notFound("Document", docId));
+        Document doc = documentAccess.requireReadable(documentRepository.findById(docId)
+                .orElseThrow(() -> AppException.notFound("Document", docId)));
         User u = orgSecurity.currentUser().orElse(null);
         QmsCcDocumentLink link = QmsCcDocumentLink.builder()
                 .changeControlId(ccId)
@@ -61,5 +64,15 @@ public class CcDocumentLinkService {
                 .orElseThrow(() -> AppException.notFound("CC-Document link", linkId));
         l.setIsDeleted(true);
         linkRepository.save(l);
+    }
+
+    /** The link as the signed-in person may see it: no title when the document is protected from them. */
+    @Transactional(readOnly = true)
+    public com.qms.module.qms.common.dto.response.CcDocumentLinkResponse visible(QmsCcDocumentLink link) {
+        var r = com.qms.module.qms.common.dto.response.CcDocumentLinkResponse.from(link);
+        documentRepository.findById(link.getDocumentId())
+                .filter(d -> !documentAccess.canSeeTitle(d))
+                .ifPresent(d -> r.setDocumentTitle("Protected document"));
+        return r;
     }
 }

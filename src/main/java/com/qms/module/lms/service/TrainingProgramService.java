@@ -38,6 +38,7 @@ import java.util.List;
 public class TrainingProgramService {
 
     private final TrainingProgramRepository  programRepository;
+    private final com.qms.module.lms.documents.DocumentTrainingService documentTraining;
     private final EnrollmentRepository       enrollmentRepository;
     private final TrainingSessionRepository  sessionRepository;
     private final TrainingAttendanceRepository attendanceRepository;
@@ -313,18 +314,15 @@ public class TrainingProgramService {
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.TRAINING, entityType = "TrainingProgram", entityIdArgIndex = 0)
     @Transactional
-    public ProgramResponse linkDocument(Long programId, Long dmsDocumentId,
-                                         String dmsDocNumber, String dmsDocVersion,
-                                         String dmsDocTitle, Boolean triggerReview) {
+    public ProgramResponse linkDocument(Long programId, Long dmsDocumentId, Boolean triggerReview) {
         TrainingProgram p = findById(programId);
-        boolean alreadyLinked = p.getDocumentLinks().stream()
-                .anyMatch(l -> l.getDmsDocumentId().equals(dmsDocumentId));
-        if (alreadyLinked) {
-            throw AppException.conflict("Document " + dmsDocNumber + " is already linked to this program");
+        var doc = documentTraining.readable(dmsDocumentId);
+        if (p.getDocumentLinks().stream().anyMatch(l -> l.getDmsDocNumber().equals(doc.getDocNumber()))) {
+            throw AppException.conflict("Document " + doc.getDocNumber() + " is already linked to this program");
         }
         ProgramDocumentLink link = ProgramDocumentLink.builder()
                 .program(p).dmsDocumentId(dmsDocumentId)
-                .dmsDocNumber(dmsDocNumber).dmsDocVersion(dmsDocVersion).dmsDocTitle(dmsDocTitle)
+                .dmsDocNumber(doc.getDocNumber()).dmsDocVersion(doc.getVersion()).dmsDocTitle(doc.getTitle())
                 .triggerReviewOnUpdate(triggerReview != null ? triggerReview : true)
                 .linkedBy(currentUsername())
                 .build();
@@ -334,9 +332,12 @@ public class TrainingProgramService {
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.TRAINING, entityType = "TrainingProgram", entityIdArgIndex = 0)
     @Transactional
-    public ProgramResponse unlinkDocument(Long programId, Long linkId) {
+    public ProgramResponse retrainOnNewVersion(Long programId, Long linkId, boolean on) {
         TrainingProgram p = findById(programId);
-        p.getDocumentLinks().removeIf(l -> l.getId().equals(linkId));
+        var link = p.getDocumentLinks().stream().filter(l -> l.getId().equals(linkId)).findFirst().orElseThrow(() -> AppException.notFound("Linked document", linkId));
+        link.setTriggerReviewOnUpdate(on);
+        AuditContextHolder.set(AuditContext.builder().entityId(programId)
+                .description(p.getCode() + ": a new version of " + link.getDmsDocNumber() + (on ? " starts the training again" : " no longer starts the training again")).build());
         return toResponse(programRepository.save(p));
     }
 
