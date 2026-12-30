@@ -24,6 +24,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 
 /** Files that leave the system: read from storage, checked, and marked with what they are. */
@@ -72,21 +73,29 @@ public class DocumentFiles {
 
     private byte[] marked(Document doc, byte[] pdf, String viewer, String link) {
         String made = title(doc);
-        String by = " · " + TIME.format(ZoneIds.nowApp()) + " · " + viewer + " · ";
+        String now = TIME.format(ZoneIds.nowApp());
+        Map<String, String> tokens = tokens(doc, viewer, now);
+        String by = " · " + now + " · " + viewer + " · ";
         DmsSettings.Style style = settings.current().view().style();
         PageDesign.Designed d = design.apply(doc, pdf, style);
         return stamps.stamp(d.pdf(), doc.isEffective()
                 ? new Mark("UNCONTROLLED COPY", Color.GRAY,
-                        List.of(made, "UNCONTROLLED COPY" + by + "Check the current version in the DMS before use"), link)
+                        List.of(made, "UNCONTROLLED COPY" + by + "Check the current version in the DMS before use"), link, tokens)
+                // The picture may say "approved", so it is only for effective documents.
                 : new Mark("NOT EFFECTIVE - DO NOT USE", new Color(176, 32, 32),
-                        List.of(made, "NOT EFFECTIVE" + by + "Only for writing and approving this version"), link), style, d.pages());
+                        List.of(made, "NOT EFFECTIVE" + by + "Only for writing and approving this version"), link, tokens), doc.isEffective() ? style : style.withoutPicture(), d.pages());
     }
 
     /** A page with the stamp of an ordinary download, to try the settings out. */
     public byte[] sample(DmsSettings.Style style) {
         return stamps.stamp(stamps.samplePage(), new Mark("UNCONTROLLED COPY", Color.GRAY,
                 List.of("DOC-SOP-0001 v1.0 · Cleaning of the mixing room", "UNCONTROLLED COPY · " + TIME.format(ZoneIds.nowApp()) + " · Check the current version in the DMS before use"),
-                site() + "/dms"), style);
+                site() + "/dms", Map.of("record", "DOC-SOP-0001", "version", "1.0", "title", "Cleaning of the mixing room", "user", "a.user",
+                "time", TIME.format(ZoneIds.nowApp()), "date", DAY.format(ZoneIds.nowApp()))), style);
+    }
+
+    private static Map<String, String> tokens(Document doc, String user, String time) {
+        return Map.of("record", doc.getDocNumber(), "version", doc.getVersion(), "title", doc.getTitle(), "user", user, "time", time, "date", DAY.format(ZoneIds.nowApp()));
     }
 
     private static String title(Document doc) {
@@ -107,7 +116,7 @@ public class DocumentFiles {
         String number = c.getCopyNumber().substring(c.getCopyNumber().lastIndexOf('/') + 1);
         return stamps.stamp(d.pdf(), new Mark(label + " " + number, colour,
                 List.of(title(doc), second),
-                site() + "/dms/check?c=" + c.getCheckCode()), style, d.pages());
+                site() + "/dms/check?c=" + c.getCheckCode(), tokens(doc, c.getIssuedByName(), TIME.format(c.getIssuedAt()))), style, d.pages());
     }
 
     public byte[] copies(Document doc, List<DocumentCopy> copies) {

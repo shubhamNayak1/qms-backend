@@ -392,8 +392,19 @@ public class CopyService {
         s.setStampPosition(v.stampPosition());
         s.setStampSize(v.stampSize());
         s.setStampStrength(v.stampStrength());
-        s.setStampLogo(v.stampLogo());
-        if (v.stampLogo() != null) files.sample(v.style());   // refuses a picture that can't be drawn
+        s.setStampPicture(v.stampPicture());
+        s.setCompanyLogo(v.companyLogo());
+        s.setLogoPosition(v.logoPosition());
+        s.setLogoHeight(v.logoHeight());
+        s.setWatermarkType(v.watermarkType());
+        s.setWatermarkText(v.watermarkText() == null || v.watermarkText().isBlank() ? null : v.watermarkText().trim());
+        s.setWatermarkStrength(v.watermarkStrength());
+        s.setWatermarkAngle(v.watermarkAngle() == 0 ? 0 : 45);
+        if (v.watermarkType() == DmsSettings.WatermarkType.TEXT && s.getWatermarkText() == null)
+            throw AppException.badRequest("Enter the watermark text, or choose another watermark.");
+        if (v.watermarkType() == DmsSettings.WatermarkType.LOGO && v.companyLogo() == null)
+            throw AppException.badRequest("Upload the company logo to use it as watermark.");
+        files.sample(v.style());   // refuses what can't be drawn
         s.setUpdatedAt(ZoneIds.nowApp());
         s.setUpdatedBy(myName());
         settings.save(s);

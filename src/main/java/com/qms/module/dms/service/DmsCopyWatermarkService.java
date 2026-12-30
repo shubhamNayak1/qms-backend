@@ -12,31 +12,37 @@ import org.springframework.stereotype.Service;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.Charset;
 import java.util.List;
+import java.util.Map;
 
-/** Writes a mark on every page of a PDF: a large diagonal text, up to two footer lines and a QR code. */
+/** Writes on every page of a PDF: the stamp (a text with an optional picture), the company logo, a watermark, up to two footer lines and a QR code. */
 @Slf4j
 @Service
 public class DmsCopyWatermarkService {
 
-    /** @param link where the QR code leads, or null for no code */
-    public record Mark(String banner, Color colour, List<String> footer, String link) {}
+    /**
+     * @param link   where the QR code leads, or null for no code
+     * @param tokens for the watermark: user, time, date, record, version and title
+     */
+    public record Mark(String banner, Color colour, List<String> footer, String link, Map<String, String> tokens) {}
 
     private static final float QR = 46;
 
     public byte[] stamp(byte[] pdf, Mark mark, DmsSettings.Style style) { return stamp(pdf, mark, style, 0); }
 
-    /** @param withLogo so many pages at the front already show the logo of the PDF template */
+    /** @param withLogo so many pages at the front already have a header with the company logo */
     public byte[] stamp(byte[] pdf, Mark mark, DmsSettings.Style style, int withLogo) {
         boolean top = style.position() == DmsSettings.StampPosition.TOP;
         float largest = switch (style.size()) { case SMALL -> top ? 12 : 26; case MEDIUM -> top ? 17 : 36; case LARGE -> top ? 24 : 46; };
+        int angle = style.position() == DmsSettings.StampPosition.DIAGONAL ? 45 : 0;
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PdfReader  reader  = new PdfReader(pdf);
             PdfStamper stamper = new PdfStamper(reader, out);
             BaseFont   font    = BaseFont.createFont(BaseFont.HELVETICA_BOLD, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
             boolean[][] code   = mark.link() == null ? null : QrCode.of(mark.link());
 
-            Image logo = logo(style);
+            Image picture = picture(style), logo = logo(style);
 
             for (int p = 1; p <= reader.getNumberOfPages(); p++) {
                 PdfContentByte over = stamper.getOverContent(p);
@@ -44,28 +50,49 @@ public class DmsCopyWatermarkService {
                 Rectangle page = reader.getPageSizeWithRotation(p);
                 over.saveState();
 
+                float middleX = (page.getLeft() + page.getRight()) / 2f, middleY = (page.getTop() + page.getBottom()) / 2f;
+                // The stamp is in the middle, so the watermark goes below it.
+                watermark(over, font, style.watermark(), mark.tokens(), page, middleX, top ? middleY : page.getBottom() + page.getHeight() * 0.27f);
+
+                boolean logoHere = logo != null && p > withLogo;
+                boolean logoInMiddle = logoHere && style.logoPosition() == DmsSettings.LogoPosition.CENTER;
                 over.setGState(opacity(style.strength() / 100f));
+                float pictureRoom = picture == null || !top ? 0 : picture.getScaledWidth() + 8;
+                float room = angle == 45 ? (float) (Math.min(page.getWidth(), page.getHeight()) * Math.sqrt(2) - 60)
+                        : !top ? page.getWidth() - 80
+                        : page.getWidth() - pictureRoom - Math.max(200, logoHere && !logoInMiddle ? 2 * logo.getScaledWidth() + 64 : 0);
+                float size = sizeToFit(font, mark.banner(), largest, room);
+                float textX = middleX, textY = top ? page.getTop() - 10 - largest * 0.75f - (logoInMiddle ? logo.getScaledHeight() + 2 : 0) : middleY;
+                if (picture != null && top) {   // picture and text next to each other, in the middle together
+                    textX += pictureRoom / 2;
+                    place(over, picture, textX - font.getWidthPoint(mark.banner(), size) / 2 - pictureRoom / 2 - 4, textY + size * 0.36f);
+                } else if (picture != null) {   // above the text, turned like it
+                    double up = size * 0.75 + 8 + picture.getPlainHeight() / 2, turn = Math.toRadians(angle);
+                    place(over, picture, middleX - (float) (up * Math.sin(turn)), middleY + (float) (up * Math.cos(turn)));
+                }
                 over.beginText();
-                double diagonal = Math.min(page.getWidth(), page.getHeight()) * Math.sqrt(2) - 60;
-                over.setFontAndSize(font, sizeToFit(font, mark.banner(), largest, top ? page.getWidth() - 200 : (float) diagonal));
+                over.setFontAndSize(font, size);
                 over.setColorFill(mark.colour());
-                over.showTextAligned(Element.ALIGN_CENTER, mark.banner(), (page.getLeft() + page.getRight()) / 2f,
-                        top ? page.getTop() - 10 - largest * 0.75f : (page.getTop() + page.getBottom()) / 2f, top ? 0 : 45);
+                over.showTextAligned(Element.ALIGN_CENTER, mark.banner(), textX, textY, angle);
                 over.endText();
-                if (logo != null && p > withLogo) {
+                if (logoHere) {
                     over.setGState(opacity(1f));
-                    logo.setAbsolutePosition(page.getLeft() + 24, page.getTop() - 8 - logo.getScaledHeight());
+                    logo.setAbsolutePosition(switch (style.logoPosition()) {
+                        case CENTER -> middleX - logo.getScaledWidth() / 2;
+                        case RIGHT -> page.getRight() - 24 - logo.getScaledWidth();
+                        default -> page.getLeft() + 24;
+                    }, page.getTop() - 8 - logo.getScaledHeight());
                     over.addImage(logo);
                 }
 
                 over.setGState(opacity(1f));
                 over.beginText();
                 over.setColorFill(Color.DARK_GRAY);
-                float room = page.getWidth() - 48 - (code == null ? 0 : QR + 6);
+                float line = page.getWidth() - 48 - (code == null ? 0 : QR + 6);
                 for (int i = 0; i < mark.footer().size(); i++) {
-                    String line = mark.footer().get(i);
-                    over.setFontAndSize(font, sizeToFit(font, line, 7.5f, room));
-                    over.showTextAligned(Element.ALIGN_LEFT, line, page.getLeft() + 24,
+                    String text = mark.footer().get(i);
+                    over.setFontAndSize(font, sizeToFit(font, text, 7.5f, line));
+                    over.showTextAligned(Element.ALIGN_LEFT, text, page.getLeft() + 24,
                             page.getBottom() + 12 + 10 * (mark.footer().size() - 1 - i), 0);
                 }
                 over.endText();
@@ -85,14 +112,63 @@ public class DmsCopyWatermarkService {
         }
     }
 
-    private static Image logo(DmsSettings.Style style) {
-        if (style.logo() == null) return null;
+    private static void watermark(PdfContentByte over, BaseFont font, DmsSettings.Watermark w, Map<String, String> tokens, Rectangle page, float x, float y)
+            throws com.lowagie.text.DocumentException {
+        if (w.type() == DmsSettings.WatermarkType.NONE) return;
+        over.setGState(opacity(w.strength() / 100f));
+        // As long as fits between the middle of the watermark and the lines at the bottom.
+        float room = w.angle() == 0 ? page.getWidth() * 0.75f
+                : Math.min((float) ((y - page.getBottom() - 60) * 2 * Math.sqrt(2)), Math.min(page.getWidth(), page.getHeight()) * 1.1f);
+        if (w.type() == DmsSettings.WatermarkType.LOGO) {
+            Image logo = read(w.logoBytes(), Math.min(room, page.getWidth() * 0.45f), 150, "company logo");
+            if (logo == null) return;
+            logo.setRotationDegrees(w.angle());
+            place(over, logo, x, y);
+            return;
+        }
+        List<String> lines = w.type() == DmsSettings.WatermarkType.TEXT ? List.of(fill(w.text(), tokens)) : List.of(tokens.get("user"), tokens.get("time"));
+        double turn = Math.toRadians(w.angle());
+        over.beginText();
+        over.setColorFill(new Color(110, 110, 110));
+        for (int i = 0; i < lines.size(); i++) {
+            float down = i * 24;
+            over.setFontAndSize(font, sizeToFit(font, lines.get(i), lines.size() == 1 ? 44 : i == 0 ? 34 : 17, room));
+            over.showTextAligned(Element.ALIGN_CENTER, lines.get(i), x + (float) (down * Math.sin(turn)), y - (float) (down * Math.cos(turn)), w.angle());
+        }
+        over.endText();
+    }
+
+    private static String fill(String text, Map<String, String> tokens) {
+        if (text == null || text.isBlank()) return " ";
+        if (!Charset.forName("windows-1252").newEncoder().canEncode(text)) throw AppException.badRequest("The watermark text has signs that can't be shown in the PDF. Use Latin letters.");
+        for (Map.Entry<String, String> t : tokens.entrySet()) text = text.replace("{" + t.getKey() + "}", t.getValue());
+        return text;
+    }
+
+    private static void place(PdfContentByte over, Image image, float middleX, float middleY) throws com.lowagie.text.DocumentException {
+        image.setAbsolutePosition(middleX - image.getScaledWidth() / 2, middleY - image.getScaledHeight() / 2);
+        over.addImage(image);
+    }
+
+    /** The stamp picture is as large as the size of the stamp says, and turned with the text. */
+    private static Image picture(DmsSettings.Style style) {
+        boolean top = style.position() == DmsSettings.StampPosition.TOP;
+        float high = switch (style.size()) { case SMALL -> top ? 14 : 45; case MEDIUM -> top ? 20 : 75; case LARGE -> top ? 28 : 110; };
+        Image picture = read(style.pictureBytes(), high * 2.5f, high, "stamp picture");
+        if (picture != null && style.position() == DmsSettings.StampPosition.DIAGONAL) picture.setRotationDegrees(45);
+        return picture;
+    }
+
+    private static Image logo(DmsSettings.Style style) { return read(style.logoBytes(), style.logoHeight() * 2.8f, style.logoHeight(), "company logo"); }
+
+    private static Image read(byte[] data, float width, float height, String what) {
+        if (data == null) return null;
         try {
-            Image logo = Image.getInstance(style.logoBytes());
-            logo.scaleToFit(72, 26);
-            return logo;
+            Image image = Image.getInstance(data);
+            image.scaleToFit(width, height);
+            return image;
         } catch (Exception ex) {
-            throw AppException.badRequest("The logo can't be read. Use a PNG or JPG picture.");
+            throw AppException.badRequest("The " + what + " can't be read. Use a PNG or JPG picture.");
         }
     }
 
