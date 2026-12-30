@@ -369,47 +369,24 @@ public class CopyService {
 
     // ── Settings ─────────────────────────────────────────────
 
-    public DmsSettings.View settings() {
+    public DmsSettings.Rules settings() {
         permissions.require(DmsAction.SETTINGS);
-        return settings.current().view();
-    }
-
-    /** What a stamped page looks like with these settings. */
-    public byte[] sample(DmsSettings.View v) {
-        permissions.require(DmsAction.SETTINGS);
-        return files.sample(v.style());
+        return settings.current().rules();
     }
 
     @Audited(action = AuditAction.CONFIG_CHANGED, module = AuditModule.DOCUMENT, entityType = "DmsSettings", description = "Document settings changed")
     @Transactional
-    public DmsSettings.View saveSettings(DmsSettings.View v) {
+    public DmsSettings.Rules saveSettings(DmsSettings.Rules v) {
         permissions.require(DmsAction.SETTINGS);
         DmsSettings s = settings.current();
-        String before = s.view().toString();
+        String before = s.rules().toString();
         s.setNoDownloadCategories(join(v.noDownloadCategories()));
         s.setNoDownloadLevels(join(v.noDownloadLevels()));
         s.setCopyReturnDays(v.copyReturnDays());
-        s.setStampPosition(v.stampPosition());
-        s.setStampSize(v.stampSize());
-        s.setStampStrength(v.stampStrength());
-        s.setStampPicture(v.stampPicture());
-        s.setCompanyLogo(v.companyLogo());
-        s.setLogoPosition(v.logoPosition());
-        s.setLogoHeight(v.logoHeight());
-        s.setWatermarkType(v.watermarkType());
-        s.setWatermarkText(v.watermarkText() == null || v.watermarkText().isBlank() ? null : v.watermarkText().trim());
-        s.setWatermarkStrength(v.watermarkStrength());
-        s.setWatermarkAngle(v.watermarkAngle() == 0 ? 0 : 45);
-        if (v.watermarkType() == DmsSettings.WatermarkType.TEXT && s.getWatermarkText() == null)
-            throw AppException.badRequest("Enter the watermark text, or choose another watermark.");
-        if (v.watermarkType() == DmsSettings.WatermarkType.LOGO && v.companyLogo() == null)
-            throw AppException.badRequest("Upload the company logo to use it as watermark.");
-        files.sample(v.style());   // refuses what can't be drawn
-        s.setUpdatedAt(ZoneIds.nowApp());
-        s.setUpdatedBy(myName());
+        s.touch();
         settings.save(s);
-        AuditContextHolder.set(AuditContext.builder().entityId(1L).description("Document settings changed from " + before + " to " + s.view()).build());
-        return s.view();
+        AuditContextHolder.set(AuditContext.builder().entityId(1L).description("Document settings changed from " + before + " to " + s.rules()).build());
+        return s.rules();
     }
 
     private static String join(Set<?> values) {

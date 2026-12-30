@@ -2,6 +2,7 @@ package com.qms.module.dms.service;
 
 import com.qms.common.exception.AppException;
 import com.qms.common.util.ZoneIds;
+import com.qms.module.admin.pdftemplate.entity.PdfTemplate;
 import com.qms.module.dms.copy.DmsSettings;
 import com.qms.module.dms.copy.DmsSettingsRepository;
 import com.qms.module.dms.copy.DocumentCopy;
@@ -62,7 +63,7 @@ public class DocumentFiles {
 
     /** The file without a stamp. A document written here is not complete without its header, footer and approval page. */
     public byte[] unmarked(Document doc) {
-        return Boolean.TRUE.equals(doc.getWritten()) ? design.apply(doc, original(doc), settings.current().view().style()).pdf() : original(doc);
+        return Boolean.TRUE.equals(doc.getWritten()) ? design.apply(doc, original(doc), settings.current().look().style()).pdf() : original(doc);
     }
 
     /** What an ordinary download or a look on screen gives. */
@@ -76,7 +77,7 @@ public class DocumentFiles {
         String now = TIME.format(ZoneIds.nowApp());
         Map<String, String> tokens = tokens(doc, viewer, now);
         String by = " · " + now + " · " + viewer + " · ";
-        DmsSettings.Style style = settings.current().view().style();
+        DmsSettings.Style style = settings.current().look().style();
         PageDesign.Designed d = design.apply(doc, pdf, style);
         return stamps.stamp(d.pdf(), doc.isEffective()
                 ? new Mark("UNCONTROLLED COPY", Color.GRAY,
@@ -86,12 +87,14 @@ public class DocumentFiles {
                         List.of(made, "NOT EFFECTIVE" + by + "Only for writing and approving this version"), link, tokens), doc.isEffective() ? style : style.withoutPicture(), d.pages());
     }
 
-    /** A page with the stamp of an ordinary download, to try the settings out. */
-    public byte[] sample(DmsSettings.Style style) {
-        return stamps.stamp(stamps.samplePage(), new Mark("UNCONTROLLED COPY", Color.GRAY,
-                List.of("DOC-SOP-0001 v1.0 · Cleaning of the mixing room", "UNCONTROLLED COPY · " + TIME.format(ZoneIds.nowApp()) + " · Check the current version in the DMS before use"),
-                site() + "/dms", Map.of("record", "DOC-SOP-0001", "version", "1.0", "title", "Cleaning of the mixing room", "user", "a.user",
-                "time", TIME.format(ZoneIds.nowApp()), "date", DAY.format(ZoneIds.nowApp()))), style);
+    /** Two pages of an ordinary download, one with header and footer and one without, to try the settings out. */
+    public byte[] sample(DmsSettings.Style style, PdfTemplate frame) {
+        String now = TIME.format(ZoneIds.nowApp()), number = "DOC-SOP-0001", title = "Cleaning of the mixing room";
+        PageDesign.Designed d = design.sample(stamps.samplePages(), frame, style, title, number);
+        return stamps.stamp(d.pdf(), new Mark("UNCONTROLLED COPY", Color.GRAY,
+                List.of(number + " v1.0 · " + title, "UNCONTROLLED COPY · " + now + " · a.user · Check the current version in the DMS before use"),
+                site() + "/dms", Map.of("record", number, "version", "1.0", "title", title, "user", "a.user", "time", now, "date", DAY.format(ZoneIds.nowApp()))),
+                style, d.pages());
     }
 
     private static Map<String, String> tokens(Document doc, String user, String time) {
@@ -120,7 +123,7 @@ public class DocumentFiles {
     }
 
     public byte[] copies(Document doc, List<DocumentCopy> copies) {
-        DmsSettings.Style style = settings.current().view().style();
+        DmsSettings.Style style = settings.current().look().style();
         PageDesign.Designed d = design.apply(doc, original(doc), style);
         return stamps.join(copies.stream().map(c -> copy(doc, d, c, style)).toList());
     }

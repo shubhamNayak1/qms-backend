@@ -39,7 +39,7 @@ class StampPictureTest {
         javax.imageio.ImageIO.write(new BufferedImage(40, 40, BufferedImage.TYPE_INT_RGB), "png", png);
         String data = "data:image/png;base64," + Base64.getEncoder().encodeToString(png.toByteArray());
         Style style = new Style(position, size, 20, data, data, LogoPosition.LEFT, 26, new Watermark(WatermarkType.NONE, null, 18, 45, null));
-        byte[] pdf = stamps.stamp(stamps.samplePage(), new DmsCopyWatermarkService.Mark("UNCONTROLLED COPY", Color.GRAY, List.of("line"), null, Map.of()), style);
+        byte[] pdf = stamps.stamp(stamps.samplePages(), new DmsCopyWatermarkService.Mark("UNCONTROLLED COPY", Color.GRAY, List.of("line"), null, Map.of()), style);
         String page = new String(new PdfReader(pdf).getPageContent(1), StandardCharsets.ISO_8859_1);
         Matcher m = Pattern.compile("([-\\d.]+) ([-\\d.]+) ([-\\d.]+) ([-\\d.]+) ([-\\d.]+) ([-\\d.]+) cm\\s*/\\w+ Do").matcher(page);
         assertThat(m.find()).isTrue();

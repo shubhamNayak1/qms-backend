@@ -172,12 +172,16 @@ public class DmsCopyWatermarkService {
         }
     }
 
-    byte[] samplePage() {
+    byte[] samplePages() {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            com.lowagie.text.Document pdf = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 60, 60, 80, 80);
+            com.lowagie.text.Document pdf = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 60, 60, 110, 80);
             PdfWriter.getInstance(pdf, out);
             pdf.open();
-            for (int i = 1; i <= 9; i++) pdf.add(new com.lowagie.text.Paragraph(i + ". This is a sample page. It shows how the stamp looks on a document with text, and whether people can still read what is under it.\n\n"));
+            for (String page : List.of("Written document, or an uploaded one with header and footer", "Uploaded document without header and footer")) {
+                pdf.newPage();
+                pdf.add(new com.lowagie.text.Paragraph(page + "\n\n", com.lowagie.text.FontFactory.getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, 14)));
+                for (int i = 1; i <= 8; i++) pdf.add(new com.lowagie.text.Paragraph(i + ". This is a sample page. It shows how the stamp looks on a document with text, and whether people can still read what is under it.\n\n"));
+            }
             pdf.close();
             return out.toByteArray();
         } catch (Exception ex) {

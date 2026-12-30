@@ -100,15 +100,10 @@ public class CopyController {
     }
 
     @GetMapping("/settings")
-    public ResponseEntity<ApiResponse<DmsSettings.View>> settings() { return ApiResponse.ok(service.settings()); }
-
-    @PostMapping("/settings/sample")
-    public ResponseEntity<byte[]> sample(@Valid @RequestBody DmsSettings.View body) {
-        return DocumentFiles.answer(service.sample(body), "stamp.pdf", "application/pdf", true, new HttpHeaders());
-    }
+    public ResponseEntity<ApiResponse<DmsSettings.Rules>> settings() { return ApiResponse.ok(service.settings()); }
 
     @PutMapping("/settings")
-    public ResponseEntity<ApiResponse<DmsSettings.View>> save(@Valid @RequestBody DmsSettings.View body) { return ApiResponse.ok(service.saveSettings(body)); }
+    public ResponseEntity<ApiResponse<DmsSettings.Rules>> save(@Valid @RequestBody DmsSettings.Rules body) { return ApiResponse.ok(service.saveSettings(body)); }
 
     private static ResponseEntity<byte[]> pdf(CopyService.Issued i) {
         return i.file() == null ? ResponseEntity.noContent().build()
