@@ -154,24 +154,70 @@ public class PdfTemplateService {
         return decoratorFor(resolve(area), area, title, record);
     }
 
-    /**
-     * Header and footer for a document of the DMS.
-     *
-     * @param spareLogo used when the PDF templates have no logo; may be null
-     */
+    /** Logo in the header of DMS documents. @param picture null for the logo of the PDF templates */
+    public record HeaderLogo(byte[] picture, String position, int height) {}
+
+    /** Header and footer for a document of the DMS. */
     @Transactional(readOnly = true)
-    public PdfTemplateDecorator documentDecorator(String title, String number, String version, String effective, byte[] spareLogo) {
-        PdfTemplate tpl = resolve(DOCUMENTS);
-        Image logo = logoFor(tpl);
-        if (logo == null && spareLogo != null) {
-            try { logo = Image.getInstance(spareLogo); } catch (Exception e) { log.warn("Stamp logo unreadable: {}", e.getMessage()); }
-        }
-        return decoratorFor(tpl, DOCUMENTS, title, number + " v" + version, logo, Map.of("version", version, "effective", effective));
+    public PdfTemplateDecorator documentDecorator(PdfTemplate design, String title, String number, String version, String effective, HeaderLogo logo) {
+        PdfTemplate tpl = new PdfTemplate();
+        tpl.setModule(DOCUMENTS);
+        copy(design, tpl);
+        tpl.setLogoPosition(logo.position());
+        tpl.setLogoHeight(logo.height());
+        Image image = null;
+        try {
+            image = logo.picture() != null ? Image.getInstance(logo.picture()) : logoOf(sharedLogo());
+        } catch (Exception e) { log.warn("Company logo unreadable: {}", e.getMessage()); }
+        return decoratorFor(tpl, DOCUMENTS, title, number + " v" + version, image, Map.of("version", version, "effective", effective));
     }
 
-    /** Name of the company, and the colour of the lines in the design of DMS documents. */
+    /** The design of DMS documents: their own, or the shared one. */
     @Transactional(readOnly = true)
-    public String accentColor() { return resolve(DOCUMENTS).getAccentColor(); }
+    public PdfTemplate documentDesign() {
+        return ownDocumentDesign().filter(t -> Boolean.TRUE.equals(t.getEnabled())).orElseGet(this::sharedDocumentDesign);
+    }
+
+    /** The own design of DMS documents, also while it is switched off. */
+    @Transactional(readOnly = true)
+    public Optional<PdfTemplate> ownDocumentDesign() { return repo.findByModuleAndIsDeletedFalse(DOCUMENTS); }
+
+    /** The design for all documents. The stamp of the DMS already says who printed a page and when, so the footer doesn't. */
+    @Transactional(readOnly = true)
+    public PdfTemplate sharedDocumentDesign() {
+        PdfTemplate tpl = new PdfTemplate();
+        tpl.setModule(DOCUMENTS);
+        copy(resolve("COMMON"), tpl);
+        tpl.setFooterLeft(withoutPrinter(tpl.getFooterLeft()));
+        tpl.setFooterCenter(withoutPrinter(tpl.getFooterCenter()));
+        tpl.setFooterRight(withoutPrinter(tpl.getFooterRight()));
+        return tpl;
+    }
+
+    private static String withoutPrinter(String text) { return text != null && text.contains("{user}") ? null : text; }
+
+    /** @param design header, footer, page numbers and colour; null goes back to the shared design and keeps the own one for later */
+    @Transactional
+    public void saveDocumentDesign(PdfTemplate design) {
+        Optional<PdfTemplate> own = ownDocumentDesign();
+        if (design == null) {
+            own.ifPresent(t -> { t.setEnabled(false); repo.save(t); });
+            return;
+        }
+        PdfTemplate t = new PdfTemplate();
+        copy(own.orElseGet(() -> resolve("COMMON")), t);
+        if (own.isEmpty()) t.setLogoData(null);
+        t.setModule(DOCUMENTS);
+        t.setEnabled(true);
+        t.setHeaderLeft(design.getHeaderLeft()); t.setHeaderCenter(design.getHeaderCenter()); t.setHeaderRight(design.getHeaderRight()); t.setHeaderRule(design.getHeaderRule());
+        t.setFooterLeft(design.getFooterLeft()); t.setFooterCenter(design.getFooterCenter()); t.setFooterRight(design.getFooterRight()); t.setFooterRule(design.getFooterRule());
+        t.setPageNumberPosition(design.getPageNumberPosition()); t.setPageNumberFormat(design.getPageNumberFormat()); t.setAccentColor(design.getAccentColor());
+        save(t);
+    }
+
+    /** The logo for all documents as a data address, or null. */
+    @Transactional(readOnly = true)
+    public String sharedLogo() { return repo.findByModuleAndIsDeletedFalse("COMMON").map(PdfTemplate::getLogoData).filter(d -> !d.isBlank()).orElse(null); }
 
     public String companyName() { return tenantBranding.companyName(); }
 
@@ -198,11 +244,11 @@ public class PdfTemplateService {
 
     /** The template's logo, else the COMMON template's logo, else none. */
     private Image logoFor(PdfTemplate tpl) {
-        String data = tpl.getLogoData();
-        if (data == null || data.isBlank()) {
-            data = repo.findByModuleAndIsDeletedFalse("COMMON").map(PdfTemplate::getLogoData).orElse(null);
-        }
-        if (data == null || data.isBlank()) return null;
+        return logoOf(tpl.getLogoData() == null || tpl.getLogoData().isBlank() ? sharedLogo() : tpl.getLogoData());
+    }
+
+    private static Image logoOf(String data) {
+        if (data == null) return null;
         try { return decodeLogo(data); }
         catch (Exception e) { log.warn("PDF logo unreadable: {}", e.getMessage()); return null; }
     }

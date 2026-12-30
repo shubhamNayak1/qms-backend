@@ -4,6 +4,8 @@ import com.lowagie.text.PageSize;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.*;
 import com.qms.common.util.ZoneIds;
+import com.qms.common.exception.AppException;
+import com.qms.module.admin.pdftemplate.entity.PdfTemplate;
 import com.qms.module.admin.pdftemplate.service.PdfTemplateDecorator;
 import com.qms.module.admin.pdftemplate.service.PdfTemplateService;
 import com.qms.module.dms.copy.DmsSettings;
@@ -68,6 +70,7 @@ public class PageDesign {
     }
 
     private Designed draw(Document doc, DocumentType type, byte[] pdf, DmsSettings.Style stamp, boolean front, boolean all, boolean written) throws Exception {
+        PdfTemplate design = templates.documentDesign();
         float above = stamp.position() == DmsSettings.StampPosition.TOP ? TOP_STAMP : 0;
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PdfReader reader = new PdfReader(pdf);
@@ -78,7 +81,7 @@ public class PageDesign {
             if (front) {
                 boolean upright = first.getWidth() < first.getHeight() && first.getWidth() > 550 && first.getWidth() < 650;
                 Rectangle size = upright ? new Rectangle(first.getWidth(), first.getHeight()) : PageSize.A4;
-                PdfReader page = new PdfReader(ApprovalPage.draw(content(doc, type), size, accent(), text));
+                PdfReader page = new PdfReader(ApprovalPage.draw(content(doc, type), size, accent(design.getAccentColor()), text));
                 added = page.getNumberOfPages();
                 for (int i = 1; i <= added; i++) {
                     stamper.insertPage(i, size);
@@ -86,21 +89,47 @@ public class PageDesign {
                 }
             }
             int total = reader.getNumberOfPages(), designed = all ? total : added;
-            PdfTemplateDecorator frame = templates.documentDecorator(doc.getTitle(), doc.getDocNumber(), doc.getVersion(),
-                    doc.getEffectiveDate() == null ? "" : DAY.format(doc.getEffectiveDate()), stamp.logoBytes());
-            for (int p = 1; p <= designed; p++) {
-                Rectangle page = reader.getPageSizeWithRotation(p);
-                PdfContentByte over = stamper.getOverContent(p);
-                over.saveState();
-                float w = page.getWidth(), h = page.getHeight();
-                // The stamp has two lines at the bottom left and a QR code at the bottom right.
-                frame.paint(new PdfTemplateDecorator.Page(over, w, SIDE, w - SIDE, h - 12 - above, h - HEAD - above, 38, w - 64, p, all ? total : 0));
-                over.restoreState();
-            }
+            PdfTemplateDecorator frame = templates.documentDecorator(design, doc.getTitle(), doc.getDocNumber(), doc.getVersion(),
+                    doc.getEffectiveDate() == null ? "" : DAY.format(doc.getEffectiveDate()), logo(stamp));
+            paint(reader, stamper, frame, designed, all ? total : 0, above);
             stamper.close();
             reader.close();
             return new Designed(out.toByteArray(), designed);
         }
+    }
+
+    /** Header and footer on the first page of a sample. */
+    public Designed sample(byte[] pdf, PdfTemplate design, DmsSettings.Style stamp, String title, String number) {
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PdfReader reader = new PdfReader(pdf);
+            PdfStamper stamper = new PdfStamper(reader, out);
+            paint(reader, stamper, templates.documentDecorator(design, title, number, "1.0", DAY.format(LocalDate.now()), logo(stamp)),
+                    1, reader.getNumberOfPages(), stamp.position() == DmsSettings.StampPosition.TOP ? TOP_STAMP : 0);
+            stamper.close();
+            reader.close();
+            return new Designed(out.toByteArray(), 1);
+        } catch (AppException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw AppException.badRequest("The header and footer can't be drawn: " + ex.getMessage());
+        }
+    }
+
+    /** @param total number of pages, or 0 for no page numbers */
+    private static void paint(PdfReader reader, PdfStamper stamper, PdfTemplateDecorator frame, int pages, int total, float above) throws Exception {
+        for (int p = 1; p <= pages; p++) {
+            Rectangle page = reader.getPageSizeWithRotation(p);
+            PdfContentByte over = stamper.getOverContent(p);
+            over.saveState();
+            float w = page.getWidth(), h = page.getHeight();
+            // The stamp has two lines at the bottom left and a QR code at the bottom right.
+            frame.paint(new PdfTemplateDecorator.Page(over, w, SIDE, w - SIDE, h - 12 - above, h - HEAD - above, 38, w - 64, p, total));
+            over.restoreState();
+        }
+    }
+
+    private static PdfTemplateService.HeaderLogo logo(DmsSettings.Style style) {
+        return new PdfTemplateService.HeaderLogo(style.logoBytes(), style.logoPosition() == DmsSettings.LogoPosition.NONE ? "NONE" : "HEADER_" + style.logoPosition(), style.logoHeight());
     }
 
     // ─── Making room ──────────────────────────────────────────
@@ -166,8 +195,7 @@ public class PageDesign {
 
     // ─── What the approval page says ──────────────────────────
 
-    private Color accent() {
-        String c = templates.accentColor();
+    private static Color accent(String c) {
         try { return Color.decode(c == null || c.isBlank() ? "#1F4E79" : c); } catch (NumberFormatException ex) { return new Color(31, 78, 121); }
     }
 

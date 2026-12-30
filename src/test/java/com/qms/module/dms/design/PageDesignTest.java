@@ -32,7 +32,7 @@ class PageDesignTest {
     private final DocumentApprovalRepository approvals = mock(DocumentApprovalRepository.class);
     private final PageDesign design = new PageDesign(templates, types, approvals, mock(UserRepository.class));
     private final DocumentType type = DocumentType.builder().code("SOP").name("Procedure").build();
-    private final DmsSettings.Style style = new DmsSettings().view().style();
+    private final DmsSettings.Style style = new DmsSettings().look().style();
     private final Document doc = Document.builder().docNumber("SOP-1").version("1.0").title("Cleaning").category("SOP").authorName("writer").build();
 
     @BeforeEach
@@ -40,8 +40,9 @@ class PageDesignTest {
         when(types.of(any())).thenReturn(type);
         when(templates.companyName()).thenReturn("Company");
         PdfTemplate t = PdfTemplate.builder().module("DOCUMENTS").headerLeft("{company}").headerRight("{record}").footerLeft("FOOT").build();
-        when(templates.documentDecorator(any(), any(), any(), any(), any())).thenAnswer(i -> new PdfTemplateDecorator(t, null,
-                Map.of("company", "HEAD", "record", i.getArgument(1) + " v" + i.getArgument(2)), false, "me", "now"));
+        when(templates.documentDesign()).thenReturn(t);
+        when(templates.documentDecorator(any(), any(), any(), any(), any(), any())).thenAnswer(i -> new PdfTemplateDecorator(t, null,
+                Map.of("company", "HEAD", "record", i.getArgument(2) + " v" + i.getArgument(3)), false, "me", "now"));
     }
 
     @Test

@@ -99,7 +99,7 @@ public class AuditLog {
     private Long entityId;
 
     /** Human-readable description, e.g. "User john.doe was deactivated". */
-    @Column(name = "description", length = 500)
+    @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
     // ── Before / After ─────────────────────────────────────
