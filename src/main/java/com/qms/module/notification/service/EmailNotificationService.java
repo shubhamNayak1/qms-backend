@@ -31,7 +31,7 @@ import java.util.Map;
  *      enabled=FALSE opts the user out; missing row defaults to enabled.
  *   2. Renders the template via {@link EmailTemplateService} (block #17).
  *   3. Dispatches via the auto-wired {@link EmailSender} (SMTP when
- *      configured, Console otherwise).
+ *      configured; skipped otherwise).
  *   4. Writes an audit row to {@code qms_email_delivery_log} on every
  *      attempt — SENT / FAILED / SKIPPED_*.
  *
@@ -67,6 +67,10 @@ public class EmailNotificationService {
         if (recipient == null || recipient.getEmail() == null || recipient.getEmail().isBlank()) {
             return logRow(templateCode, recipient, null,
                     Outcome.SKIPPED_NO_RECIPIENT, null, sender.transport());
+        }
+        if (!sender.available()) {
+            return logRow(templateCode, recipient, null,
+                    Outcome.SKIPPED_NO_SERVER, null, sender.transport());
         }
         if (isOptedOut(recipient.getId(), templateCode)) {
             return logRow(templateCode, recipient, null,

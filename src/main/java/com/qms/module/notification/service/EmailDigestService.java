@@ -106,6 +106,7 @@ public class EmailDigestService {
 
     @Transactional
     protected void flushCadence(Frequency cadence) {
+        if (!sender.available()) return;   // what is queued waits for a mail server
         List<UserDigestPref> users = prefRepo.findAllByFrequency(cadence);
         if (users.isEmpty()) return;
         log.info("Digest flush {} — {} user(s)", cadence, users.size());

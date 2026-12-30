@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * Real SMTP transport using Spring's JavaMailSender. Active when
  * {@code qms.email.smtp.host} is configured; otherwise
- * {@link ConsoleEmailSender} wins via @ConditionalOnMissingBean.
+ * {@link NoEmailSender} wins via @ConditionalOnMissingBean.
  *
  * Sends multipart/alternative (HTML + plain text) when both bodies
  * are supplied so recipient-side clients that strip HTML still get a
