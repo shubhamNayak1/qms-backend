@@ -20,7 +20,8 @@ public final class CopyDtos {
                         @Min(value = 1, message = "Issue at least 1 copy") @Max(value = 25, message = "Issue at most 25 copies at once") Integer quantity,
                         @NotNull(message = "Say who gets the copy or where it goes") Keeper keeper,
                         @NotBlank(message = "Write why the copy is issued") @Size(max = 1000) String reason,
-                        LocalDate expiresOn, Long requestId) {}
+                        LocalDate expiresOn, Long requestId,
+                        @Size(max = 500, message = "The statement can have up to 500 characters") String statement) {}
 
     public record Replace(@NotNull(message = "Choose what happened to the old copy") CopyStatus outcome,
                           @NotBlank(message = "Write why the copy is replaced") @Size(max = 1000) String reason) {}
@@ -44,7 +45,7 @@ public final class CopyDtos {
                        String issuedByName, LocalDateTime issuedAt, LocalDateTime receivedAt,
                        LocalDateTime recalledAt, String recallReason, LocalDate returnBy, boolean overdue,
                        LocalDateTime closedAt, String closedByName, String closingNote,
-                       String replaces, String replacedBy, Set<String> actions) {}
+                       String replaces, String replacedBy, String statement, Set<String> actions) {}
 
     public record Request(Long id, Long documentId, String docNumber, String version, String title, DocumentStatus documentStatus,
                           Integer quantity, String department, String location, String reason, CopyRequest.Status status,

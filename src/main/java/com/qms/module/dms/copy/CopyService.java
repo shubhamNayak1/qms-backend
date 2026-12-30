@@ -9,6 +9,7 @@ import com.qms.module.audit.annotation.Audited;
 import com.qms.module.audit.context.AuditContext;
 import com.qms.module.audit.context.AuditContextHolder;
 import com.qms.module.dms.access.*;
+import com.qms.module.dms.design.Receipt;
 import com.qms.module.dms.entity.Document;
 import com.qms.module.dms.entity.DocumentDownloadLog;
 import com.qms.module.dms.enums.DocumentCopyType;
@@ -52,6 +53,7 @@ public class CopyService {
     private final DmsAccess                     permissions;
     private final DmsPeople                     people;
     private final DocumentFiles                 files;
+    private final Receipt                       receipts;
     private final ApplicationEventPublisher     events;
 
     /** @param file null when the copy is electronic: its keeper opens it in the DMS */
@@ -67,13 +69,19 @@ public class CopyService {
         if (!doc.isEffective()) throw AppException.badRequest("Copies can only be issued of an effective document.");
         if (!DocumentFiles.isPdf(doc)) throw AppException.badRequest("Only PDF documents can be stamped.");
         if (req.type() == DocumentCopyType.MASTER) permissions.require(DmsAction.DOWNLOAD_ORIGINAL);
+        boolean certified = req.type() == DocumentCopyType.CERTIFIED;
+        if (certified) {
+            permissions.require(DmsAction.CERTIFY);
+            if (blankToNull(req.statement()) == null) throw AppException.badRequest("Write what you certify.");
+        }
         LocalDate today = today();
         if (req.type() == DocumentCopyType.REFERENCE && req.expiresOn() == null) throw AppException.badRequest("Enter the last day of the reference copy.");
         if (req.expiresOn() != null && !req.expiresOn().isAfter(today)) throw AppException.badRequest("The last day must be in the future.");
         DocumentCopy.Medium medium = req.medium() == null ? DocumentCopy.Medium.PRINTED : req.medium();
         int quantity = req.quantity() == null ? 1 : req.quantity();
         DocumentCopy base = DocumentCopy.builder().documentId(doc.getId()).docNumber(doc.getDocNumber()).version(doc.getVersion())
-                .type(req.type()).medium(medium).reason(req.reason().trim()).expiresOn(req.expiresOn()).build();
+                .type(req.type()).medium(medium).reason(req.reason().trim()).expiresOn(req.expiresOn())
+                .statement(certified ? req.statement().trim() : null).sourceChecksum(certified ? doc.getSha256Checksum() : null).build();
         setKeeper(base, req.keeper());
         if (medium == DocumentCopy.Medium.ELECTRONIC) {
             if (base.getCustodianId() == null) throw AppException.badRequest("An electronic copy goes to a user of the DMS. Choose the person.");
@@ -96,6 +104,7 @@ public class CopyService {
         if (!old.getStatus().open()) throw closed(old);
         Document doc = readable(old.getDocumentId());
         if (!doc.isEffective()) throw AppException.badRequest("Version " + old.getVersion() + " is no longer effective. Close this copy and issue one of the current version.");
+        if (old.getType() == DocumentCopyType.CERTIFIED) permissions.require(DmsAction.CERTIFY);
         if (old.getExpiresOn() != null && !old.getExpiresOn().isAfter(today())) throw AppException.badRequest("The time of this copy is over. Issue a new one.");
         finish(old, req.outcome(), req.reason());
         DocumentCopy next = create(old.toBuilder().id(null).receivedAt(null).recalledAt(null).recallReason(null).returnBy(null)
@@ -188,7 +197,8 @@ public class CopyService {
     /** Recalls every copy in use of a version, for example because a new one is effective. Returns how many. */
     @Transactional
     public int recallAll(Document doc, String reason) {
-        List<DocumentCopy> out = copies.findByDocumentIdAndStatusIn(doc.getId(), Set.of(CopyStatus.ISSUED));
+        List<DocumentCopy> out = copies.findByDocumentIdAndStatusIn(doc.getId(), Set.of(CopyStatus.ISSUED)).stream()
+                .filter(c -> c.getType() != DocumentCopyType.CERTIFIED).toList();   // it certifies this version, whatever comes later
         pull(out, reason, null);
         return out.size();
     }
@@ -280,6 +290,55 @@ public class CopyService {
         DocumentCopy c = find(copyId);
         if (!isKeeper(c)) requireRegister();
         return history.findByCopyIdOrderByAtAscIdAsc(copyId);
+    }
+
+    /** A paper to sign for a step in the life of a copy: handed out, handed over, returned, destroyed … */
+    @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.DOCUMENT, entityType = "Document", captureNewValue = false, captureOldValue = false)
+    @Transactional
+    public Issued receipt(Long copyId, Long stepId) {
+        DocumentCopy c = find(copyId);
+        List<CopyEvent> steps = historyOf(copyId);
+        int at = java.util.stream.IntStream.range(0, steps.size()).filter(i -> steps.get(i).getId().equals(stepId)).findFirst()
+                .orElseThrow(() -> AppException.notFound("Step", stepId));
+        CopyEvent e = steps.get(at);
+        if (!RECEIPTS.containsKey(e.getAction())) throw AppException.badRequest("There is no receipt for this step.");
+        // The keeper confirms in the application, until the copy goes to somebody else.
+        CopyEvent received = steps.stream().skip(at + 1).takeWhile(s -> !Set.of("TRANSFERRED", "REPLACED").contains(s.getAction()))
+                .filter(s -> s.getAction().equals("RECEIVED")).findFirst().orElse(null);
+        boolean moved = steps.stream().skip(at + 1).anyMatch(s -> s.getAction().equals("TRANSFERRED"));
+        String place = e.getPlace() != null ? e.getPlace() : moved ? null : c.place();
+        Document doc = documents.findById(c.getDocumentId()).orElseThrow(() -> AppException.notFound("Document", c.getDocumentId()));
+
+        List<String[]> facts = new ArrayList<>();
+        fact(facts, "Copy number", c.getCopyNumber());
+        fact(facts, "Type", c.getType().label() + (c.getMedium() == DocumentCopy.Medium.PRINTED ? ", printed" : ", electronic"));
+        fact(facts, "Document", c.getDocNumber() + ", version " + c.getVersion());
+        fact(facts, "Title", isKeeper(c) || access.canSeeTitle(doc) ? doc.getTitle() : "Protected document");
+        fact(facts, "Keeper and place", place);
+        fact(facts, e.getAction().equals("TRANSFERRED") ? "Handed over" : e.getAction().equals("ISSUED") ? "Reason" : "Remark", e.getNote());
+        fact(facts, "Valid until", c.getExpiresOn() == null ? null : DAY.format(c.getExpiresOn()));
+
+        Receipt.Line by = new Receipt.Line(e.getAction().equals("ISSUED") ? "Issued by" : "Recorded by", receipts.name(e.getByName()), TIME.format(e.getAt()));
+        Receipt.Line got = received != null ? new Receipt.Line("Received by", receipts.name(received.getByName()), TIME.format(received.getAt())) : new Receipt.Line("Received by", " ", "");
+        List<Receipt.Line> lines = switch (e.getAction()) {
+            case "ISSUED"      -> List.of(by, got);
+            case "TRANSFERRED" -> List.of(new Receipt.Line("Handed over by", " ", ""), got, by);
+            case "RETURNED"    -> List.of(new Receipt.Line("Returned by", " ", ""), new Receipt.Line("Taken back by", " ", ""), by);
+            case "DESTROYED"   -> List.of(new Receipt.Line("Destroyed by", " ", ""), new Receipt.Line("Witness", " ", ""), by);
+            default            -> List.of(by);
+        };
+        byte[] paper = receipts.draw(RECEIPTS.get(e.getAction()), c.getCopyNumber(), facts, null, lines, "Names with a time were signed in electronically. Empty lines are signed on paper: name, signature and date.");
+        audit(doc.getId(), RECEIPTS.get(e.getAction()) + " printed: " + c.getCopyNumber());
+        return new Issued(paper, c.getCopyNumber().replace('/', '_') + "_" + e.getAction().toLowerCase(Locale.ROOT) + ".pdf");
+    }
+
+    private static final Map<String, String> RECEIPTS = Map.of("ISSUED", "Copy issue receipt", "TRANSFERRED", "Copy handover record", "RETURNED", "Copy return receipt",
+            "DESTROYED", "Copy destruction record", "LOST", "Lost copy record", "VOID", "Void copy record");
+    private static final java.time.format.DateTimeFormatter DAY = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
+    private static final java.time.format.DateTimeFormatter TIME = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy HH:mm", Locale.ENGLISH);
+
+    private static void fact(List<String[]> to, String label, String value) {
+        if (value != null && !value.isBlank()) to.add(new String[]{label, value});
     }
 
     public CopyDtos.Counts counts() {
@@ -430,7 +489,7 @@ public class CopyService {
         if (isKeeper(c) && inUse && c.getMedium() == DocumentCopy.Medium.ELECTRONIC) can.add("open");
         if (isKeeper(c) && inUse && c.getReceivedAt() == null) can.add("receive");
         if (manage && inUse) can.addAll(List.of("transfer", "recall"));
-        if (manage && doc != null && doc.isEffective()) can.add("replace");
+        if (manage && doc != null && doc.isEffective() && (c.getType() != DocumentCopyType.CERTIFIED || permissions.has(DmsAction.CERTIFY))) can.add("replace");
         if (manage || (isKeeper(c) && !inUse)) can.add("close");
         return can;
     }
@@ -445,7 +504,7 @@ public class CopyService {
                 c.getClosedAt(), c.getClosedByName(), c.getClosingNote(),
                 c.getReplacesId() == null ? null : copies.findById(c.getReplacesId()).map(DocumentCopy::getCopyNumber).orElse(null),
                 c.getStatus().open() ? null : copies.findFirstByReplacesId(c.getId()).map(DocumentCopy::getCopyNumber).orElse(null),
-                actions(c, doc));
+                c.getStatement(), actions(c, doc));
     }
 
     private CopyDtos.Request response(CopyRequest r) {
@@ -457,7 +516,7 @@ public class CopyService {
     }
 
     private void record(DocumentCopy c, String action, String note) {
-        history.save(CopyEvent.builder().copyId(c.getId()).action(action).note(note).byId(myId()).byName(myName()).at(ZoneIds.nowApp()).build());
+        history.save(CopyEvent.builder().copyId(c.getId()).action(action).note(note).place(blankToNull(c.place())).byId(myId()).byName(myName()).at(ZoneIds.nowApp()).build());
     }
 
     /** Tells the keeper, or the person who issued the copy when its keeper is only a name. */

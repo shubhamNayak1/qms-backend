@@ -24,6 +24,8 @@ public enum DmsAction {
     EMERGENCY("Emergency Release"),
     /** Issue, replace, transfer, recall and close copies. */
     ISSUE_COPY("Manage Document Copies"),
+    /** Issue certified true copies, together with ISSUE_COPY. */
+    CERTIFY("Certify True Copies"),
     ARCHIVE_DOWNLOAD("Download Old Versions"),
     /** Move closed versions to the archive and back; place and lift legal holds. */
     RETENTION("Archive and Legal Hold"),

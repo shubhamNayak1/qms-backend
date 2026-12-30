@@ -215,6 +215,10 @@ public class Document extends BaseEntity {
     @Column(name = "effective_date")
     private LocalDate effectiveDate;
 
+    /** Approvals this version needs, fixed when it was submitted. */
+    @Column(name = "approvers_needed")
+    private Integer approversNeeded;
+
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
 

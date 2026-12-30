@@ -36,7 +36,8 @@ public class DocumentTypeService {
                        @Max(value = 120, message = "The review interval is at most 120 months") Integer reviewMonths,
                        Boolean external, Boolean changeRequest,
                        @Min(value = 1, message = "Keep documents for at least 1 year") @Max(value = 100, message = "Enter at most 100 years") Integer retentionYears, VersionScheme versionScheme,
-                       Boolean approvalPage, Boolean pageDesign, @Size(max = 4000, message = "The headings can have up to 4000 characters") String outline) {}
+                       Boolean approvalPage, Boolean pageDesign, @Size(max = 4000, message = "The headings can have up to 4000 characters") String outline,
+                       @Min(value = 1, message = "At least 1 person must approve") @Max(value = 10, message = "At most 10 people can be needed") Integer approversNeeded, Boolean inOrder) {}
 
     public List<View> all() { return types.findAllByOrderByNameAsc().stream().map(DocumentTypeService::view).toList(); }
 
@@ -82,6 +83,8 @@ public class DocumentTypeService {
         t.setReviewDays(v.reviewDays());
         t.setApprovalDays(v.approvalDays());
         t.setReviewMonths(v.reviewMonths());
+        if (v.approversNeeded() != null) t.setApproversNeeded(v.approversNeeded());
+        if (v.inOrder() != null) t.setInOrder(v.inOrder());
         if (v.external() != null) t.setExternal(v.external());
         if (v.changeRequest() != null) t.setChangeRequest(v.changeRequest());
         if (v.versionScheme() != null) t.setVersionScheme(v.versionScheme());
@@ -103,6 +106,6 @@ public class DocumentTypeService {
     private static View view(DocumentType t) {
         return new View(t.getCode(), t.getName(), t.getActive(), new java.util.LinkedHashSet<>(t.required()), t.getReviewStep(),
                 t.getReviewDays(), t.getApprovalDays(), t.getReviewMonths(), t.getExternal(), t.getChangeRequest(), t.getRetentionYears(), t.scheme(),
-                t.getApprovalPage(), t.getPageDesign(), t.getOutline());
+                t.getApprovalPage(), t.getPageDesign(), t.getOutline(), t.getApproversNeeded(), t.getInOrder());
     }
 }

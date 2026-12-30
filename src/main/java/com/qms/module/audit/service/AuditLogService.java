@@ -1,6 +1,7 @@
 package com.qms.module.audit.service;
 
 import com.qms.common.enums.AuditAction;
+import com.qms.common.util.ZoneIds;
 import com.qms.common.enums.AuditModule;
 import com.qms.common.enums.AuditOutcome;
 import com.qms.common.exception.AppException;
@@ -128,7 +129,7 @@ public class AuditLogService {
 
     @Transactional(readOnly = true)
     public PageResponse<AuditLogResponse> search(AuditSearchRequest req) {
-        Specification<AuditLog> spec = AuditLogSpecification.filter(req.getUserId(),req.getUsername(),req.getAction(),req.getModule(),req.getEntityType(),req.getEntityId(),req.getOutcome(),req.getIpAddress(),req.getFrom(),req.getTo());
+        Specification<AuditLog> spec = AuditLogSpecification.filter(req.getUserId(),req.getUsername(),req.getAction(),req.getModule(),req.getEntityType(),req.getEntityId(),req.getOutcome(),req.getIpAddress(),ZoneIds.toServer(req.getFrom()),ZoneIds.toServer(req.getTo()));
         // 2026-09-21 — reverted M4 (2026-06-27) to newest-first for the
         // Audit Trail listing. The per-record "Status History" block on
         // each QMS record still reads chronologically top-to-bottom (a
@@ -166,7 +167,7 @@ public class AuditLogService {
         Specification<AuditLog> spec = AuditLogSpecification.filter(
                 req.getUserId(), req.getUsername(), req.getAction(), req.getModule(),
                 req.getEntityType(), req.getEntityId(), req.getOutcome(),
-                req.getIpAddress(), req.getFrom(), req.getTo());
+                req.getIpAddress(), ZoneIds.toServer(req.getFrom()), ZoneIds.toServer(req.getTo()));
         final int CAP = 50_000;
         var page = auditLogRepository.findAll(spec,
                 PageRequest.of(0, CAP, Sort.by("timestamp").descending().and(Sort.by("id").descending())));
@@ -175,7 +176,7 @@ public class AuditLogService {
         sb.append("id,timestamp,username,userId,action,module,entityType,entityId,outcome,ipAddress,sessionId,description\n");
         for (AuditLog l : page.getContent()) {
             sb.append(l.getId()).append(',')
-              .append(csv(l.getTimestamp())).append(',')
+              .append(csv(ZoneIds.atSite(l.getTimestamp()))).append(',')
               .append(csv(l.getUsername())).append(',')
               .append(l.getUserId() == null ? "" : l.getUserId()).append(',')
               .append(csv(l.getAction())).append(',')
@@ -346,7 +347,7 @@ public class AuditLogService {
                 .sessionId(log.getSessionId())
                 .signatureReason(log.getSignatureReason())
                 .signatureMeaning(log.getSignatureMeaning())
-                .timestamp(log.getTimestamp())
+                .timestamp(ZoneIds.atSite(log.getTimestamp()))
                 .durationMs(log.getDurationMs())
                 .build();
     }

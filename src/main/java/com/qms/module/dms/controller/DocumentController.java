@@ -275,7 +275,7 @@ public class DocumentController {
             @PathVariable Long id,
             @Valid @RequestBody ObsoleteRequest request) {
         return ApiResponse.ok("Request to retire the document sent", changeService.raise(
-                new ChangeDtos.Raise(ChangeRequest.Kind.RETIRE, id, null, request.getReason(), null)));
+                new ChangeDtos.Raise(ChangeRequest.Kind.RETIRE, id, null, request.getReason(), null, null, null), null));
     }
 
     @PostMapping("/{id}/emergency")

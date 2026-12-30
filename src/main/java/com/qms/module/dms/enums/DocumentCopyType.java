@@ -6,7 +6,9 @@ public enum DocumentCopyType {
     REFERENCE("Reference copy", "RC"),
     DISPLAY("Display copy", "DC"),
     /** A tracked print of the approved original. */
-    MASTER("Master copy", "MC");
+    MASTER("Master copy", "MC"),
+    /** Compared with the original by a person who signs for it. */
+    CERTIFIED("Certified true copy", "TC");
 
     private final String label, prefix;
 

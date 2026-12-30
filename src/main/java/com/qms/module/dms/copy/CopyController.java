@@ -51,6 +51,10 @@ public class CopyController {
     @GetMapping("/copies/{id}/history")
     public ResponseEntity<ApiResponse<List<CopyEvent>>> history(@PathVariable Long id) { return ApiResponse.ok(service.historyOf(id)); }
 
+    @GetMapping("/copies/{id}/receipt/{stepId}")
+    @Operation(summary = "Receipt to print and sign for one step of a copy")
+    public ResponseEntity<byte[]> receipt(@PathVariable Long id, @PathVariable Long stepId) { return pdf(service.receipt(id, stepId)); }
+
     @GetMapping("/copies/{id}/file")
     @Operation(summary = "An electronic copy, for its keeper")
     public ResponseEntity<byte[]> open(@PathVariable Long id) { return pdf(service.open(id)); }

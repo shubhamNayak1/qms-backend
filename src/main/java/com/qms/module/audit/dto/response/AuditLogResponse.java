@@ -7,7 +7,6 @@ import com.qms.common.enums.AuditOutcome;
 import lombok.Builder;
 import lombok.Data;
 
-import java.time.LocalDateTime;
 
 @Data
 @Builder
@@ -58,6 +57,6 @@ public class AuditLogResponse {
     private String      signatureMeaning;
 
     // ── Timing ───────────────────────────────────────────────
-    private LocalDateTime timestamp;
+    private java.time.OffsetDateTime timestamp;
     private Long          durationMs;
 }

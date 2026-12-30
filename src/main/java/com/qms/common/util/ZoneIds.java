@@ -37,6 +37,16 @@ public class ZoneIds {
         return APP_ZONE;
     }
 
+    /** A time at the site as the server's own clock shows it, for rows written with LocalDateTime.now(). */
+    public static LocalDateTime toServer(LocalDateTime atSite) {
+        return atSite == null ? null : atSite.atZone(APP_ZONE).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+    }
+
+    /** The reverse: a row written with LocalDateTime.now(), at the site and with its offset. */
+    public static java.time.OffsetDateTime atSite(LocalDateTime onServer) {
+        return onServer == null ? null : onServer.atZone(ZoneId.systemDefault()).withZoneSameInstant(APP_ZONE).toOffsetDateTime();
+    }
+
     /** Zone-aware wall-clock now — safe for cron bodies and reminders. */
     public static LocalDateTime nowApp() {
         return LocalDateTime.now(APP_ZONE);

@@ -120,6 +120,9 @@ public class DocumentResponse {
 
     private com.qms.module.dms.enums.ApprovalStep step;   // while under review
     private LocalDate     stepDueOn;
+    private boolean       inOrder;             // approvers decide one after another, in the order of the list
+    private Integer       approversNeeded;     // so many people must approve
+    private Integer       approvalsGiven;      // in the current round
     private boolean       reviewStep;          // this type is reviewed before it is approved
     private List<String>  missingDetails;      // mandatory for the type and still empty
     private String        publisher;

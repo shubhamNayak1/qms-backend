@@ -25,17 +25,23 @@ public class ChangeRules {
 
     private final ChangeRequestRepository   requests;
     private final ChangeItemRepository      items;
+    private final ChangeStepRepository      steps;
     private final DmsPeople                 people;
     private final ApplicationEventPublisher events;
 
     static DmsAction decider(Kind kind) { return kind == Kind.RETIRE ? DmsAction.OBSOLETE : DmsAction.CHANGE; }
 
+    /** Everyone who may decide, except the person who asked. */
+    private Set<Long> deciders(Kind kind, Long requester) {
+        return people.allowedTo(decider(kind)).stream().map(User::getId).filter(id -> !id.equals(requester)).collect(Collectors.toSet());
+    }
+
     public ChangeRequest raise(Kind kind, Document doc, String title, String reason, LocalDate wantedBy) {
         if (wantedBy != null && wantedBy.isBefore(LocalDate.now(ZoneIds.app()))) throw AppException.badRequest("The date it is needed by is in the past.");
-        if (kind == Kind.RETIRE && requests.findByDocNumberOrderByIdDesc(doc.getDocNumber()).stream().anyMatch(r -> r.getKind() == kind && r.getStatus() == Status.OPEN)) {
+        if (kind == Kind.RETIRE && requests.findByDocNumberOrderByIdDesc(doc.getDocNumber()).stream().anyMatch(r -> r.getKind() == kind && r.undecided())) {
             throw AppException.badRequest("Someone already asked to retire this document. The request waits for a decision.");
         }
-        Set<Long> deciders = people.allowedTo(decider(kind)).stream().map(User::getId).filter(id -> !id.equals(Me.id())).collect(Collectors.toSet());
+        Set<Long> deciders = deciders(kind, Me.id());
         if (deciders.isEmpty()) {
             throw AppException.badRequest("Nobody else has the permission \"" + decider(kind).label() + "\", so nobody could decide this. Ask an admin to give it to someone.");
         }
@@ -43,9 +49,30 @@ public class ChangeRules {
                 .docNumber(doc == null ? null : doc.getDocNumber()).title(title).reason(reason.trim()).wantedBy(wantedBy)
                 .requestedById(Me.id()).requestedByName(Me.name()).requestedAt(ZoneIds.nowApp()).build());
         if (kind != Kind.RETIRE) AREAS.forEach(a -> items.save(ChangeItem.builder().requestId(r.getId()).area(a).build()));
+        step(r, "ASKED", null);
         tell(r, "Document change to decide", r.getRequestedByName() + (kind == Kind.NEW ? " asks for a new document."
                 : kind == Kind.CHANGE ? " asks to change a document." : " asks to retire a document."), r.getReason(), deciders);
         return r;
+    }
+
+    void step(ChangeRequest r, String action, String note) {
+        steps.save(ChangeStep.builder().requestId(r.getId()).action(action).note(note).byId(Me.id()).byName(Me.name()).at(ZoneIds.nowApp()).build());
+    }
+
+    void tellDeciders(ChangeRequest r, String message, String note) {
+        tell(r, "Document change to decide", message, note, deciders(r.getKind(), r.getRequestedById()));
+    }
+
+    /** Called daily: the date a request was put off to has come. */
+    @org.springframework.transaction.annotation.Transactional
+    public void resumeDeferred() {
+        for (ChangeRequest r : requests.findByStatusAndDeferredUntilLessThanEqual(Status.DEFERRED, LocalDate.now(ZoneIds.app()))) {
+            r.setStatus(Status.OPEN);
+            r.setDeferredUntil(null);
+            requests.save(r);
+            step(r, "RESUMED", null);
+            tellDeciders(r, "A request that was put off waits for a decision again.", r.getReason());
+        }
     }
 
     private String nextNumber() {
@@ -102,6 +129,7 @@ public class ChangeRules {
         r.setClosedByName(Me.name());
         r.setClosingNote(note);
         requests.save(r);
+        step(r, status.name(), note);
         tell(r, status == Status.DONE ? "Change done" : "Change request cancelled", status == Status.DONE ? "The change you asked for is done." : "A change request was cancelled.",
                 note, Set.of(r.getRequestedById()));
     }

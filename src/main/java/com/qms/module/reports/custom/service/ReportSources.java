@@ -260,7 +260,7 @@ public class ReportSources {
                 SELECT d.owner_id AS _owner_id, d.author_id AS _author_id, d.access_level AS _access_level, c.custodian_id AS _custodian_id,
                        c.copy_number, c.doc_number, c.version, d.title, INITCAP(d.status) AS document_status,
                        CASE c.type WHEN 'CONTROLLED' THEN 'Controlled copy' WHEN 'REFERENCE' THEN 'Reference copy'
-                                   WHEN 'DISPLAY' THEN 'Display copy' ELSE 'Master copy' END AS copy_type,
+                                   WHEN 'DISPLAY' THEN 'Display copy' WHEN 'CERTIFIED' THEN 'Certified true copy' ELSE 'Master copy' END AS copy_type,
                        INITCAP(c.medium) AS medium,
                        CASE c.status WHEN 'ISSUED' THEN 'In use' ELSE INITCAP(c.status) END AS status,
                        CASE WHEN c.status IN ('ISSUED', 'RECALLED') THEN 'Yes' ELSE 'No' END AS outstanding,
@@ -285,7 +285,10 @@ public class ReportSources {
                 """
                 SELECT r.requested_by_id AS _requested_by_id,
                        EXISTS (SELECT 1 FROM dms_documents x WHERE x.doc_number = r.doc_number AND x.access_level = 'TOP_SECRET') AS _secret, r.number, CASE r.kind WHEN 'NEW' THEN 'New document' WHEN 'CHANGE' THEN 'Change' ELSE 'Retire' END AS kind,
-                       CASE r.status WHEN 'OPEN' THEN 'Waiting for decision' WHEN 'ACCEPTED' THEN 'In work' ELSE INITCAP(r.status) END AS status,
+                       CASE r.status WHEN 'OPEN' THEN 'Waiting for decision' WHEN 'INFO' THEN 'More information needed' WHEN 'DEFERRED' THEN 'Put off' WHEN 'ACCEPTED' THEN 'In work' ELSE INITCAP(r.status) END AS status,
+                       CASE r.category WHEN 'PROCESS' THEN 'Process change' WHEN 'REGULATORY' THEN 'Regulatory update' WHEN 'REVIEW' THEN 'Periodic review finding'
+                                       WHEN 'ADMINISTRATIVE' THEN 'Administrative update' ELSE INITCAP(r.category) END AS category,
+                       CASE WHEN r.urgent THEN 'Yes' ELSE 'No' END AS urgent, r.deferred_until,
                        r.doc_number, r.title, r.reason, r.wanted_by, r.requested_by_name, r.requested_at, r.decided_by_name, r.decided_at, r.decision_note,
                        (r.decided_at::date - r.requested_at::date) AS days_to_decide, d.version AS carried_out_by,
                        (SELECT COUNT(*) FROM dms_change_items i WHERE i.request_id = r.id AND i.affected AND i.done_at IS NULL) AS open_actions,
@@ -293,7 +296,7 @@ public class ReportSources {
                        r.closed_at, r.closed_by_name, r.closing_note
                   FROM dms_change_requests r
                   LEFT JOIN dms_documents d ON d.id = r.document_id""",
-                cols(t("number", "Request number"), p("kind", "Kind"), p("status", "Status"), t("doc_number", "Document number"), t("title", "Title"), t("reason", "Reason"),
+                cols(t("number", "Request number"), p("kind", "Kind"), p("status", "Status"), p("category", "Category"), p("urgent", "Urgent"), d("deferred_until", "Put off until"), t("doc_number", "Document number"), t("title", "Title"), t("reason", "Reason"),
                      d("wanted_by", "Needed by"), t("requested_by_name", "Asked by"), d("requested_at", "Asked on"), t("decided_by_name", "Decided by"),
                      d("decided_at", "Decided on"), t("decision_note", "Decision note"), n("days_to_decide", "Days to decision"), t("carried_out_by", "New version"),
                      n("open_actions", "Open actions"), n("overdue_actions", "Overdue actions"), d("closed_at", "Closed on"), t("closed_by_name", "Closed by"), t("closing_note", "Closing remark")),

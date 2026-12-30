@@ -58,6 +58,7 @@ class DocumentLifecycleTest {
     private final DocumentTypeService types = mock(DocumentTypeService.class);
     private final DocumentType type = DocumentType.builder().code("SOP").name("SOP").build();
     private final com.qms.module.dms.change.ChangeRules changes = mock(com.qms.module.dms.change.ChangeRules.class);
+    private final com.qms.module.dms.relation.Dependents dependents = mock(com.qms.module.dms.relation.Dependents.class);
     private DocumentService service;
 
     @BeforeEach
@@ -68,7 +69,7 @@ class DocumentLifecycleTest {
                 workflow, mock(AuditValueSerializer.class), files, copies, settings,
                 mock(ArchivedDownloadLogRepository.class), reviews, mock(DocumentNumberService.class),
                 access, permissions, people, types, changes, mock(com.qms.module.dms.reading.ReadingService.class), mock(com.qms.module.dms.text.DocumentTextService.class),
-                mock(com.qms.module.dms.retention.RetentionService.class), mock(com.qms.module.dms.personal.FavouriteRepository.class), event -> events.add((DocumentEvent) event));
+                mock(com.qms.module.dms.retention.RetentionService.class), mock(com.qms.module.dms.personal.FavouriteRepository.class), dependents, event -> events.add((DocumentEvent) event));
         when(permissions.has(any())).thenReturn(true);
         when(permissions.mayWork(any())).thenCallRealMethod();
         doCallRealMethod().when(permissions).require(any(DmsAction[].class));
@@ -616,7 +617,7 @@ class DocumentLifecycleTest {
         assertThat(List.of(r.getOriginalFilename(), r.getSourceFilename())).containsExactly("a.pdf", "a.docx");
         assertThat(r.isNeedsPdf()).isFalse();
         when(validator.validateAndDetectMimeType(any())).thenReturn("application/pdf");
-        assertThatThrownBy(() -> service.upload(file("a.pdf"), file("b.pdf"), upload("Other"))).hasMessageContaining("a PDF already");
+        assertThatThrownBy(() -> service.upload(file("a.pdf"), file("b.pdf"), upload("SOP"))).hasMessageContaining("a PDF already");
     }
 
     @Test
@@ -654,5 +655,55 @@ class DocumentLifecycleTest {
         assertThat(service.downloadArchived(w.getId(), "Inspection", null).getHeaders().getContentDisposition().getFilename()).isEqualTo("OBSOLETE_a.docx");
         when(files.closed(eq(d), any())).thenThrow(com.qms.common.exception.AppException.badRequest("locked"));
         assertThat(service.downloadArchived(d.getId(), "Inspection", null).getHeaders().getContentDisposition().getFilename()).isEqualTo("SUPERSEDED_a.pdf");
+    }
+
+    @Test
+    void approversOneAfterAnotherAreAskedInTheirOrder() {
+        type.setInOrder(true);
+        long id = doc("1.0", DocumentStatus.DRAFT).getId();
+        assertThatThrownBy(() -> service.submit(id, to())).hasMessageContaining("in the order");
+        service.submit(id, to(SECOND, APPROVER));
+        as(APPROVER);
+        assertThatThrownBy(() -> service.approve(id, new ApprovalRequest())).hasMessageContaining("not your turn");
+        as(SECOND);
+        service.approve(id, new ApprovalRequest());
+        assertThat(db.get(0).getStatus()).isEqualTo(DocumentStatus.UNDER_REVIEW);
+        assertThat(events).anySatisfy(e -> { assertThat(e.kind()).isEqualTo(DocumentEvent.Kind.ASKED_TO_APPROVE); assertThat(e.people()).containsExactly(APPROVER); });
+        as(APPROVER);
+        service.approve(id, new ApprovalRequest());
+        assertThat(db.get(0).getStatus()).isEqualTo(DocumentStatus.APPROVED);
+    }
+
+    @Test
+    void theOrderCanBeChangedWhileInReview() {
+        type.setInOrder(true);
+        long id = doc("1.0", DocumentStatus.DRAFT).getId();
+        service.submit(id, to(SECOND, APPROVER));
+        events.clear();
+        service.changeApprovers(id, to(APPROVER, SECOND));
+        assertThat(events).singleElement().satisfies(e -> assertThat(e.people()).containsExactly(APPROVER));
+        as(APPROVER);
+        service.approve(id, new ApprovalRequest());
+    }
+
+    @Test
+    void aTypeCanNeedSeveralApprovals() {
+        type.setApproversNeeded(2);
+        long id = doc("1.0", DocumentStatus.DRAFT).getId();
+        assertThatThrownBy(() -> service.submit(id, to(SECOND))).hasMessageContaining("at least 2");
+        service.submit(id, to());
+        as(APPROVER);
+        service.approve(id, new ApprovalRequest());
+        assertThat(db.get(0).getStatus()).isEqualTo(DocumentStatus.UNDER_REVIEW);
+        type.setApproversNeeded(1);   // a later setting does not change what this version needs
+        assertThatThrownBy(() -> service.approve(id, new ApprovalRequest())).hasMessageContaining("already");
+        as(SECOND);
+        service.approve(id, new ApprovalRequest());
+        assertThat(db.get(0).getStatus()).isEqualTo(DocumentStatus.APPROVED);
+        type.setApproversNeeded(3);
+        as(AUTHOR);
+        db.clear();
+        long other = doc("1.0", DocumentStatus.DRAFT).getId();
+        assertThatThrownBy(() -> service.submit(other, to())).hasMessageContaining("needs 3 approvals");
     }
 }

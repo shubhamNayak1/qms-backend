@@ -37,6 +37,10 @@ public class DocumentCopy {
     @Column(name = "reason")         private String reason;
     @Column(name = "expires_on")     private LocalDate expiresOn;
 
+    /** What was certified, and the checksum of the file it was compared with. Only for certified true copies. */
+    @Column(name = "statement",       updatable = false) private String statement;
+    @Column(name = "source_checksum", updatable = false) private String sourceChecksum;
+
     @Column(name = "issued_by_id",   updatable = false) private Long issuedById;
     @Column(name = "issued_by_name", nullable = false, updatable = false) private String issuedByName;
     @Column(name = "issued_at",      nullable = false, updatable = false) private LocalDateTime issuedAt;

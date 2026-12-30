@@ -22,11 +22,16 @@ public class RelationController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<Map<String, Object>>> of(@PathVariable Long id) {
-        return ApiResponse.ok(Map.of("mayAdd", service.mayRelate(id), "relations", service.of(id)));
+        return ApiResponse.ok(Map.of("mayAdd", service.mayRelate(id), "relations", service.of(id), "mayCheck", service.mayCheck(id), "checks", service.checksOf(id)));
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<List<RelationService.View>>> add(@PathVariable Long id, @Valid @RequestBody RelationService.Add body) { return ApiResponse.ok("Relation added", service.add(id, body)); }
+
+    @PostMapping("/checks/{checkId}")
+    public ResponseEntity<ApiResponse<List<RelationService.CheckView>>> check(@PathVariable Long id, @PathVariable Long checkId, @Valid @RequestBody RelationService.Checked body) {
+        return ApiResponse.ok("Check saved", service.check(id, checkId, body));
+    }
 
     @PostMapping("/{relationId}/end")
     public ResponseEntity<ApiResponse<List<RelationService.View>>> end(@PathVariable Long id, @PathVariable Long relationId, @Valid @RequestBody ReasonRequest body) {

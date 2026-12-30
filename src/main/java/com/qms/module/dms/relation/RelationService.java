@@ -1,5 +1,10 @@
 package com.qms.module.dms.relation;
 
+import java.time.LocalDateTime;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
+import com.qms.module.dms.change.ChangeRules;
+import com.qms.module.dms.change.ChangeRequest;
 import com.qms.common.enums.AuditAction;
 import com.qms.common.enums.AuditModule;
 import com.qms.common.exception.AppException;
@@ -30,6 +35,8 @@ public class RelationService {
     private final DocumentRepository         documents;
     private final DocumentAccessService      access;
     private final DmsAccess                  permissions;
+    private final RelationCheckRepository    checks;
+    private final ChangeRules                changes;
 
     public record Add(@NotNull(message = "Choose the document") Long otherId, @NotNull(message = "Choose the relation") Kind kind) {}
 
@@ -49,6 +56,46 @@ public class RelationService {
             return other == null ? new View(r.getId(), r.getKind(), incoming, null, number, "Protected document", null, null, mayWork)
                     : new View(r.getId(), r.getKind(), incoming, other.getId(), number, other.getTitle(), other.getVersion(), other.getStatus().name(), mayWork);
         }).toList();
+    }
+
+    /** @param what happened to the other document, for example "version 2.0 is effective" */
+    public record CheckView(Long id, String otherNumber, Long otherId, String what, LocalDateTime since, Boolean changeNeeded, String note, String checkedByName, LocalDateTime checkedAt) {}
+
+    public record Checked(@NotNull(message = "Say whether this document must change") Boolean changeNeeded,
+                          @NotBlank(message = "Write what you checked") @Size(max = 1000) String note) {}
+
+    /** Times a document this one depends on changed, newest first. */
+    public List<CheckView> checksOf(Long documentId) {
+        return checks.findByDocNumberOrderByIdDesc(readable(documentId).getDocNumber()).stream().map(c -> new CheckView(c.getId(), c.getOtherNumber(),
+                documents.findAllVersionsByDocNumber(c.getOtherNumber()).stream().filter(access::canRead).min(Comparator.comparing(d -> !d.isEffective())).map(Document::getId).orElse(null),
+                c.getWhat(), c.getSince(), c.getChangeNeeded(), c.getNote(), c.getCheckedByName(), c.getCheckedAt())).toList();
+    }
+
+    public boolean mayCheck(Long documentId) { return mayCheck(readable(documentId)); }
+
+    private boolean mayCheck(Document d) { return !d.isTerminal() && (Objects.equals(Me.id(), d.getOwnerId()) || permissions.mayWork(d)); }
+
+    /** The owner looked at the change of the other document. Needing a change raises a request. */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0, captureNewValue = false)
+    @Transactional
+    public List<CheckView> check(Long documentId, Long checkId, Checked req) {
+        Document doc = readable(documentId);
+        if (!mayCheck(doc)) throw DmsAccess.missing(DmsAction.UPDATE);
+        RelationCheck c = checks.findById(checkId).filter(x -> x.getDocNumber().equals(doc.getDocNumber())).orElseThrow(() -> AppException.notFound("Check", checkId));
+        if (c.getCheckedAt() != null) throw AppException.badRequest("This was already checked by " + c.getCheckedByName() + ".");
+        String request = "";
+        if (req.changeNeeded() && doc.isEffective()) {
+            ChangeRequest r = changes.raise(ChangeRequest.Kind.CHANGE, doc, doc.getTitle(), c.getOtherNumber() + ", " + c.getWhat() + ": " + req.note().trim(), null);
+            r.setCategory(ChangeRequest.Category.OTHER);
+            request = ". Request " + r.getNumber() + " raised";
+        }
+        c.setChangeNeeded(req.changeNeeded());
+        c.setNote(req.note().trim());
+        c.setCheckedByName(Me.name());
+        c.setCheckedAt(ZoneIds.nowApp());
+        checks.saveAndFlush(c);
+        audit(documentId, "Checked after a change of " + c.getOtherNumber() + " (" + c.getWhat() + "): " + (req.changeNeeded() ? "change needed" : "no change needed") + ". " + req.note().trim() + request);
+        return checksOf(documentId);
     }
 
     public boolean mayRelate(Long documentId) { return mayWork(readable(documentId)); }
@@ -87,6 +134,13 @@ public class RelationService {
         r.setEndedByName(Me.name());
         r.setEndReason(reason.trim());
         relations.saveAndFlush(r);
+        checks.findFirstByRelationIdAndCheckedAtIsNull(r.getId()).ifPresent(c -> {
+            c.setChangeNeeded(false);
+            c.setNote("Relation ended: " + (reason.trim().length() > 900 ? reason.trim().substring(0, 900) : reason.trim()));
+            c.setCheckedByName(Me.name());
+            c.setCheckedAt(ZoneIds.nowApp());
+            checks.save(c);
+        });
         audit(documentId, "Relation ended: " + r.getDocNumber() + " " + label(r.getKind()) + " " + r.getOtherNumber() + ". Reason: " + reason.trim());
         return of(documentId);
     }

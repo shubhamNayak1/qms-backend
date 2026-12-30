@@ -60,7 +60,7 @@ class CopyServiceTest {
         when(permissions.has(any())).thenReturn(true);
         doCallRealMethod().when(permissions).require(any(DmsAction[].class));
         service = new CopyService(copies, mock(CopyEventRepository.class), mock(CopyRequestRepository.class), settings, documents,
-                mock(DocumentDownloadLogRepository.class), access, permissions, people, files, e -> events.add((DocumentEvent) e));
+                mock(DocumentDownloadLogRepository.class), access, permissions, people, files, mock(com.qms.module.dms.design.Receipt.class), e -> events.add((DocumentEvent) e));
         as(QA);
     }
 
@@ -76,7 +76,7 @@ class CopyServiceTest {
     }
 
     private void issue(int quantity) {
-        service.issue(10L, new CopyDtos.Issue(DocumentCopyType.CONTROLLED, null, quantity, new CopyDtos.Keeper(KEEPER, null, "Production", "Line 2"), "Needed at the line", null, null));
+        service.issue(10L, new CopyDtos.Issue(DocumentCopyType.CONTROLLED, null, quantity, new CopyDtos.Keeper(KEEPER, null, "Production", "Line 2"), "Needed at the line", null, null, null));
     }
 
     @Test
@@ -129,12 +129,25 @@ class CopyServiceTest {
     @Test
     void whatACopyNeeds() {
         CopyDtos.Keeper place = new CopyDtos.Keeper(null, null, null, "Lab"), nobody = new CopyDtos.Keeper(null, " ", null, null);
-        assertThatThrownBy(() -> service.issue(10L, new CopyDtos.Issue(DocumentCopyType.CONTROLLED, null, 1, nobody, "x", null, null))).hasMessageContaining("who gets the copy");
-        assertThatThrownBy(() -> service.issue(10L, new CopyDtos.Issue(DocumentCopyType.REFERENCE, null, 1, place, "x", null, null))).hasMessageContaining("last day");
-        assertThatThrownBy(() -> service.issue(10L, new CopyDtos.Issue(DocumentCopyType.REFERENCE, null, 1, place, "x", LocalDate.now().minusDays(1), null))).hasMessageContaining("future");
-        assertThatThrownBy(() -> service.issue(10L, new CopyDtos.Issue(DocumentCopyType.CONTROLLED, DocumentCopy.Medium.ELECTRONIC, 1, place, "x", null, null))).hasMessageContaining("Choose the person");
+        assertThatThrownBy(() -> service.issue(10L, new CopyDtos.Issue(DocumentCopyType.CONTROLLED, null, 1, nobody, "x", null, null, null))).hasMessageContaining("who gets the copy");
+        assertThatThrownBy(() -> service.issue(10L, new CopyDtos.Issue(DocumentCopyType.REFERENCE, null, 1, place, "x", null, null, null))).hasMessageContaining("last day");
+        assertThatThrownBy(() -> service.issue(10L, new CopyDtos.Issue(DocumentCopyType.REFERENCE, null, 1, place, "x", LocalDate.now().minusDays(1), null, null))).hasMessageContaining("future");
+        assertThatThrownBy(() -> service.issue(10L, new CopyDtos.Issue(DocumentCopyType.CONTROLLED, DocumentCopy.Medium.ELECTRONIC, 1, place, "x", null, null, null))).hasMessageContaining("Choose the person");
         doc.setStatus(DocumentStatus.SUPERSEDED);
         assertThatThrownBy(() -> issue(1)).hasMessageContaining("effective");
         assertThat(db).isEmpty();
+    }
+
+    @Test
+    void aCertifiedCopyNeedsItsPermissionAndStatementAndIsNotRecalled() {
+        java.util.function.Function<String, CopyDtos.Issue> certified = text -> new CopyDtos.Issue(DocumentCopyType.CERTIFIED, null, 1, new CopyDtos.Keeper(null, "Authority", null, null), "Inspection", null, null, text);
+        assertThatThrownBy(() -> service.issue(10L, certified.apply(" "))).hasMessageContaining("what you certify");
+        when(permissions.has(DmsAction.CERTIFY)).thenReturn(false);
+        assertThatThrownBy(() -> service.issue(10L, certified.apply("True copy"))).hasMessageContaining("Certify True Copies");
+        when(permissions.has(DmsAction.CERTIFY)).thenReturn(true);
+        doc.setSha256Checksum("abc");
+        service.issue(10L, certified.apply("True copy"));
+        assertThat(db).singleElement().satisfies(c -> { assertThat(c.getCopyNumber()).isEqualTo("SOP-1/TC-001"); assertThat(c.getSourceChecksum()).isEqualTo("abc"); });
+        assertThat(service.recallAll(doc, "Version 2.0 is effective")).isZero();
     }
 }

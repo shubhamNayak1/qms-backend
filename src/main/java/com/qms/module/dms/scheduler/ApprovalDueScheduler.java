@@ -46,7 +46,7 @@ public class ApprovalDueScheduler {
                         "Due " + d.getStepDueOn()));
             } else if (late >= ESCALATE_AFTER && (late - ESCALATE_AFTER) % 7 == 0) {
                 d.setStepToldOn(today);
-                List<DocumentApproval> waiting = DocumentWorkflowService.pendingOf(d);
+                List<DocumentApproval> waiting = DocumentWorkflowService.askedNow(d);
                 Set<Long> to = waiting.stream().map(a -> people.findActive(a.getApproverId()).map(User::getReportingManagerId).orElse(null))
                         .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
                 if (d.getAuthorId() != null) to.add(d.getAuthorId());
