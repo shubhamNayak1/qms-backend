@@ -8,6 +8,7 @@ import com.qms.module.dms.repository.DocumentRepository;
 import com.qms.module.dms.service.DocumentAccessService;
 import com.qms.module.dms.service.DocumentFiles;
 import com.qms.module.dms.type.DocumentTypeService;
+import com.qms.module.dms.written.WrittenTexts;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ public class DocumentTextService {
     private final DocumentAccessService  access;
     private final DmsAccess              permissions;
     private final DocumentTypeService    types;
+    private final WrittenTexts           written;
 
     /** @param kind SAME, ADDED, REMOVED or GAP (lines left out, their number in {@code text}) */
     public record Line(String kind, String text) {}
@@ -42,12 +44,16 @@ public class DocumentTextService {
         Document doc = documents.findById(documentId).orElseThrow(() -> AppException.notFound("Document", documentId));
         TextReader.Result r;
         if (!doc.hasFile()) r = new TextReader.Result("", "Version " + doc.getVersion() + " has no file.");
+        else if (Boolean.TRUE.equals(doc.getWritten())) r = new TextReader.Result(written.plain(documentId), null);
         else try { r = TextReader.read(files.original(doc), doc.getMimeType()); } catch (RuntimeException ex) {
             log.warn("File of document {} could not be opened: {}", documentId, ex.getMessage());
             r = new TextReader.Result("", "The file could not be opened.");
         }
         return texts.save(new DocumentText(documentId, r.text(), r.note(), ZoneIds.nowApp()));
     }
+
+    /** Headings without text, in a document written here. */
+    public List<String> emptySections(Document doc) { return Boolean.TRUE.equals(doc.getWritten()) ? written.empty(doc.getId()) : List.of(); }
 
     /** Documents whose file holds words that begin like these; null when nothing was asked. */
     @Transactional(readOnly = true)

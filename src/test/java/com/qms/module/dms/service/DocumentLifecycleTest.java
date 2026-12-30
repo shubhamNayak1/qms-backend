@@ -100,7 +100,7 @@ class DocumentLifecycleTest {
         when(validator.validateAndDetectMimeType(any())).thenReturn("application/pdf");
         when(storage.retrieve(any())).thenAnswer(i -> new ByteArrayInputStream(new byte[]{1}));
         when(settings.current()).thenReturn(rules);
-        when(files.original(any())).thenReturn("original".getBytes());
+        when(files.unmarked(any())).thenReturn("original".getBytes());
         when(files.marked(any(), any())).thenReturn("marked".getBytes());
         as(AUTHOR);
     }

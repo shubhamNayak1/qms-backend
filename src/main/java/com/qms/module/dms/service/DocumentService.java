@@ -299,7 +299,11 @@ public class DocumentService {
         }
         DocumentType type = types.of(doc.getCategory());
         res.setReviewStep(Boolean.TRUE.equals(type.getReviewStep()));
-        if (doc.isDraft()) res.setMissingDetails(type.missingIn(doc));
+        if (doc.isDraft()) {
+            List<String> missing = new java.util.ArrayList<>(type.missingIn(doc));
+            texts.emptySections(doc).forEach(s -> missing.add("the text of “" + s + "”"));
+            res.setMissingDetails(missing);
+        }
         if (!doc.isTerminal() && !doc.isEffective()) res.setReleaseProblem(changes.releaseProblem(doc));
         res.setApprovers(DocumentWorkflowService.pendingOf(doc).stream()
                 .map(a -> new PersonResponse(a.getApproverId(), a.getApproverName(), null, null)).toList());
@@ -428,6 +432,7 @@ public class DocumentService {
         checkDetails(null, doc.getReviewDate(), doc.getExpiryDate(), doc.getAccessLevel(), doc.getDepartment());
         DocumentType type = types.of(doc.getCategory());
         requireDetails(doc, type);
+        requireText(doc);
         List<User> reviewers = List.of();
         if (Boolean.TRUE.equals(type.getReviewStep())) {
             reviewers = chosen(doc, DmsAction.CHECK, req.getReviewerIds());
@@ -544,6 +549,7 @@ public class DocumentService {
         permissions.require(DmsAction.EMERGENCY);
         if (DocumentWorkflowService.isAuthor(doc, Me.id(), Me.name())) throw AppException.badRequest("You uploaded this version, so someone else must release it.");
         requireDetails(doc, types.of(doc.getCategory()));
+        requireText(doc);
         LocalDate checkBy = req.checkBy() != null ? req.checkBy() : today().plusDays(5);
         if (checkBy.isBefore(today()) || checkBy.isAfter(today().plusDays(30))) throw AppException.badRequest("The approval must follow within 30 days.");
         if (doc.getExpiryDate() != null && !doc.getExpiryDate().isAfter(today())) throw AppException.badRequest("This version has already expired.");
@@ -759,7 +765,7 @@ public class DocumentService {
         Long me = extractUserId(currentAuth());
         boolean work = mayWork(doc);
         switch (doc.getStatus()) {
-            case DRAFT -> { if (work) can.addAll(List.of("edit", "submit", "withdraw")); emergency(doc, me, can); }
+            case DRAFT -> { if (work) can.addAll(List.of("edit", "submit", "withdraw")); if (work && Boolean.TRUE.equals(doc.getWritten())) can.add("write"); emergency(doc, me, can); }
             case UNDER_REVIEW -> {
                 if (permissions.has(stepAction(doc)) && DocumentWorkflowService.isAsked(doc, people.actingFor(me))) {
                     if (!DocumentWorkflowService.isAuthor(doc, me, currentUsername())
@@ -835,6 +841,12 @@ public class DocumentService {
         if (!missing.isEmpty()) throw AppException.badRequest("This document type also needs: " + String.join(", ", missing) + ".");
     }
 
+    /** A written document goes to review without empty sections. */
+    private void requireText(Document doc) {
+        List<String> empty = texts.emptySections(doc);
+        if (!empty.isEmpty()) throw AppException.badRequest("These sections are empty: " + String.join(", ", empty) + ". Write them, or take them out.");
+    }
+
     private void refuseSimilar(String title, String checksum) {
         documentRepository.findSimilar(title.trim().toLowerCase(java.util.Locale.ROOT), checksum == null ? "-" : checksum).stream().findFirst().ifPresent(d -> {
             throw AppException.conflict((checksum != null && checksum.equals(d.getSha256Checksum()) ? "This file is already in the DMS" : "A document with this title already exists")
@@ -888,7 +900,7 @@ public class DocumentService {
         }
 
         boolean mark = pdf && (view || kind != DocumentDownloadLog.Kind.ORIGINAL && (doc.isEffective() || !mayWork(doc)));
-        byte[] bytes = mark ? files.marked(doc, currentUsername()) : files.original(doc);
+        byte[] bytes = mark ? files.marked(doc, currentUsername()) : files.unmarked(doc);
         DocumentDownloadLog.Kind given = view || print ? kind : mark ? DocumentDownloadLog.Kind.MARKED : DocumentDownloadLog.Kind.ORIGINAL;
         AuditContextHolder.set(AuditContext.builder().description(switch (given) {
             case VIEW -> "Read on screen: ";
@@ -957,7 +969,7 @@ public class DocumentService {
                 doc.getDocNumber(), doc.getVersion(), doc.getStatus(),
                 auth != null ? auth.getName() : "ANON", reason);
 
-        return DocumentFiles.answer(files.original(doc), doc.getOriginalFilename(), doc.getMimeType(), false, new HttpHeaders());
+        return DocumentFiles.answer(files.unmarked(doc), doc.getOriginalFilename(), doc.getMimeType(), false, new HttpHeaders());
     }
 
     /** The signed-in person confirms they have read and understood the version they downloaded. */
@@ -1148,7 +1160,7 @@ public class DocumentService {
                 .site(doc.getSite()).process(doc.getProcess()).riskLevel(doc.getRiskLevel())
                 .retentionCategory(doc.getRetentionCategory())
                 .closedOn(doc.getClosedOn()).retainUntil(doc.getRetainUntil()).archivedAt(doc.getArchivedAt()).archivedByName(doc.getArchivedByName())
-                .paperLocation(doc.getPaperLocation()).hasFile(doc.hasFile())
+                .paperLocation(doc.getPaperLocation()).hasFile(doc.hasFile()).written(Boolean.TRUE.equals(doc.getWritten()))
                 .publisher(doc.getPublisher()).edition(doc.getEdition()).sourceLink(doc.getSourceLink())
                 .temporary(Boolean.TRUE.equals(doc.getTemporary()))
                 .emergencyReason(doc.getEmergencyReason()).emergencyByName(doc.getEmergencyByName())

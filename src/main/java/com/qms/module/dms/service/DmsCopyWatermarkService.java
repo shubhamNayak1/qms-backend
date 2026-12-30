@@ -24,7 +24,10 @@ public class DmsCopyWatermarkService {
 
     private static final float QR = 46;
 
-    public byte[] stamp(byte[] pdf, Mark mark, DmsSettings.Style style) {
+    public byte[] stamp(byte[] pdf, Mark mark, DmsSettings.Style style) { return stamp(pdf, mark, style, 0); }
+
+    /** @param withLogo so many pages at the front already show the logo of the PDF template */
+    public byte[] stamp(byte[] pdf, Mark mark, DmsSettings.Style style, int withLogo) {
         boolean top = style.position() == DmsSettings.StampPosition.TOP;
         float largest = switch (style.size()) { case SMALL -> top ? 12 : 26; case MEDIUM -> top ? 17 : 36; case LARGE -> top ? 24 : 46; };
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -49,7 +52,7 @@ public class DmsCopyWatermarkService {
                 over.showTextAligned(Element.ALIGN_CENTER, mark.banner(), (page.getLeft() + page.getRight()) / 2f,
                         top ? page.getTop() - 10 - largest * 0.75f : (page.getTop() + page.getBottom()) / 2f, top ? 0 : 45);
                 over.endText();
-                if (logo != null) {
+                if (logo != null && p > withLogo) {
                     over.setGState(opacity(1f));
                     logo.setAbsolutePosition(page.getLeft() + 24, page.getTop() - 8 - logo.getScaledHeight());
                     over.addImage(logo);

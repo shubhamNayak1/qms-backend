@@ -21,7 +21,7 @@ import java.util.Locale;
 public final class TextReader {
 
     /** Enough for several hundred pages; longer texts are cut there. */
-    static final int MAX = 600_000;
+    public static final int MAX = 600_000;
 
     private TextReader() {}
 

@@ -51,12 +51,33 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
     @Override
     public void onOpenDocument(PdfWriter writer, Document doc) {
         try {
-            regular = BaseFont.createFont(BaseFont.HELVETICA, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
-            bold = BaseFont.createFont(BaseFont.HELVETICA_BOLD, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
+            loadFonts();
         } catch (Exception e) {
             log.warn("PDF template fonts failed: {}", e.getMessage());
         }
         total = writer.getDirectContent().createTemplate(40, 12);
+    }
+
+    private void loadFonts() throws Exception {
+        regular = BaseFont.createFont(BaseFont.HELVETICA, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
+        bold = BaseFont.createFont(BaseFont.HELVETICA_BOLD, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
+    }
+
+    /**
+     * Where header and footer go on one page.
+     *
+     * @param total number of pages, {@link #LATER} to fill it in when the document closes, or 0 for no page number
+     */
+    public record Page(PdfContentByte canvas, float width, float left, float right, float headTop, float bodyTop,
+                       float footBase, float footRight, int number, int total) {}
+
+    private static final int LATER = -1;
+
+    /** Header and footer on a page of a PDF that is already there; no watermark. */
+    public void paint(Page page) throws Exception {
+        if (regular == null) loadFonts();
+        drawHeader(page);
+        drawFooter(page);
     }
 
     @Override
@@ -64,8 +85,11 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
         if (regular == null) return;
         try {
             drawWatermark(writer, doc);
-            drawHeader(writer, doc);
-            drawFooter(writer, doc);
+            float w = doc.getPageSize().getWidth(), right = w - doc.rightMargin();
+            Page page = new Page(writer.getDirectContent(), w, doc.leftMargin(), right, doc.getPageSize().getHeight() - 12, doc.top(),
+                    Math.max(14, Math.min(22, doc.bottom() - 18)), right, writer.getPageNumber(), LATER);
+            drawHeader(page);
+            drawFooter(page);
         } catch (Exception e) {
             log.warn("PDF template decoration failed on page {}: {}", writer.getPageNumber(), e.getMessage());
         }
@@ -84,12 +108,10 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
 
     // ── Header ────────────────────────────────────────────────────────────
 
-    private void drawHeader(PdfWriter writer, Document doc) throws Exception {
-        PdfContentByte cb = writer.getDirectContent();
-        float w = doc.getPageSize().getWidth(), h = doc.getPageSize().getHeight();
-        float left = doc.leftMargin(), right = w - doc.rightMargin();
-        float band = doc.topMargin();                       // space above the body
-        float top = h - 12;
+    private void drawHeader(Page page) throws Exception {
+        PdfContentByte cb = page.canvas();
+        float w = page.width(), left = page.left(), right = page.right(), top = page.headTop();
+        float band = top + 12 - page.bodyTop();             // space above the body
 
         String pos = nz(tpl.getLogoPosition(), "NONE");
         boolean hasLogo = logo != null && pos.startsWith("HEADER");
@@ -116,23 +138,21 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
         boolean logoCentre = "HEADER_CENTER".equals(pos) && hasLogo;
         boolean centreUsed = logoCentre || !blank(c);
         float slot = (right - left) / (centreUsed ? 3f : 2f) - 8;      // each slot keeps to its share
-        text(cb, bold, 8.5f, l, false, Element.ALIGN_LEFT, lx, baseline, slot - (lx - left), writer);
-        if (!logoCentre) text(cb, bold, 8.5f, c, false, Element.ALIGN_CENTER, w / 2f, baseline, slot, writer);
-        text(cb, regular, 8.5f, r, pn != null, Element.ALIGN_RIGHT, rx, baseline, slot - (right - rx), writer);
+        text(cb, bold, 8.5f, l, false, Element.ALIGN_LEFT, lx, baseline, slot - (lx - left), page);
+        if (!logoCentre) text(cb, bold, 8.5f, c, false, Element.ALIGN_CENTER, w / 2f, baseline, slot, page);
+        text(cb, regular, 8.5f, r, pn != null, Element.ALIGN_RIGHT, rx, baseline, slot - (right - rx), page);
 
         if (Boolean.TRUE.equals(tpl.getHeaderRule())) {
             float y = Math.min(baseline - 7, hasLogo ? top - logoH - 4 : baseline - 7);
-            rule(cb, left, right, Math.max(y, doc.top() + 4));
+            rule(cb, left, right, Math.max(y, page.bodyTop() + 4));
         }
     }
 
     // ── Footer ────────────────────────────────────────────────────────────
 
-    private void drawFooter(PdfWriter writer, Document doc) {
-        PdfContentByte cb = writer.getDirectContent();
-        float w = doc.getPageSize().getWidth();
-        float left = doc.leftMargin(), right = w - doc.rightMargin();
-        float baseline = Math.max(14, Math.min(22, doc.bottom() - 18));
+    private void drawFooter(Page page) {
+        PdfContentByte cb = page.canvas();
+        float w = page.width(), left = page.left(), right = page.footRight(), baseline = page.footBase();
 
         if (Boolean.TRUE.equals(tpl.getFooterRule())) rule(cb, left, right, baseline + 10);
 
@@ -140,9 +160,9 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
         String l = fill(tpl.getFooterLeft()), c = fill(tpl.getFooterCenter()), r = fill(tpl.getFooterRight());
         boolean centreUsed = !blank(c) || "FOOTER_CENTER".equals(pos);
         float slot = (right - left) / (centreUsed ? 3f : 2f) - 8;
-        text(cb, regular, 7.5f, l, "FOOTER_LEFT".equals(pos), Element.ALIGN_LEFT, left, baseline, slot, writer);
-        text(cb, regular, 7.5f, c, "FOOTER_CENTER".equals(pos), Element.ALIGN_CENTER, w / 2f, baseline, slot, writer);
-        text(cb, regular, 7.5f, r, "FOOTER_RIGHT".equals(pos), Element.ALIGN_RIGHT, right, baseline, slot, writer);
+        text(cb, regular, 7.5f, l, "FOOTER_LEFT".equals(pos), Element.ALIGN_LEFT, left, baseline, slot, page);
+        text(cb, regular, 7.5f, c, "FOOTER_CENTER".equals(pos), Element.ALIGN_CENTER, w / 2f, baseline, slot, page);
+        text(cb, regular, 7.5f, r, "FOOTER_RIGHT".equals(pos), Element.ALIGN_RIGHT, right, baseline, slot, page);
     }
 
     // ── Watermark ─────────────────────────────────────────────────────────
@@ -206,14 +226,16 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
      * Too-long text is first shrunk (down to 6 pt), then cut with "…".
      */
     private void text(PdfContentByte cb, BaseFont font, float size, String userText, boolean withPage,
-                      int align, float x, float y, float maxW, PdfWriter writer) {
+                      int align, float x, float y, float maxW, Page page) {
         String txt = userText == null ? "" : userText;
+        withPage = withPage && page.total() != 0;
         if (txt.isBlank() && !withPage) return;
         String pageBefore = "", pageAfter = "";
         boolean withTotal = false;
         if (withPage) {
             String num = nz(tpl.getPageNumberFormat(), "Page {n} of {total}")
-                    .replace("{n}", String.valueOf(writer.getPageNumber()));
+                    .replace("{n}", String.valueOf(page.number()));
+            if (page.total() != LATER) num = num.replace("{total}", String.valueOf(page.total()));
             int t = num.indexOf("{total}");
             if (t >= 0) {
                 withTotal = true;
