@@ -134,9 +134,8 @@ public class ChangeControlPdfReportService {
 
         // S6 — Number-of-attachments alongside the record number in the header.
         long attachmentCount = attachmentRepository
-                .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByUploadedAtAsc(
-                        QmsRecordType.CHANGE_CONTROL, cc.getId())
-                .size();
+                .countByRecordTypeAndRecordIdAndIsDeletedFalse(
+                        QmsRecordType.CHANGE_CONTROL, cc.getId());
         PdfPTable no = new PdfPTable(1);
         no.setWidthPercentage(100);
         no.addCell(cell("Change Control No. : " + safe(cc.getRecordNumber())

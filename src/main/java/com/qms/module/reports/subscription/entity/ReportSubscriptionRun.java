@@ -37,7 +37,9 @@ public class ReportSubscriptionRun extends BaseEntity {
     @Column(name = "size_bytes")  private Integer sizeBytes;
     @Column(name = "mime_type", length = 80) private String mimeType;
 
-    @Lob
+    // No @Lob: on PostgreSQL it maps byte[] to a large-object id, which a BYTEA column refuses.
+    // The list endpoint returns runs without the file; the download endpoint serves it.
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(name = "body")
     private byte[] body;
 }

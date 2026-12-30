@@ -49,7 +49,7 @@ public class QmsRecordAttachment {
     @Column(name = "size_bytes", nullable = false)
     private Long sizeBytes;
 
-    @Lob
+    // No @Lob: on PostgreSQL it maps byte[] to a large-object id, which a BYTEA column refuses.
     @Basic(fetch = FetchType.LAZY)
     @Column(name = "data", nullable = false)
     private byte[] data;

@@ -11,6 +11,18 @@ public interface QmsRecordAttachmentRepository extends JpaRepository<QmsRecordAt
 
     Optional<QmsRecordAttachment> findByIdAndIsDeletedFalse(Long id);
 
-    List<QmsRecordAttachment> findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByUploadedAtAsc(
+    /** What a list shows: everything but the file itself, which can be 10 MB a row. */
+    interface Info {
+        Long getId();
+        String getFileName();
+        String getContentType();
+        Long getSizeBytes();
+        java.time.LocalDateTime getUploadedAt();
+        String getUploadedByName();
+    }
+
+    List<Info> findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByUploadedAtAsc(
             QmsRecordType recordType, Long recordId);
+
+    long countByRecordTypeAndRecordIdAndIsDeletedFalse(QmsRecordType recordType, Long recordId);
 }

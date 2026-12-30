@@ -6,7 +6,7 @@
 #
 # Builds the jar in a throw-away checkout of <git-ref> (your working copy and
 # a locally running target/*.jar are never touched), packages Dockerfile +
-# app.jar + .ebextensions, uploads it, deploys it and waits until the
+# app.jar + .ebextensions + .platform, uploads it, deploys it and waits until the
 # environment is Ready and /actuator/health is UP.
 #
 # Settings (environment variables): EB_APP (qms-backend), EB_ENV
@@ -34,8 +34,8 @@ echo "▸ Packaging $LABEL.zip"
 mkdir "$WORK/bundle"
 cp "$WORK/src/target/qms-backend-1.0.0.jar" "$WORK/bundle/app.jar"
 cp "$WORK/src/Dockerfile" "$WORK/bundle/"
-cp -R "$WORK/src/.ebextensions" "$WORK/bundle/"
-(cd "$WORK/bundle" && zip -qr "$WORK/$LABEL.zip" Dockerfile app.jar .ebextensions)
+cp -R "$WORK/src/.ebextensions" "$WORK/src/.platform" "$WORK/bundle/"
+(cd "$WORK/bundle" && zip -qr "$WORK/$LABEL.zip" Dockerfile app.jar .ebextensions .platform)
 ls -lh "$WORK/$LABEL.zip" | awk '{print "  size " $5}'
 
 if [ "${DRY_RUN:-0}" = "1" ]; then
