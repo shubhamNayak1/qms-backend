@@ -35,7 +35,8 @@ public class DocumentTypeService {
                        @Min(value = 1, message = "The review interval is at least 1 month")
                        @Max(value = 120, message = "The review interval is at most 120 months") Integer reviewMonths,
                        Boolean external, Boolean changeRequest,
-                       @Min(value = 1, message = "Keep documents for at least 1 year") @Max(value = 100, message = "Enter at most 100 years") Integer retentionYears, VersionScheme versionScheme) {}
+                       @Min(value = 1, message = "Keep documents for at least 1 year") @Max(value = 100, message = "Enter at most 100 years") Integer retentionYears, VersionScheme versionScheme,
+                       Boolean approvalPage, Boolean pageDesign, @Size(max = 4000, message = "The headings can have up to 4000 characters") String outline) {}
 
     public List<View> all() { return types.findAllByOrderByNameAsc().stream().map(DocumentTypeService::view).toList(); }
 
@@ -84,6 +85,13 @@ public class DocumentTypeService {
         if (v.external() != null) t.setExternal(v.external());
         if (v.changeRequest() != null) t.setChangeRequest(v.changeRequest());
         if (v.versionScheme() != null) t.setVersionScheme(v.versionScheme());
+        if (v.approvalPage() != null) t.setApprovalPage(v.approvalPage());
+        if (v.pageDesign() != null) t.setPageDesign(v.pageDesign());
+        if (v.outline() != null) {
+            List<String> headings = v.outline().lines().map(String::trim).filter(l -> !l.isEmpty()).toList();
+            if (headings.size() > 60 || headings.stream().anyMatch(h -> h.length() > 200)) throw AppException.badRequest("Use up to 60 headings with up to 200 characters each.");
+            t.setOutline(headings.isEmpty() ? null : String.join("\n", headings));
+        }
         boolean keepsLonger = !java.util.Objects.equals(t.getRetentionYears(), v.retentionYears());
         t.setRetentionYears(v.retentionYears());
         if (keepsLonger) documents.keepFor(t.getCode(), v.retentionYears());
@@ -94,6 +102,7 @@ public class DocumentTypeService {
 
     private static View view(DocumentType t) {
         return new View(t.getCode(), t.getName(), t.getActive(), new java.util.LinkedHashSet<>(t.required()), t.getReviewStep(),
-                t.getReviewDays(), t.getApprovalDays(), t.getReviewMonths(), t.getExternal(), t.getChangeRequest(), t.getRetentionYears(), t.scheme());
+                t.getReviewDays(), t.getApprovalDays(), t.getReviewMonths(), t.getExternal(), t.getChangeRequest(), t.getRetentionYears(), t.scheme(),
+                t.getApprovalPage(), t.getPageDesign(), t.getOutline());
     }
 }

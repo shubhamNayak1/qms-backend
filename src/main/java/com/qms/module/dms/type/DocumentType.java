@@ -50,10 +50,20 @@ public class DocumentType {
     /** Years a closed document is kept at least. */
     @Column(name = "retention_years") private Integer retentionYears;
     @Enumerated(EnumType.STRING) @Column(name = "version_scheme", nullable = false, length = 10) @Builder.Default private VersionScheme versionScheme = VersionScheme.DECIMAL;
+    /** A page with the approvals is put in front of its PDF documents. */
+    @Column(name = "approval_page", nullable = false) @Builder.Default private Boolean approvalPage = true;
+    /** Header and footer of the PDF template go on every page of uploaded PDF files, too. */
+    @Column(name = "page_design", nullable = false) @Builder.Default private Boolean pageDesign = false;
+    /** Headings a document written in the application starts with, one per line. */
+    @Column(columnDefinition = "TEXT") private String outline;
     @Column(name = "updated_at") private LocalDateTime updatedAt;
     @Column(name = "updated_by") private String updatedBy;
 
     public VersionScheme scheme() { return versionScheme == null ? VersionScheme.DECIMAL : versionScheme; }
+
+    public List<String> headings() {
+        return outline == null ? List.of() : outline.lines().map(String::trim).filter(l -> !l.isEmpty()).toList();
+    }
 
     public List<String> required() {
         return Arrays.stream(requiredFields.split(",")).filter(FIELDS::containsKey).toList();

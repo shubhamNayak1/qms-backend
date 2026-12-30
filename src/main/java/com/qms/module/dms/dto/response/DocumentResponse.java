@@ -35,6 +35,7 @@ public class DocumentResponse {
     private String          retentionCategory;
     private String          paperLocation;      // set when there is no file
     private boolean         hasFile;
+    private boolean         written;            // in the application, not uploaded
 
     // Ownership
     private Long   ownerId;

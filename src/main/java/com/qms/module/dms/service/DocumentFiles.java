@@ -5,6 +5,7 @@ import com.qms.common.util.ZoneIds;
 import com.qms.module.dms.copy.DmsSettings;
 import com.qms.module.dms.copy.DmsSettingsRepository;
 import com.qms.module.dms.copy.DocumentCopy;
+import com.qms.module.dms.design.PageDesign;
 import com.qms.module.dms.entity.Document;
 import com.qms.module.dms.enums.DocumentCopyType;
 import com.qms.module.dms.service.DmsCopyWatermarkService.Mark;
@@ -37,6 +38,7 @@ public class DocumentFiles {
     private final FileValidator           validator;
     private final DmsCopyWatermarkService stamps;
     private final DmsSettingsRepository   settings;
+    private final PageDesign              design;
 
     @Value("${qms.email.base-url:https://qms.baserastech.com}")
     private String baseUrl;
@@ -57,15 +59,27 @@ public class DocumentFiles {
         return bytes;
     }
 
+    /** The file without a stamp. A document written here is not complete without its header, footer and approval page. */
+    public byte[] unmarked(Document doc) {
+        return Boolean.TRUE.equals(doc.getWritten()) ? design.apply(doc, original(doc), settings.current().view().style()).pdf() : original(doc);
+    }
+
     /** What an ordinary download or a look on screen gives. */
-    public byte[] marked(Document doc, String viewer) {
+    public byte[] marked(Document doc, String viewer) { return marked(doc, original(doc), viewer, link(doc)); }
+
+    /** How a text that is not saved yet will look. */
+    public byte[] preview(Document doc, byte[] pdf, String viewer) { return marked(doc, pdf, viewer, null); }
+
+    private byte[] marked(Document doc, byte[] pdf, String viewer, String link) {
         String made = title(doc);
         String by = " · " + TIME.format(ZoneIds.nowApp()) + " · " + viewer + " · ";
-        return stamps.stamp(original(doc), doc.isEffective()
+        DmsSettings.Style style = settings.current().view().style();
+        PageDesign.Designed d = design.apply(doc, pdf, style);
+        return stamps.stamp(d.pdf(), doc.isEffective()
                 ? new Mark("UNCONTROLLED COPY", Color.GRAY,
-                        List.of(made, "UNCONTROLLED COPY" + by + "Check the current version in the DMS before use"), link(doc))
+                        List.of(made, "UNCONTROLLED COPY" + by + "Check the current version in the DMS before use"), link)
                 : new Mark("NOT EFFECTIVE - DO NOT USE", new Color(176, 32, 32),
-                        List.of(made, "NOT EFFECTIVE" + by + "Only for writing and approving this version"), link(doc)), settings.current().view().style());
+                        List.of(made, "NOT EFFECTIVE" + by + "Only for writing and approving this version"), link), style, d.pages());
     }
 
     /** A page with the stamp of an ordinary download, to try the settings out. */
@@ -81,7 +95,9 @@ public class DocumentFiles {
     }
 
     /** One issued copy, with its number. */
-    public byte[] copy(Document doc, DocumentCopy c) {
+    public byte[] copy(Document doc, DocumentCopy c) { return copies(doc, List.of(c)); }
+
+    private byte[] copy(Document doc, PageDesign.Designed d, DocumentCopy c, DmsSettings.Style style) {
         String label = c.getType().label().toUpperCase(Locale.ROOT);
         String second = label + " " + c.getCopyNumber() + (c.place().isBlank() ? "" : " · " + c.place())
                 + " · issued " + DAY.format(c.getIssuedAt()) + " by " + c.getIssuedByName()
@@ -89,13 +105,15 @@ public class DocumentFiles {
         Color colour = c.getType() == DocumentCopyType.CONTROLLED || c.getType() == DocumentCopyType.MASTER
                 ? new Color(176, 32, 32) : new Color(64, 96, 160);
         String number = c.getCopyNumber().substring(c.getCopyNumber().lastIndexOf('/') + 1);
-        return stamps.stamp(original(doc), new Mark(label + " " + number, colour,
+        return stamps.stamp(d.pdf(), new Mark(label + " " + number, colour,
                 List.of(title(doc), second),
-                site() + "/dms/check?c=" + c.getCheckCode()), settings.current().view().style());
+                site() + "/dms/check?c=" + c.getCheckCode()), style, d.pages());
     }
 
     public byte[] copies(Document doc, List<DocumentCopy> copies) {
-        return stamps.join(copies.stream().map(c -> copy(doc, c)).toList());
+        DmsSettings.Style style = settings.current().view().style();
+        PageDesign.Designed d = design.apply(doc, original(doc), style);
+        return stamps.join(copies.stream().map(c -> copy(doc, d, c, style)).toList());
     }
 
     /** Leads to the page that says whether this version is still current. */

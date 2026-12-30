@@ -176,6 +176,11 @@ public class Document extends BaseEntity {
     @Column(name = "sha256_checksum", length = 64)
     private String sha256Checksum;
 
+    /** Written in the application; the file is made from the text (dms_written_texts). */
+    @Column(name = "written", nullable = false)
+    @Builder.Default
+    private Boolean written = false;
+
     /** Where the paper original is, for a document that has no file. */
     @Column(name = "paper_location", length = 300)
     private String paperLocation;

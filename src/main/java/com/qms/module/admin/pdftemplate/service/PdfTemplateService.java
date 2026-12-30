@@ -33,7 +33,7 @@ import java.util.*;
  * Admin-designed PDF templates.
  *
  * One row per area (COMMON = default for every PDF, plus CAPA, DEVIATION,
- * INCIDENT, MARKET_COMPLAINT, CHANGE_CONTROL, REPORTS, MANAGEMENT_REVIEW).
+ * INCIDENT, MARKET_COMPLAINT, CHANGE_CONTROL, DOCUMENTS, REPORTS, MANAGEMENT_REVIEW).
  * {@link #resolve(String)} returns the row for an area, falling back to
  * COMMON and then a built-in default, so PDF writers never fail on admin
  * state. {@link #decorator} gives every writer the same page furniture
@@ -44,9 +44,12 @@ import java.util.*;
 @RequiredArgsConstructor
 public class PdfTemplateService {
 
+    /** Documents of the DMS. They carry their own stamps, so the watermark is not used there. */
+    public static final String DOCUMENTS = "DOCUMENTS";
+
     /** Areas that produce PDFs, in display order. */
     public static final List<String> AREAS = List.of("COMMON", "CAPA", "DEVIATION", "INCIDENT",
-            "MARKET_COMPLAINT", "CHANGE_CONTROL", "REPORTS", "MANAGEMENT_REVIEW");
+            "MARKET_COMPLAINT", "CHANGE_CONTROL", DOCUMENTS, "REPORTS", "MANAGEMENT_REVIEW");
 
     private static final int MAX_LOGO_BYTES = 500 * 1024;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd-MMM-yyyy");
@@ -151,7 +154,33 @@ public class PdfTemplateService {
         return decoratorFor(resolve(area), area, title, record);
     }
 
+    /**
+     * Header and footer for a document of the DMS.
+     *
+     * @param spareLogo used when the PDF templates have no logo; may be null
+     */
+    @Transactional(readOnly = true)
+    public PdfTemplateDecorator documentDecorator(String title, String number, String version, String effective, byte[] spareLogo) {
+        PdfTemplate tpl = resolve(DOCUMENTS);
+        Image logo = logoFor(tpl);
+        if (logo == null && spareLogo != null) {
+            try { logo = Image.getInstance(spareLogo); } catch (Exception e) { log.warn("Stamp logo unreadable: {}", e.getMessage()); }
+        }
+        return decoratorFor(tpl, DOCUMENTS, title, number + " v" + version, logo, Map.of("version", version, "effective", effective));
+    }
+
+    /** Name of the company, and the colour of the lines in the design of DMS documents. */
+    @Transactional(readOnly = true)
+    public String accentColor() { return resolve(DOCUMENTS).getAccentColor(); }
+
+    public String companyName() { return tenantBranding.companyName(); }
+
     private PdfTemplateDecorator decoratorFor(PdfTemplate tpl, String area, String title, String record) {
+        return decoratorFor(tpl, area, title, record, logoFor(tpl),
+                DOCUMENTS.equalsIgnoreCase(area) ? Map.of("version", "1.0", "effective", DATE.format(LocalDateTime.now())) : Map.of());
+    }
+
+    private PdfTemplateDecorator decoratorFor(PdfTemplate tpl, String area, String title, String record, Image logo, Map<String, String> more) {
         String user = orgSecurity.currentUser()
                 .map(u -> u.getFullName() == null || u.getFullName().isBlank() ? u.getUsername() : u.getFullName())
                 .orElse("SYSTEM");
@@ -163,7 +192,8 @@ public class PdfTemplateService {
         tokens.put("record", record == null ? "" : record);
         tokens.put("date", DATE.format(LocalDateTime.now()));
         tokens.put("user", user);
-        return new PdfTemplateDecorator(tpl, logoFor(tpl), tokens, watermarkEnabled, viewer, STAMP.format(LocalDateTime.now()));
+        tokens.putAll(more);
+        return new PdfTemplateDecorator(tpl, logo, tokens, watermarkEnabled && !DOCUMENTS.equalsIgnoreCase(area), viewer, STAMP.format(LocalDateTime.now()));
     }
 
     /** The template's logo, else the COMMON template's logo, else none. */
@@ -196,6 +226,7 @@ public class PdfTemplateService {
             case "INCIDENT" -> "Incident";
             case "MARKET_COMPLAINT" -> "Market complaint";
             case "CHANGE_CONTROL" -> "Change control";
+            case DOCUMENTS -> "Documents (DMS)";
             case "REPORTS" -> "Reports";
             case "MANAGEMENT_REVIEW" -> "Management review";
             default -> area;
@@ -215,7 +246,7 @@ public class PdfTemplateService {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Document doc = new Document(PageSize.A4, 36, 36, 64, 48);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
-            writer.setPageEvent(decoratorFor(tpl, area, title, "CAPA-2026-0001"));
+            writer.setPageEvent(decoratorFor(tpl, area, title, DOCUMENTS.equals(area) ? "DOC-SOP-0001 v1.0" : "CAPA-2026-0001"));
             doc.open();
             Font h1 = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16, new Color(33, 33, 33));
             Font body = FontFactory.getFont(FontFactory.HELVETICA, 9, new Color(60, 60, 60));
@@ -245,7 +276,7 @@ public class PdfTemplateService {
                 t.addCell(c);
             }
             for (int i = 1; i <= 70; i++) {
-                for (String v : List.of("CAPA-2026-" + String.format("%04d", i), "Sample record " + i,
+                for (String v : List.of((DOCUMENTS.equals(area) ? "DOC-SOP-" : "CAPA-2026-") + String.format("%04d", i), "Sample record " + i,
                         i % 3 == 0 ? "Closed" : "Open", DATE.format(LocalDateTime.now().plusDays(i)))) {
                     PdfPCell c = new PdfPCell(new Phrase(v, body));
                     c.setPadding(4);
