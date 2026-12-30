@@ -5,13 +5,16 @@ package com.qms.module.notification.sender;
  *
  * Two implementations ship here:
  *   SmtpEmailSender    active when {@code qms.email.smtp.host} is set
- *   ConsoleEmailSender fallback @ConditionalOnMissingBean (local dev, demo)
+ *   NoEmailSender      otherwise: emails are skipped
  *
  * Implementations throw {@link EmailSendException} on hard failure so
  * NotificationService can record the error in {@code qms_email_delivery_log}
  * and decide whether to retry.
  */
 public interface EmailSender {
+
+    /** False while no mail server is set. Callers then skip the email. */
+    default boolean available() { return true; }
 
     /**
      * Dispatch a rendered email.
