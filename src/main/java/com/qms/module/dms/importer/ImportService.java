@@ -41,7 +41,8 @@ public class ImportService {
 
     /** The columns of the list, with what to write in them. */
     enum Column {
-        TITLE("Title", "Required."), TYPE("Type", "Required. One of the names below."), FILE("File name", "The file you add with this list, like SOP-12.pdf."),
+        TITLE("Title", "Required."), TYPE("Type", "Required. One of the names below."), FILE("File name", "The file you add with this list, like SOP-12.pdf or SOP-12.docx."),
+        PDF("PDF of the file", "When the file is Word, Excel, PowerPoint or a picture: its PDF, like SOP-12.pdf. You can also add it later, before the review."),
         PAPER("Paper location", "Instead of a file: where the paper original is kept."), DEPARTMENT("Department", "Required for restricted documents."),
         OWNER("Owner", "Username. Empty: you."), LEVEL("Access level", "Public, Restricted, Confidential or Top secret. Empty: Public."),
         CONTROLLED("Controlled", "Yes or No. Empty: Yes. Readers of a controlled document confirm that they read it."),
@@ -57,7 +58,7 @@ public class ImportService {
     /** @param problem why this row can't be taken over; null when it can, or was */
     public record Row(int line, String title, String fileName, String docNumber, String problem) {}
     public record Result(List<Row> rows, int good, int bad, List<String> unusedFiles) {}
-    private record Entry(int line, String title, String fileName, UploadRequest request, String problem) {}
+    private record Entry(int line, String title, String fileName, String pdfName, UploadRequest request, String problem) {}
 
     private final DocumentService       documents;
     private final DocumentNumberService numbers;
@@ -68,7 +69,8 @@ public class ImportService {
     /** Looks for mistakes without storing anything. */
     public Result check(MultipartFile list, Set<String> fileNames) {
         permissions.require(DmsAction.UPLOAD);
-        return result(read(list, fileNames).stream().map(e -> new Row(e.line(), e.title(), e.fileName(), null, e.problem())).toList(), fileNames);
+        List<Entry> entries = read(list, fileNames);
+        return result(entries.stream().map(e -> new Row(e.line(), e.title(), e.fileName(), null, e.problem())).toList(), fileNames, entries);
     }
 
     /** Takes over every row without a mistake, each as a draft. */
@@ -77,12 +79,14 @@ public class ImportService {
         Map<String, MultipartFile> byName = new HashMap<>();
         for (MultipartFile f : files) byName.put(key(f.getOriginalFilename()), f);
         List<Row> rows = new ArrayList<>();
-        for (Entry e : read(list, byName.keySet())) {
+        List<Entry> entries = read(list, byName.keySet());
+        for (Entry e : entries) {
             String number = null, problem = e.problem();
             if (problem == null) {
                 e.request().setAllowDuplicate(allowDuplicates);
                 try {
-                    DocumentResponse d = documents.upload(e.fileName() == null ? null : byName.get(key(e.fileName())), e.request());
+                    DocumentResponse d = documents.upload(e.fileName() == null ? null : byName.get(key(e.fileName())),
+                            e.pdfName() == null ? null : byName.get(key(e.pdfName())), e.request());
                     number = d.getDocNumber() + " v" + d.getVersion();
                 } catch (AppException ex) {
                     problem = ex.getMessage();
@@ -93,7 +97,7 @@ public class ImportService {
             }
             rows.add(new Row(e.line(), e.title(), e.fileName(), number, problem));
         }
-        return result(rows, byName.keySet());
+        return result(rows, byName.keySet(), entries);
     }
 
     /** An empty list with the right headings and a page that explains them. */
@@ -154,16 +158,20 @@ public class ImportService {
                 if (row != null) at.forEach((c, n) -> { String s = value(row.getCell(n), format); if (!s.isEmpty()) v.put(c, s); });
                 if (v.isEmpty()) continue;
                 if (out.size() == MOST) throw AppException.badRequest("A list can have up to " + MOST + " documents. Split it into several lists.");
-                String file = v.get(Column.FILE);
+                String file = v.get(Column.FILE), pdf = v.get(Column.PDF);
                 UploadRequest req = null;
                 String problem = null;
                 try {
                     req = request(v, owners, typeCodes);
-                    if (file != null && !files.contains(key(file))) throw AppException.badRequest("The file \"" + file + "\" was not added.");
-                    if (file != null && !used.add(key(file))) throw AppException.badRequest("The file \"" + file + "\" is used by another row.");
+                    for (String f : new String[]{file, pdf}) {
+                        if (f != null && !files.contains(key(f))) throw AppException.badRequest("The file \"" + f + "\" was not added.");
+                        if (f != null && !used.add(key(f))) throw AppException.badRequest("The file \"" + f + "\" is used twice.");
+                    }
+                    if (pdf != null && !key(pdf).endsWith(".pdf")) throw AppException.badRequest("\"" + pdf + "\" is no PDF.");
+                    if (pdf != null && (file == null || key(file).endsWith(".pdf"))) throw AppException.badRequest("A PDF of the file is only for Word, Excel, PowerPoint and pictures.");
                     if (req.getKeepNumber() != null && !numbers.add(key(req.getKeepNumber()))) throw AppException.badRequest("The number " + req.getKeepNumber() + " is used by another row.");
                 } catch (AppException ex) { problem = ex.getMessage(); }
-                out.add(new Entry(i + 1, v.get(Column.TITLE), file, req, problem));
+                out.add(new Entry(i + 1, v.get(Column.TITLE), file, pdf, req, problem));
             }
         } catch (AppException ex) {
             throw ex;
@@ -245,8 +253,8 @@ public class ImportService {
         throw AppException.badRequest(c.label + ": \"" + s + "\" is no date. Write it like 2027-06-30.");
     }
 
-    private static Result result(List<Row> rows, Set<String> files) {
-        Set<String> named = rows.stream().map(Row::fileName).filter(Objects::nonNull).map(ImportService::key).collect(Collectors.toSet());
+    private static Result result(List<Row> rows, Set<String> files, List<Entry> entries) {
+        Set<String> named = entries.stream().flatMap(e -> java.util.stream.Stream.of(Optional.ofNullable(e.fileName()), Optional.ofNullable(e.pdfName()))).flatMap(Optional::stream).filter(Objects::nonNull).map(ImportService::key).collect(Collectors.toSet());
         int bad = (int) rows.stream().filter(r -> r.problem() != null).count();
         return new Result(rows, rows.size() - bad, bad, files.stream().filter(f -> !named.contains(key(f))).sorted().toList());
     }

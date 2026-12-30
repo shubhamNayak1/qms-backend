@@ -63,7 +63,7 @@ public class PageDesign {
         boolean front = Boolean.TRUE.equals(type.getApprovalPage()), all = written || Boolean.TRUE.equals(type.getPageDesign());
         if (!front && !all) return new Designed(pdf, 0);
         // A file that can't take the design can still be read; stamping it says so if it can't even be marked.
-        try { return draw(doc, type, pdf, stamp, front, all, written); } catch (Exception ex) {
+        try { return draw(doc, type, pdf, stamp, front, all, written); } catch (Exception | LinkageError ex) {
             log.warn("PDF design not added to document {} v{}: {}", doc.getDocNumber(), doc.getVersion(), ex.toString());
             return new Designed(pdf, 0);
         }

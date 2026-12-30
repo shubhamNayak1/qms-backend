@@ -152,7 +152,7 @@ class DocumentLifecycleTest {
     private DocumentResponse newVersion(Document parent) {
         UploadRequest req = new UploadRequest();
         req.setTitle("SOP");
-        return service.uploadNewVersion(parent.getId(), new MockMultipartFile("file", "a.pdf", "application/pdf", new byte[]{1}), req);
+        return service.uploadNewVersion(parent.getId(), new MockMultipartFile("file", "a.pdf", "application/pdf", new byte[]{1}), null, req);
     }
 
     private void approve(long id) { as(APPROVER); service.approve(id, new ApprovalRequest()); as(AUTHOR); }
@@ -501,7 +501,7 @@ class DocumentLifecycleTest {
     void aTypeCanMakeDetailsMandatoryAndBringItsReviewInterval() {
         type.setRequiredFields("department,reviewDate");
         type.setReviewMonths(24);
-        assertThatThrownBy(() -> service.upload(new MockMultipartFile("file", "a.pdf", "application/pdf", new byte[]{1}), upload("T")))
+        assertThatThrownBy(() -> service.upload(new MockMultipartFile("file", "a.pdf", "application/pdf", new byte[]{1}), null, upload("T")))
                 .hasMessage("This document type also needs: Department.");
         Document d = doc("1.0", DocumentStatus.APPROVED);
         publish(d.getId(), null);
@@ -511,9 +511,9 @@ class DocumentLifecycleTest {
     @Test
     void aDocumentOnPaperNeedsAPlaceInsteadOfAFile() {
         UploadRequest r = upload("Old drawing");
-        assertThatThrownBy(() -> service.upload(null, r)).hasMessageContaining("paper original");
+        assertThatThrownBy(() -> service.upload(null, null, r)).hasMessageContaining("paper original");
         r.setPaperLocation("Archive room, shelf 4");
-        long id = service.upload(null, r).getId();
+        long id = service.upload(null, null, r).getId();
         assertThat(service.getById(id).getActions()).doesNotContain("download", "view", "print");
         assertThatThrownBy(() -> service.download(id, DocumentDownloadLog.Kind.MARKED, new MockHttpServletRequest())).hasMessageContaining("shelf 4");
     }
@@ -524,9 +524,9 @@ class DocumentLifecycleTest {
         when(documents.findSimilar(any(), any())).thenReturn(List.of(other));
         UploadRequest r = upload("SOP");
         MockMultipartFile f = new MockMultipartFile("file", "a.pdf", "application/pdf", new byte[]{1});
-        assertThatThrownBy(() -> service.upload(f, r)).hasMessageContaining("already exists: DOC-1 v1.0");
+        assertThatThrownBy(() -> service.upload(f, null, r)).hasMessageContaining("already exists: DOC-1 v1.0");
         r.setAllowDuplicate(true);
-        assertThat(service.upload(f, r).getStatus()).isEqualTo(DocumentStatus.DRAFT);
+        assertThat(service.upload(f, null, r).getStatus()).isEqualTo(DocumentStatus.DRAFT);
     }
 
     @Test
@@ -575,5 +575,84 @@ class DocumentLifecycleTest {
         service.review(d.getId(), r);
         verify(changes).raise(eq(com.qms.module.dms.change.ChangeRequest.Kind.CHANGE), eq(d), any(), contains("Step 3"), any());
         assertThat(d.getReviewDate()).isAfter(LocalDate.now().plusDays(80));
+    }
+
+    private static final String WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    private Document word(String version, DocumentStatus status) {
+        Document d = doc(version, status);
+        d.setMimeType(WORD);
+        d.setOriginalFilename("a.docx");
+        return d;
+    }
+
+    private static MockMultipartFile file(String name) { return new MockMultipartFile("file", name, null, new byte[]{1}); }
+
+    @Test
+    void aWordFileNeedsItsPdfBeforeTheReview() {
+        Document d = word("1.0", DocumentStatus.DRAFT);
+        assertThat(service.getById(d.getId()).getMissingDetails()).contains("a PDF of the file");
+        assertThat(service.getById(d.getId()).getActions()).contains("pdf").doesNotContain("view", "source");
+        assertThatThrownBy(() -> service.submit(d.getId(), to())).hasMessageContaining("Add a PDF");
+        when(validator.validateAndDetectMimeType(any())).thenReturn(WORD);
+        assertThatThrownBy(() -> service.addPdf(d.getId(), file("b.docx"))).hasMessageContaining("is no PDF");
+
+        when(validator.validateAndDetectMimeType(any())).thenReturn("application/pdf");
+        when(storage.store(any(), any(), any())).thenReturn("k2", "k3");
+        DocumentResponse r = service.addPdf(d.getId(), file("a.pdf"));
+        assertThat(r.getActions()).contains("pdf", "view", "source");
+        assertThat(List.of(d.getStorageKey(), d.getSourceStorageKey(), d.getSourceFilename())).containsExactly("k2", "k", "a.docx");
+        service.addPdf(d.getId(), file("better.pdf"));   // the source stays the Word file
+        assertThat(List.of(d.getStorageKey(), d.getSourceStorageKey())).containsExactly("k3", "k");
+        assertThat(service.submit(d.getId(), to()).getStatus()).isEqualTo(DocumentStatus.UNDER_REVIEW);
+        assertThatThrownBy(() -> service.addPdf(d.getId(), file("late.pdf"))).hasMessageContaining("Only a draft");
+    }
+
+    @Test
+    void wordAndPdfCanComeTogether() {
+        when(validator.validateAndDetectMimeType(any())).thenReturn(WORD, "application/pdf");
+        when(storage.store(any(), any(), any())).thenReturn("word", "pdf");
+        DocumentResponse r = service.upload(file("a.docx"), file("a.pdf"), upload("SOP"));
+        assertThat(List.of(r.getOriginalFilename(), r.getSourceFilename())).containsExactly("a.pdf", "a.docx");
+        assertThat(r.isNeedsPdf()).isFalse();
+        when(validator.validateAndDetectMimeType(any())).thenReturn("application/pdf");
+        assertThatThrownBy(() -> service.upload(file("a.pdf"), file("b.pdf"), upload("Other"))).hasMessageContaining("a PDF already");
+    }
+
+    @Test
+    void nothingBecomesEffectiveWithoutAUsablePdf() {
+        Document old = word("1.0", DocumentStatus.APPROVED);
+        assertThatThrownBy(() -> service.publish(old.getId(), new PublishRequest())).hasMessageContaining("has no PDF");
+        Document draft = word("1.1", DocumentStatus.DRAFT), locked = doc("1.2", DocumentStatus.DRAFT);
+        when(files.cannotBeMarked(locked)).thenReturn(true);
+        assertThatThrownBy(() -> service.submit(locked.getId(), to())).hasMessageContaining("protected");
+        as(APPROVER);
+        assertThatThrownBy(() -> service.releaseInEmergency(draft.getId(), new EmergencyRequest("Urgent", null))).hasMessageContaining("Add a PDF");
+    }
+
+    @Test
+    void theSourceFileIsForWriters() {
+        Document d = word("1.0", DocumentStatus.EFFECTIVE);
+        d.takePdf("k2", "a.pdf", "application/pdf", 1, null);
+        when(files.source(d)).thenReturn("word".getBytes());
+        var res = service.download(d.getId(), DocumentDownloadLog.Kind.SOURCE, null);
+        assertThat(new String(res.getBody())).isEqualTo("word");
+        assertThat(res.getHeaders().getFirst("X-Download-Log-Id")).isNull();
+        as(SECOND);
+        lacks(DmsAction.UPDATE, DmsAction.DOWNLOAD_ORIGINAL);
+        assertThatThrownBy(() -> service.download(d.getId(), DocumentDownloadLog.Kind.SOURCE, null)).hasMessageContaining("permission");
+        assertThat(service.getById(d.getId()).getActions()).doesNotContain("source");
+    }
+
+    @Test
+    void anOldVersionSaysThatItIsOld() {
+        Document d = doc("1.0", DocumentStatus.SUPERSEDED), w = word("0.9", DocumentStatus.OBSOLETE);
+        when(files.closed(eq(d), any())).thenReturn("old".getBytes());
+        var res = service.downloadArchived(d.getId(), "Inspection", null);
+        assertThat(new String(res.getBody())).isEqualTo("old");
+        assertThat(res.getHeaders().getContentDisposition().getFilename()).isEqualTo("DOC-1_v1.0_SUPERSEDED.pdf");
+        assertThat(service.downloadArchived(w.getId(), "Inspection", null).getHeaders().getContentDisposition().getFilename()).isEqualTo("OBSOLETE_a.docx");
+        when(files.closed(eq(d), any())).thenThrow(com.qms.common.exception.AppException.badRequest("locked"));
+        assertThat(service.downloadArchived(d.getId(), "Inspection", null).getHeaders().getContentDisposition().getFilename()).isEqualTo("SUPERSEDED_a.pdf");
     }
 }

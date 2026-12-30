@@ -30,6 +30,9 @@ public final class HtmlSanitizer {
 
     private HtmlSanitizer() {}
 
+    /** Only to judge addresses without a host; it is not written into the text. */
+    private static final String HERE = "https://qms.invalid/";
+
     // Safelist built once, immutable, thread-safe.
     private static final Safelist ALLOW = buildSafelist();
 
@@ -48,6 +51,8 @@ public final class HtmlSanitizer {
                 .addAttributes("li", "style", "class")
                 .addAttributes("ol", "class")
                 .addAttributes("ul", "class");
+        // A picture has an address of this application (/api/…) or is in the text itself.
+        s.addProtocols("img", "src", "data").preserveRelativeLinks(true);
         // Force rel=noopener on target=_blank links.
         s.addEnforcedAttribute("a", "rel", "noopener noreferrer");
         return s;
@@ -71,7 +76,7 @@ public final class HtmlSanitizer {
         }
         // The rich-text editor can emit &nbsp; between ordinary words; store
         // plain spaces so remarks read cleanly in reports, exports and search.
-        return Jsoup.clean(html, ALLOW).replace("&nbsp;", " ");
+        return Jsoup.clean(html, HERE, ALLOW).replace("&nbsp;", " ");
     }
 
     /**
@@ -102,6 +107,7 @@ public final class HtmlSanitizer {
      */
     public static boolean isEffectivelyEmpty(String html) {
         if (html == null || html.isBlank()) return true;
+        if (!Jsoup.parse(html).select("img[src]").isEmpty()) return false;
         String stripped = Jsoup.parse(html).text().replace(" ", " ").trim();
         return stripped.isEmpty();
     }

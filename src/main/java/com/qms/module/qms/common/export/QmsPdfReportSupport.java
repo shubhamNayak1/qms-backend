@@ -100,7 +100,7 @@ public final class QmsPdfReportSupport {
         PdfPCell l = new PdfPCell(new Phrase(label, FONT_LABEL));
         l.setPadding(3); l.setBorderColor(BORDER);
         t.addCell(l);
-        PdfPCell v = new PdfPCell(new Phrase(": " + safe(value), FONT_BODY));
+        PdfPCell v = new PdfPCell(body(": " + safe(value), 210));
         v.setPadding(3); v.setBorderColor(BORDER);
         t.addCell(v);
     }
@@ -108,7 +108,7 @@ public final class QmsPdfReportSupport {
     public static void addLabeled(PdfPTable t, String label, String value) {
         Phrase p = new Phrase();
         p.add(new Chunk(label + " : ", FONT_LABEL));
-        p.add(new Chunk(safe(value), FONT_BODY));
+        ReportPictures.add(p, safe(value), FONT_BODY, t.getNumberOfColumns() == 1 ? 320 : 330f / t.getNumberOfColumns());
         PdfPCell c = new PdfPCell(p);
         c.setPadding(4); c.setBorderColor(BORDER);
         t.addCell(c);
@@ -124,7 +124,7 @@ public final class QmsPdfReportSupport {
     }
 
     public static void addBody(PdfPTable t, String txt) {
-        PdfPCell c = new PdfPCell(new Phrase(safe(txt), FONT_BODY));
+        PdfPCell c = new PdfPCell(body(safe(txt), 330f / t.getNumberOfColumns()));
         c.setPadding(3);
         c.setBorderColor(BORDER);
         t.addCell(c);
@@ -140,11 +140,17 @@ public final class QmsPdfReportSupport {
     }
 
     public static PdfPCell cell(String txt, Color bg) {
-        PdfPCell c = new PdfPCell(new Phrase(txt, FONT_BODY));
+        PdfPCell c = new PdfPCell(body(txt, 80));
         if (bg != null) c.setBackgroundColor(bg);
         c.setPadding(3);
         c.setBorderColor(BORDER);
         return c;
+    }
+
+    private static Phrase body(String text, float pictureWidth) {
+        Phrase p = new Phrase("", FONT_BODY);
+        ReportPictures.add(p, text == null ? "" : text, FONT_BODY, pictureWidth);
+        return p;
     }
 
     // ── Utilities ────────────────────────────────────────────
@@ -161,7 +167,7 @@ public final class QmsPdfReportSupport {
      */
     public static String safe(String s) {
         if (s == null || s.isBlank()) return "—";
-        String stripped = com.qms.common.util.HtmlSanitizer.toPlainText(s);
+        String stripped = com.qms.common.util.HtmlSanitizer.toPlainText(ReportPictures.mark(s));
         return stripped.isBlank() ? "—" : stripped;
     }
 

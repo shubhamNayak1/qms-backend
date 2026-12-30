@@ -46,18 +46,26 @@ public class DocumentFiles {
     private String baseUrl;
 
     public static boolean isPdf(Document doc) {
-        return doc.getMimeType() != null && doc.getMimeType().toLowerCase(Locale.ROOT).contains("pdf");
+        return doc.isPdf();
     }
 
     /** The stored file, exactly as it was uploaded: a file that changed in storage is not handed out. */
-    public byte[] original(Document doc) {
+    public byte[] original(Document doc) { return read(doc.getStorageKey(), doc.getSha256Checksum()); }
+
+    /** What the PDF was made from, as it was uploaded. */
+    public byte[] source(Document doc) { return read(doc.getSourceStorageKey(), doc.getSourceChecksum()); }
+
+    /** A protected or damaged PDF can't be stamped, so nobody could use it once it is effective. */
+    public boolean cannotBeMarked(Document doc) { return !stamps.canStamp(original(doc)); }
+
+    private byte[] read(String key, String checksum) {
         byte[] bytes;
-        try (InputStream in = storage.retrieve(doc.getStorageKey())) {
+        try (InputStream in = storage.retrieve(key)) {
             bytes = in.readAllBytes();
         } catch (IOException e) {
             throw AppException.internalError("The file could not be read: " + e.getMessage());
         }
-        validator.verifyChecksum(bytes, doc.getSha256Checksum());
+        validator.verifyChecksum(bytes, checksum);
         return bytes;
     }
 
@@ -68,6 +76,16 @@ public class DocumentFiles {
 
     /** What an ordinary download or a look on screen gives. */
     public byte[] marked(Document doc, String viewer) { return marked(doc, original(doc), viewer, link(doc)); }
+
+    /** A version that is no longer used, for example for an auditor: every page says so. */
+    public byte[] closed(Document doc, String viewer) {
+        String now = TIME.format(ZoneIds.nowApp()), what = doc.getStatus().name();
+        DmsSettings.Style style = settings.current().look().style();
+        PageDesign.Designed d = design.apply(doc, original(doc), style);
+        return stamps.stamp(d.pdf(), new Mark(what + " - DO NOT USE", new Color(176, 32, 32),
+                List.of(title(doc), what + (doc.getClosedOn() == null ? "" : " since " + DAY.format(doc.getClosedOn())) + " · for reference only · " + now + " · " + viewer),
+                link(doc), tokens(doc, viewer, now)), style.withoutPicture(), d.pages());
+    }
 
     /** How a text that is not saved yet will look. */
     public byte[] preview(Document doc, byte[] pdf, String viewer) { return marked(doc, pdf, viewer, null); }

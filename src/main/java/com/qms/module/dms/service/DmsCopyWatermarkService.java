@@ -105,8 +105,8 @@ public class DmsCopyWatermarkService {
             return out.toByteArray();
         } catch (AppException ex) {
             throw ex;
-        } catch (Exception ex) {
-            log.warn("PDF stamp failed: {}", ex.getMessage());
+        } catch (Exception | LinkageError ex) {
+            log.warn("PDF stamp failed: {}", ex.toString());
             throw AppException.badRequest("This PDF can't be marked, probably because it is protected or damaged. "
                     + "Its owner can upload an unprotected file as a new version.");
         }
@@ -215,6 +215,15 @@ public class DmsCopyWatermarkService {
             return out.toByteArray();
         } catch (Exception ex) {
             throw AppException.internalError("The label could not be made: " + ex.getMessage());
+        }
+    }
+
+    /** Whether pages of this PDF can be changed: it opens without a password and its owner did not lock it. */
+    public boolean canStamp(byte[] pdf) {
+        try (PdfReader reader = new PdfReader(pdf)) {
+            return reader.isOpenedWithFullPermissions() && reader.getNumberOfPages() > 0;
+        } catch (Exception | LinkageError ex) {   // reading a locked one needs a library that is not here
+            return false;
         }
     }
 

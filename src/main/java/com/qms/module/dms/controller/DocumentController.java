@@ -132,8 +132,9 @@ public class DocumentController {
     @Operation(
         summary = "Upload a new document",
         description = """
-            **Multipart request with two parts:**
+            **Multipart request:**
             - `file` — the binary file (PDF, Word, Excel, etc.)
+            - `pdf` — optional: the PDF of a file that is none. Needed before the review.
             - `metadata` — JSON body with title, category, department, dates etc.
 
             **Example with curl:**
@@ -158,9 +159,10 @@ public class DocumentController {
     })
     public ResponseEntity<ApiResponse<DocumentResponse>> upload(
             @RequestPart(value = "file", required = false) MultipartFile file,
+            @RequestPart(value = "pdf", required = false) MultipartFile pdf,
             @RequestPart("metadata") @Valid UploadRequest metadata) {
         return ApiResponse.created("Document uploaded successfully",
-                documentService.upload(file, metadata));
+                documentService.upload(file, pdf, metadata));
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -187,9 +189,17 @@ public class DocumentController {
     public ResponseEntity<ApiResponse<DocumentResponse>> uploadNewVersion(
             @PathVariable Long id,
             @RequestPart(value = "file", required = false) MultipartFile file,
+            @RequestPart(value = "pdf", required = false) MultipartFile pdf,
             @RequestPart("metadata") @Valid UploadRequest metadata) {
         return ApiResponse.created("New version uploaded",
-                documentService.uploadNewVersion(id, file, metadata));
+                documentService.uploadNewVersion(id, file, pdf, metadata));
+    }
+
+    @PostMapping(value = "/{id}/pdf", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("isAuthenticated()")   // DocumentService checks the DMS permission
+    @Operation(summary = "Add or replace the PDF of a draft that was uploaded as Word, Excel, PowerPoint or picture")
+    public ResponseEntity<ApiResponse<DocumentResponse>> addPdf(@PathVariable Long id, @RequestPart("file") MultipartFile file) {
+        return ApiResponse.ok("PDF added", documentService.addPdf(id, file));
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -398,7 +408,7 @@ public class DocumentController {
         summary = "Download a document file",
         description = """
             `kind`: MARKED (default; an effective PDF says UNCONTROLLED COPY), ORIGINAL
-            (needs its own permission) or VIEW (to read it on screen).
+            (needs its own permission), SOURCE (the file the PDF was made from) or VIEW (to read it on screen).
 
             Every download is logged. When the header X-Download-Log-Id is set, the reader
             still has to confirm reading with `POST /downloads/{downloadLogId}/acknowledge`.
