@@ -39,11 +39,11 @@ public class AuditSearchRequest {
     @Schema(description = "Filter by client IP address", example = "192.168.1.100")
     private String ipAddress;
 
-    @Schema(description = "Range start (inclusive) — ISO-8601", example = "2024-01-01T00:00:00")
+    @Schema(description = "Range start (inclusive), time at the site — ISO-8601", example = "2024-01-01T00:00:00")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     private LocalDateTime from;
 
-    @Schema(description = "Range end (inclusive) — ISO-8601", example = "2024-12-31T23:59:59")
+    @Schema(description = "Range end (inclusive), time at the site — ISO-8601", example = "2024-12-31T23:59:59")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     private LocalDateTime to;
 

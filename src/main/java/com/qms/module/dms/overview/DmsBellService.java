@@ -1,5 +1,7 @@
 package com.qms.module.dms.overview;
 
+import com.qms.module.dms.relation.Dependents;
+import com.qms.module.dms.relation.RelationCheck;
 import com.qms.module.dms.access.DmsAccess;
 import com.qms.module.dms.access.DmsAction;
 import com.qms.module.dms.copy.*;
@@ -42,6 +44,7 @@ public class DmsBellService {
     private final DocumentCopyRepository        copies;
     private final CopyRequestRepository         requests;
     private final ChangeService                 changes;
+    private final Dependents                    dependents;
     private final com.qms.module.dms.reading.ReadingService reading;
 
     @Transactional(readOnly = true)
@@ -109,10 +112,16 @@ public class DmsBellService {
             boolean decide = c.actions().contains("decide");
             out.add(NotificationItem.builder().id(c.id()).recordNumber(c.number()).title(c.title())
                     .message(decide ? c.requestedByName() + (c.kind() == ChangeRequest.Kind.NEW ? " asks for a new document." : c.kind() == ChangeRequest.Kind.CHANGE ? " asks to change this document." : " asks to retire this document.")
-                            : "The change was accepted and needs something from you.")
-                    .severity(c.overdue() ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING).category(NotificationCategory.DMS).module("DOCUMENT").status(c.status().name())
-                    .dueDate(c.wantedBy()).overdue(c.overdue()).actionRequired(decide ? "Accept or decline it" : "Finish your action or upload the version")
+                            : c.actions().contains("answer") ? "Someone needs more information before the change can be decided." : "The change was accepted and needs something from you.")
+                    .severity(c.overdue() || c.urgent() ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING).category(NotificationCategory.DMS).module("DOCUMENT").status(c.status().name())
+                    .dueDate(c.wantedBy()).overdue(c.overdue()).actionRequired(decide ? "Accept or decline it" : c.actions().contains("answer") ? "Answer the question" : "Finish your action or upload the version")
                     .link("/dms?view=changes&change=" + c.id()).createdAt(c.requestedAt()).build());
+        }
+        for (RelationCheck c : dependents.openChecks()) {
+            dependents.inUse(c.getDocNumber()).filter(d -> me.equals(d.getOwnerId() != null ? d.getOwnerId() : d.getAuthorId())).ifPresent(d -> out.add(NotificationItem.builder()
+                    .id(d.getId()).recordNumber(d.getDocNumber()).title(d.getTitle()).message("It depends on " + c.getOtherNumber() + ": " + c.getWhat() + ".")
+                    .severity(NotificationSeverity.WARNING).category(NotificationCategory.DMS).module("DOCUMENT").status(d.getStatus().name())
+                    .actionRequired("Check whether your document must change").link("/dms?doc=" + d.getId() + "&tab=related").createdAt(c.getSince()).build()));
         }
         boolean manage = permissions.has(DmsAction.ISSUE_COPY);
         for (DocumentCopy c : copies.findByCustodianIdOrderByIdDesc(me)) {

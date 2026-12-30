@@ -59,8 +59,11 @@ public class DocumentWorkflowService {
      */
     public void submit(Document doc, String comments, DocumentType type, List<User> reviewers, List<User> approvers) {
         assertStatus(doc, DocumentStatus.DRAFT, "submit");
-        if (!approvers.isEmpty() && approvers.size() < requiredApprovers) {
-            throw AppException.badRequest("Choose at least " + requiredApprovers + " approvers.");
+        int needed = needed(type);
+        boolean inOrder = Boolean.TRUE.equals(type.getInOrder());
+        if (inOrder && approvers.isEmpty()) throw AppException.badRequest("Choose the approvers in the order in which they approve.");
+        if (!approvers.isEmpty() && approvers.size() < needed) {
+            throw AppException.badRequest("Choose at least " + needed + " approvers.");
         }
         if (reviewers.stream().anyMatch(r -> approvers.stream().anyMatch(x -> x.getId().equals(r.getId())))) {
             throw AppException.badRequest("Choose different people for the review and the approval.");
@@ -71,10 +74,17 @@ public class DocumentWorkflowService {
         doc.setSubmittedByName(auth != null ? auth.getName() : "SYSTEM");
         doc.setSubmissionComment(comments);
         startStep(doc, Boolean.TRUE.equals(type.getReviewStep()) ? ApprovalStep.REVIEW : ApprovalStep.APPROVAL, type);
-        reviewers.forEach(u -> doc.getApprovals().add(pending(doc, u, ApprovalStep.REVIEW)));
-        approvers.forEach(u -> doc.getApprovals().add(pending(doc, u, ApprovalStep.APPROVAL)));
+        doc.setApproversNeeded(needed);
+        reviewers.forEach(u -> doc.getApprovals().add(pending(doc, u, ApprovalStep.REVIEW, inOrder ? reviewers.indexOf(u) + 1 : null)));
+        approvers.forEach(u -> doc.getApprovals().add(pending(doc, u, ApprovalStep.APPROVAL, inOrder ? approvers.indexOf(u) + 1 : null)));
         log.info("Document {} v{} submitted for review", doc.getDocNumber(), doc.getVersion());
     }
+
+    /** People who must approve a document of this type. */
+    public int needed(DocumentType type) { return Math.max(requiredApprovers, type.getApproversNeeded() == null ? 1 : type.getApproversNeeded()); }
+
+    /** The number that counted when the version was submitted. */
+    private int needed(Document doc) { return doc.getApproversNeeded() == null ? requiredApprovers : doc.getApproversNeeded(); }
 
     private static void startStep(Document doc, ApprovalStep step, DocumentType type) {
         doc.setStep(step);
@@ -82,11 +92,14 @@ public class DocumentWorkflowService {
         doc.setStepToldOn(null);
     }
 
-    /** Replaces the approvers who have not decided yet. Returns the ones newly asked. */
+    /** Replaces the approvers who have not decided yet; one after another they go in the order given. Returns the ones newly asked. */
     public Set<Long> changeApprovers(Document doc, List<User> approvers) {
         assertStatus(doc, DocumentStatus.UNDER_REVIEW, "change approvers of");
         if (approvers.isEmpty()) throw AppException.badRequest("Choose at least one approver.");
         Set<Long> wanted = approvers.stream().map(User::getId).collect(Collectors.toSet());
+        Set<Long> before = askedNow(doc).stream().map(DocumentApproval::getApproverId).collect(Collectors.toSet());
+        boolean inOrder = doc.getApprovals().stream().anyMatch(a -> a.getStep() == doc.currentStep() && a.getSequenceNo() != null && a.getDecision() != DocumentStatus.WITHDRAWN);
+        int done = (int) doc.getApprovals().stream().filter(a -> a.getStep() == doc.currentStep() && a.getDecision() == DocumentStatus.APPROVED).count();
         Set<Long> asked = new HashSet<>();
         for (DocumentApproval a : doc.getApprovals()) {
             if (a.getStep() != doc.currentStep()) continue;
@@ -96,14 +109,21 @@ public class DocumentWorkflowService {
             else noLongerNeeded(a);
         }
         List<User> added = approvers.stream().filter(u -> !asked.contains(u.getId())).toList();
-        added.forEach(u -> doc.getApprovals().add(pending(doc, u, doc.currentStep())));
+        added.forEach(u -> doc.getApprovals().add(pending(doc, u, doc.currentStep(), null)));
+        if (inOrder) {
+            List<Long> order = approvers.stream().map(User::getId).toList();
+            pendingOf(doc).forEach(a -> a.setSequenceNo(done + order.indexOf(a.getApproverId()) + 1));
+        }
         if (pendingOf(doc).isEmpty()) throw AppException.badRequest("Choose someone who has not approved yet.");
-        return added.stream().map(User::getId).collect(Collectors.toSet());
+        if (doc.currentStep() == ApprovalStep.APPROVAL && done + pendingOf(doc).size() < needed(doc)) {
+            throw AppException.badRequest("This document needs " + needed(doc) + " approvals. Choose more people.");
+        }
+        return askedNow(doc).stream().map(DocumentApproval::getApproverId).filter(id -> !before.contains(id)).collect(Collectors.toSet());
     }
 
-    private DocumentApproval pending(Document doc, User u, ApprovalStep step) {
+    private DocumentApproval pending(Document doc, User u, ApprovalStep step, Integer place) {
         return DocumentApproval.builder().document(doc).approverId(u.getId()).approverName(DmsPeople.nameOf(u))
-                .step(step).decision(DocumentStatus.UNDER_REVIEW).reviewCycle(currentReviewCycle(doc)).build();
+                .step(step).sequenceNo(place).decision(DocumentStatus.UNDER_REVIEW).reviewCycle(currentReviewCycle(doc)).build();
     }
 
     /** Undecided rows of every step. */
@@ -116,14 +136,23 @@ public class DocumentWorkflowService {
         a.setDecidedAt(LocalDateTime.now());
     }
 
-    /** People chosen for the current step who have not decided. Empty while anyone with the permission may approve. */
+    /** People chosen for the current step who have not decided, in their order. Empty while anyone with the permission may approve. */
     public static List<DocumentApproval> pendingOf(Document doc) {
-        return doc.getApprovals().stream().filter(a -> a.getDecision() == DocumentStatus.UNDER_REVIEW && a.getStep() == doc.currentStep()).toList();
+        return doc.getApprovals().stream().filter(a -> a.getDecision() == DocumentStatus.UNDER_REVIEW && a.getStep() == doc.currentStep())
+                .sorted(Comparator.comparingInt(DocumentWorkflowService::place)).toList();
+    }
+
+    private static int place(DocumentApproval a) { return a.getSequenceNo() == null ? 0 : a.getSequenceNo(); }
+
+    /** Those of them whose turn it is: everybody, or only the first one when they decide one after another. */
+    public static List<DocumentApproval> askedNow(Document doc) {
+        List<DocumentApproval> pending = pendingOf(doc);
+        return pending.stream().filter(a -> place(a) == place(pending.get(0))).toList();
     }
 
     /** Whether a decision by one of these is wanted: chosen, or nobody was chosen. */
     public static boolean isAsked(Document doc, Set<Long> actingFor) {
-        List<DocumentApproval> pending = pendingOf(doc);
+        List<DocumentApproval> pending = askedNow(doc);
         return pending.isEmpty() || pending.stream().anyMatch(a -> actingFor.contains(a.getApproverId()));
     }
 
@@ -132,10 +161,10 @@ public class DocumentWorkflowService {
         Authentication auth = currentAuth();
         Long me = extractUserId(auth);
         if (!isAsked(doc, actingFor)) {
-            throw AppException.forbidden("Other people were chosen to " + (doc.currentStep() == ApprovalStep.REVIEW ? "review" : "approve") + " this version: "
-                    + pendingOf(doc).stream().map(DocumentApproval::getApproverName).collect(Collectors.joining(", ")) + ".");
+            throw AppException.forbidden((pendingOf(doc).stream().anyMatch(a -> actingFor.contains(a.getApproverId())) ? "It is not your turn yet to " : "Other people were chosen to ") + (doc.currentStep() == ApprovalStep.REVIEW ? "review" : "approve") + " this version: "
+                    + askedNow(doc).stream().map(DocumentApproval::getApproverName).collect(Collectors.joining(", ")) + ".");
         }
-        DocumentApproval row = pendingOf(doc).stream().filter(a -> actingFor.contains(a.getApproverId()))
+        DocumentApproval row = askedNow(doc).stream().filter(a -> actingFor.contains(a.getApproverId()))
                 .min(Comparator.comparing(a -> !a.getApproverId().equals(me)))   // one's own row first
                 .orElseGet(() -> {
                     DocumentApproval a = DocumentApproval.builder().document(doc).approverId(me)
@@ -182,16 +211,16 @@ public class DocumentWorkflowService {
                 .filter(a -> a.getDecision() == DocumentStatus.APPROVED)
                 .count();
 
-        if (pendingOf(doc).isEmpty() && approvedCount >= requiredApprovers) {
+        if (pendingOf(doc).isEmpty() && approvedCount >= needed(doc)) {
             doc.setStatus(DocumentStatus.APPROVED);
             doc.setApprovedByName(auth != null ? auth.getName() : "SYSTEM");
             doc.setApprovedAt(LocalDateTime.now());
             doc.setApprovalComments(comments);
             log.info("Document {} v{} APPROVED ({}/{} approvers)",
-                    doc.getDocNumber(), doc.getVersion(), approvedCount, requiredApprovers);
+                    doc.getDocNumber(), doc.getVersion(), approvedCount, needed(doc));
         } else {
             log.info("Document {} v{} — {}/{} approvers done, waiting for quorum",
-                    doc.getDocNumber(), doc.getVersion(), approvedCount, requiredApprovers);
+                    doc.getDocNumber(), doc.getVersion(), approvedCount, needed(doc));
         }
         return false;
     }

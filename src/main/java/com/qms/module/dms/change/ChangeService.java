@@ -10,10 +10,17 @@ import com.qms.module.audit.context.AuditContextHolder;
 import com.qms.module.dms.access.*;
 import com.qms.module.dms.entity.Document;
 import com.qms.module.dms.repository.DocumentRepository;
+import com.qms.module.dms.relation.Dependents;
 import com.qms.module.dms.service.DocumentAccessService;
+import com.qms.module.dms.service.DocumentFiles;
+import com.qms.module.dms.service.FileValidator;
+import com.qms.module.dms.service.storage.StorageService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.qms.module.dms.change.ChangeRequest.Kind;
 import com.qms.module.dms.change.ChangeRequest.Status;
@@ -31,11 +38,17 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class ChangeService {
 
-    private static final Set<Status> RUNNING = EnumSet.of(Status.OPEN, Status.ACCEPTED);
+    private static final Set<Status> RUNNING = EnumSet.of(Status.OPEN, Status.INFO, Status.DEFERRED, Status.ACCEPTED);
 
     private final ChangeRequestRepository requests;
     private final ChangeItemRepository    items;
+    private final ChangeStepRepository    steps;
+    private final ChangeFileRepository    files;
     private final ChangeRules             rules;
+    private final Dependents              dependents;
+    private final StorageService          storage;
+    private final FileValidator           validator;
+    private final DocumentFiles           documentFiles;
     private final DocumentRepository      documents;
     private final DocumentAccessService   access;
     private final DocumentService         documentService;
@@ -46,7 +59,7 @@ public class ChangeService {
 
     @Audited(action = AuditAction.CREATE, module = AuditModule.DOCUMENT, entityType = "DocumentChangeRequest", captureNewValue = false)
     @Transactional
-    public ChangeDtos.View raise(ChangeDtos.Raise req) {
+    public ChangeDtos.View raise(ChangeDtos.Raise req, List<MultipartFile> added) {
         permissions.require(DmsAction.VIEW, DmsAction.VIEW_ALL);
         Document doc = null;
         String title = req.title() == null ? "" : req.title().trim();
@@ -60,8 +73,12 @@ public class ChangeService {
             title = doc.getTitle();
         }
         ChangeRequest r = rules.raise(req.kind(), doc, title, req.reason(), req.wantedBy());
+        r.setCategory(req.category());
+        r.setUrgent(Boolean.TRUE.equals(req.urgent()));
+        requests.save(r);
+        int n = attach(r, added);
         audit(r, switch (r.getKind()) { case NEW -> "asks for a new document"; case CHANGE -> "asks to change " + r.getDocNumber(); case RETIRE -> "asks to retire " + r.getDocNumber(); }
-                + ". Reason: " + r.getReason());
+                + (r.getUrgent() ? " (urgent)" : "") + ". Reason: " + r.getReason() + (n == 0 ? "" : ". Files: " + n));
         return view(r);
     }
 
@@ -87,7 +104,109 @@ public class ChangeService {
         return views(requests.findByStatusIn(RUNNING)).stream().filter(ChangeDtos.View::waitsForMe).toList();
     }
 
-    public ChangeDtos.View get(Long id) { return view(find(id)); }
+    public ChangeDtos.Detail get(Long id) {
+        ChangeRequest r = find(id);
+        List<ChangeDtos.Dependent> depend = r.getDocNumber() == null || r.getKind() == Kind.NEW ? List.of() : dependents.of(r.getDocNumber()).stream().map(d -> {
+            boolean open = access.canRead(d.doc());
+            return new ChangeDtos.Dependent(open ? d.doc().getId() : null, d.doc().getDocNumber(), open || access.canSeeTitle(d.doc()) ? d.doc().getTitle() : "Protected document",
+                    d.doc().getVersion(), d.relation().getKind().name(), d.doc().getOwnerName());
+        }).toList();
+        return new ChangeDtos.Detail(view(r),
+                steps.findByRequestIdOrderByIdAsc(id).stream().map(s -> new ChangeDtos.Step(s.getAction(), s.getNote(), s.getByName(), s.getAt())).toList(),
+                files.findByRequestIdOrderByIdAsc(id).stream().map(f -> new ChangeDtos.File(f.getId(), f.getName(), f.getSizeBytes(), f.getAddedByName(), f.getAddedAt())).toList(), depend);
+    }
+
+    // ── Files ────────────────────────────────────────────────
+
+    @Audited(action = AuditAction.UPLOAD, module = AuditModule.DOCUMENT, entityType = "DocumentChangeRequest", entityIdArgIndex = 0, captureNewValue = false)
+    @Transactional
+    public ChangeDtos.View addFiles(Long id, List<MultipartFile> added) {
+        ChangeRequest r = find(id);
+        if (!mayAttach(r)) throw AppException.badRequest("Files can be added by the person who asked, or someone who decides changes, until the request is closed.");
+        if (attach(r, added) == 0) throw AppException.badRequest("Choose a file.");
+        String names = added.stream().map(MultipartFile::getOriginalFilename).collect(Collectors.joining(", "));
+        rules.step(r, "FILE", names.length() > 2000 ? names.substring(0, 2000) : names);
+        audit(r, "files added: " + names);
+        return view(r);
+    }
+
+    private boolean mayAttach(ChangeRequest r) {
+        return RUNNING.contains(r.getStatus()) && (Objects.equals(Me.id(), r.getRequestedById()) || permissions.has(ChangeRules.decider(r.getKind())));
+    }
+
+    private int attach(ChangeRequest r, List<MultipartFile> added) {
+        List<MultipartFile> list = added == null ? List.of() : added.stream().filter(f -> !f.isEmpty()).toList();
+        if (files.findByRequestIdOrderByIdAsc(r.getId()).size() + list.size() > 20) throw AppException.badRequest("A request can have up to 20 files.");
+        for (MultipartFile f : list) {
+            String mime = validator.validateAndDetectMimeType(f);
+            files.save(ChangeFile.builder().requestId(r.getId()).name(f.getOriginalFilename()).storageKey(storage.store(f, r.getNumber(), "files"))
+                    .mimeType(mime).sizeBytes(f.getSize()).checksum(validator.computeChecksum(f)).addedByName(Me.name()).addedAt(ZoneIds.nowApp()).build());
+        }
+        return list.size();
+    }
+
+    @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.DOCUMENT, entityType = "DocumentChangeRequest", captureNewValue = false, captureOldValue = false)
+    @Transactional
+    public ResponseEntity<byte[]> file(Long fileId) {
+        ChangeFile f = files.findById(fileId).orElseThrow(() -> AppException.notFound("File", fileId));
+        ChangeRequest r = find(f.getRequestId());
+        byte[] bytes = documentFiles.read(f.getStorageKey(), f.getChecksum());
+        audit(r, "file downloaded: " + f.getName());
+        return DocumentFiles.answer(bytes, f.getName(), f.getMimeType(), false, new HttpHeaders());
+    }
+
+    // ── Ask back and put off ─────────────────────────────────
+
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "DocumentChangeRequest", entityIdArgIndex = 0, captureNewValue = false)
+    @Transactional
+    public ChangeDtos.View ask(Long id, String question) {
+        ChangeRequest r = toDecide(id);
+        r.setStatus(Status.INFO);
+        r.setDeferredUntil(null);
+        requests.save(r);
+        rules.step(r, "QUESTION", question.trim());
+        rules.tell(r, "More information needed", "Your change request can't be decided yet. Please answer.", question.trim(), Set.of(r.getRequestedById()));
+        audit(r, "more information needed: " + question.trim());
+        return view(r);
+    }
+
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "DocumentChangeRequest", entityIdArgIndex = 0, captureNewValue = false)
+    @Transactional
+    public ChangeDtos.View answer(Long id, String answer) {
+        ChangeRequest r = find(id);
+        if (!mayAnswer(r)) throw AppException.badRequest("Only the person who asked for the change can answer, while a question is open.");
+        r.setStatus(Status.OPEN);
+        requests.save(r);
+        rules.step(r, "ANSWERED", answer.trim());
+        rules.tellDeciders(r, "The question about a change request was answered.", answer.trim());
+        audit(r, "question answered: " + answer.trim());
+        return view(r);
+    }
+
+    private static boolean mayAnswer(ChangeRequest r) { return r.getStatus() == Status.INFO && Objects.equals(Me.id(), r.getRequestedById()); }
+
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.DOCUMENT, entityType = "DocumentChangeRequest", entityIdArgIndex = 0, captureNewValue = false)
+    @Transactional
+    public ChangeDtos.View defer(Long id, ChangeDtos.Defer req) {
+        ChangeRequest r = toDecide(id);
+        if (!req.until().isAfter(today())) throw AppException.badRequest("Choose a day in the future.");
+        r.setStatus(Status.DEFERRED);
+        r.setDeferredUntil(req.until());
+        requests.save(r);
+        rules.step(r, "DEFERRED", "Until " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH).format(req.until()) + ". " + req.reason().trim());
+        rules.tell(r, "Change put off", "Your change request will be decided from " + req.until() + ".", req.reason().trim(), Set.of(r.getRequestedById()));
+        audit(r, "put off until " + req.until() + ". Reason: " + req.reason().trim());
+        return view(r);
+    }
+
+    /** A request this person may decide now. */
+    private ChangeRequest toDecide(Long id) {
+        ChangeRequest r = find(id);
+        permissions.require(ChangeRules.decider(r.getKind()));
+        if (!r.undecided()) throw AppException.badRequest("This request was already decided.");
+        if (Objects.equals(Me.id(), r.getRequestedById())) throw AppException.badRequest("You raised this request, so someone else decides it.");
+        return r;
+    }
 
     // ── Assess ───────────────────────────────────────────────
 
@@ -137,7 +256,7 @@ public class ChangeService {
     private boolean mayAssess(ChangeRequest r) {
         if (r.getKind() == Kind.RETIRE || !RUNNING.contains(r.getStatus())) return false;
         if (permissions.has(DmsAction.CHANGE)) return true;
-        return r.getStatus() == Status.OPEN && (Objects.equals(Me.id(), r.getRequestedById()) || permissions.has(DmsAction.UPDATE)
+        return r.undecided() && (Objects.equals(Me.id(), r.getRequestedById()) || permissions.has(DmsAction.UPDATE)
                 || current(r).map(d -> Objects.equals(Me.id(), d.getOwnerId())).orElse(false));
     }
 
@@ -146,10 +265,7 @@ public class ChangeService {
     @Audited(action = AuditAction.APPROVE, module = AuditModule.DOCUMENT, entityType = "DocumentChangeRequest", entityIdArgIndex = 0, captureNewValue = false)
     @Transactional
     public ChangeDtos.View decide(Long id, ChangeDtos.Decide req) {
-        ChangeRequest r = find(id);
-        permissions.require(ChangeRules.decider(r.getKind()));
-        if (r.getStatus() != Status.OPEN) throw AppException.badRequest("This request was already decided.");
-        if (Objects.equals(Me.id(), r.getRequestedById())) throw AppException.badRequest("You raised this request, so someone else decides it.");
+        ChangeRequest r = toDecide(id);
         String note = text(req.note());
         List<ChangeItem> list = items.findByRequestIdOrderByIdAsc(id);
         if (req.accept()) {
@@ -161,7 +277,9 @@ public class ChangeService {
         r.setDecidedByName(Me.name());
         r.setDecidedAt(ZoneIds.nowApp());
         r.setDecisionNote(note);
+        r.setDeferredUntil(null);
         requests.save(r);
+        rules.step(r, r.getStatus().name(), note);
         rules.tell(r, req.accept() ? "Change accepted" : "Change declined", req.accept() ? "Your change request was accepted." : "Your change request was declined.", note, Set.of(r.getRequestedById()));
         if (req.accept() && r.getKind() == Kind.RETIRE) {
             Document doc = current(r).orElseThrow(() -> AppException.badRequest("This document is no longer effective."));
@@ -229,7 +347,7 @@ public class ChangeService {
 
     private boolean mayCancel(ChangeRequest r) {
         return RUNNING.contains(r.getStatus()) && (permissions.has(ChangeRules.decider(r.getKind()))
-                || (r.getStatus() == Status.OPEN && Objects.equals(Me.id(), r.getRequestedById())));
+                || (r.undecided() && Objects.equals(Me.id(), r.getRequestedById())));
     }
 
     // ── Helpers ──────────────────────────────────────────────
@@ -277,9 +395,11 @@ public class ChangeService {
         Document now = family.stream().filter(Document::isEffective).findFirst().orElse(null);
         Document version = family.stream().filter(d -> d.getId().equals(r.getDocumentId())).findFirst().orElse(null);
         List<ChangeItem> open = list.stream().filter(ChangeItem::open).toList();
-        String problem = r.getStatus() == Status.OPEN ? acceptProblem(list) : null;
+        String problem = r.undecided() ? acceptProblem(list) : null;
         Set<String> can = new LinkedHashSet<>();
-        if (r.getStatus() == Status.OPEN && decider && !requester) can.add("decide");
+        if (r.undecided() && decider && !requester) can.add("decide");
+        if (mayAnswer(r)) can.add("answer");
+        if (mayAttach(r)) can.add("attach");
         if (mayAssess(r)) can.add("assess");
         boolean toUpload = r.getStatus() == Status.ACCEPTED && r.getKind() != Kind.RETIRE && (version == null || version.getStatus() == com.qms.module.dms.enums.DocumentStatus.WITHDRAWN);
         if (toUpload && permissions.has(DmsAction.UPLOAD)) can.add("upload");
@@ -287,10 +407,10 @@ public class ChangeService {
                 && (version == null || version.isEffective() || version.isTerminal())) can.add("finish");
         if (mayCancel(r)) can.add("cancel");
         boolean owner = now != null && Objects.equals(me, now.getOwnerId() != null ? now.getOwnerId() : now.getAuthorId());
-        boolean waits = can.contains("decide") || (r.getStatus() == Status.ACCEPTED && open.stream().anyMatch(i -> Objects.equals(me, i.getResponsibleId())))
+        boolean waits = (can.contains("decide") && r.getStatus() == Status.OPEN) || can.contains("answer") || (r.getStatus() == Status.ACCEPTED && open.stream().anyMatch(i -> Objects.equals(me, i.getResponsibleId())))
                 || (toUpload && (owner || (r.getKind() == Kind.NEW && requester)));
         return new ChangeDtos.View(r.getId(), r.getNumber(), r.getKind(), r.getStatus(), r.getDocNumber(), now == null ? null : now.getId(), r.getTitle(), r.getReason(),
-                r.getWantedBy(), r.getDocumentId(), version == null ? null : version.getVersion(), version == null ? null : version.getStatus().name(),
+                r.getCategory(), r.getUrgent(), r.getDeferredUntil(), r.getWantedBy(), r.getDocumentId(), version == null ? null : version.getVersion(), version == null ? null : version.getStatus().name(),
                 r.getRequestedById(), r.getRequestedByName(), r.getRequestedAt(), r.getDecidedByName(), r.getDecidedAt(), r.getDecisionNote(),
                 r.getClosedByName(), r.getClosedAt(), r.getClosingNote(), open.size(),
                 RUNNING.contains(r.getStatus()) && (r.getStatus() == Status.ACCEPTED && open.stream().anyMatch(i -> i.getDueOn().isBefore(today))

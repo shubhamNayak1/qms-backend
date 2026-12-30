@@ -115,6 +115,7 @@ public class DocumentNotifier {
             case COPY_OVERDUE -> action(e, doc, e.people(), "Copy not returned", "A recalled copy is overdue.");
             case COPY_REQUESTED -> action(e, doc, holders(doc, DmsAction.ISSUE_COPY), "Copy requested", "Someone needs a controlled copy.");
             case COPY_DECLINED -> status(e, doc, e.people(), "Copy request declined", "Your request for a copy was declined.");
+            case RELATED_CHANGED -> action(e, doc, owner, "Related document changed", "A document that yours depends on changed. Check whether yours must change, too.");
             case EXPIRED -> status(e, doc, own, "Expired", "Your document passed its expiry date and is now obsolete.");
         }
     }
@@ -131,7 +132,7 @@ public class DocumentNotifier {
 
     /** The people chosen for the current step and those who stand in for them, or else everyone who may take it. */
     private Set<Long> approvers(Document doc) {
-        Set<Long> named = DocumentWorkflowService.pendingOf(doc).stream()
+        Set<Long> named = DocumentWorkflowService.askedNow(doc).stream()
                 .map(DocumentApproval::getApproverId).collect(Collectors.toCollection(LinkedHashSet::new));
         if (!named.isEmpty()) return people.withStandIns(named);
         Set<Long> all = holders(doc, doc.currentStep() == ApprovalStep.REVIEW ? DmsAction.CHECK : DmsAction.APPROVE);
@@ -176,7 +177,7 @@ public class DocumentNotifier {
     }
 
     private void send(String template, DocumentEvent e, Document doc, Set<Long> to, String headline, String message) {
-        String path = e.kind().name().startsWith("COPY_") ? "/dms?view=copies" : "/dms?doc=" + doc.getId();
+        String path = e.kind().name().startsWith("COPY_") ? "/dms?view=copies" : "/dms?doc=" + doc.getId() + (e.kind() == DocumentEvent.Kind.RELATED_CHANGED ? "&tab=related" : "");
         for (Long id : to) {
             if (id.equals(e.actorId())) continue;
             User u = people.findActive(id).orElse(null);

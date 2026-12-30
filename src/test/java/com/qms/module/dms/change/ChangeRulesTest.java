@@ -24,8 +24,9 @@ class ChangeRulesTest {
 
     private final ChangeRequestRepository requests = mock(ChangeRequestRepository.class);
     private final ChangeItemRepository items = mock(ChangeItemRepository.class);
+    private final ChangeStepRepository steps = mock(ChangeStepRepository.class);
     private final DmsPeople people = mock(DmsPeople.class);
-    private final ChangeRules rules = new ChangeRules(requests, items, people, e -> { });
+    private final ChangeRules rules = new ChangeRules(requests, items, steps, people, e -> { });
     private final Document doc = Document.builder().docNumber("SOP-1").version("1.1").build();
 
     @BeforeEach
@@ -81,5 +82,17 @@ class ChangeRulesTest {
         assertThat(rules.releaseProblem(doc)).isNull();
         rules.wentLive(doc);
         assertThat(r.getStatus()).isEqualTo(Status.DONE);
+    }
+
+    @Test
+    void aRequestThatWasPutOffComesBackOnItsDay() {
+        ChangeRequest r = accepted(Kind.CHANGE);
+        r.setStatus(Status.DEFERRED);
+        r.setDeferredUntil(LocalDate.now());
+        when(requests.findByStatusAndDeferredUntilLessThanEqual(any(), any())).thenReturn(List.of(r));
+        rules.resumeDeferred();
+        assertThat(r.getStatus()).isEqualTo(Status.OPEN);
+        assertThat(r.getDeferredUntil()).isNull();
+        verify(steps).save(argThat(s -> s.getAction().equals("RESUMED")));
     }
 }

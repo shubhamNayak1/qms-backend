@@ -10,6 +10,7 @@ public interface ChangeRequestRepository extends JpaRepository<ChangeRequest, Lo
     List<ChangeRequest> findAllByOrderByIdDesc();
     List<ChangeRequest> findByStatusIn(Collection<ChangeRequest.Status> statuses);
     List<ChangeRequest> findByDocNumberOrderByIdDesc(String docNumber);
+    List<ChangeRequest> findByStatusAndDeferredUntilLessThanEqual(ChangeRequest.Status status, java.time.LocalDate day);
     List<ChangeRequest> findByDocumentIdAndStatus(Long documentId, ChangeRequest.Status status);
     @Query("SELECT r.number FROM ChangeRequest r WHERE r.number LIKE CONCAT(:start, '%')")
     List<String> findNumbersStartingWith(String start);

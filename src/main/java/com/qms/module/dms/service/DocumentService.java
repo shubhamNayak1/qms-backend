@@ -95,6 +95,7 @@ public class DocumentService {
     private final DocumentTextService           texts;
     private final RetentionService              retention;
     private final FavouriteRepository           favourites;
+    private final com.qms.module.dms.relation.Dependents dependents;
     private final ApplicationEventPublisher     events;
 
     @Value("${dms.versioning.warning-days:30}")
@@ -296,6 +297,10 @@ public class DocumentService {
                     .ifPresent(v -> { res.setCurrentId(v.getId()); res.setCurrentVersion(v.getVersion()); });
         }
         DocumentType type = types.of(doc.getCategory());
+        res.setInOrder(doc.isDraft() ? Boolean.TRUE.equals(type.getInOrder()) : DocumentWorkflowService.pendingOf(doc).stream().anyMatch(a -> a.getSequenceNo() != null));
+        res.setApproversNeeded(doc.isDraft() || doc.getApproversNeeded() == null ? workflowService.needed(type) : doc.getApproversNeeded());
+        if (doc.getStatus() == DocumentStatus.UNDER_REVIEW) res.setApprovalsGiven((int) doc.getApprovals().stream()
+                .filter(a -> a.getStep() == ApprovalStep.APPROVAL && a.getDecision() == DocumentStatus.APPROVED).count());
         res.setReviewStep(Boolean.TRUE.equals(type.getReviewStep()));
         if (doc.isDraft()) {
             List<String> missing = new java.util.ArrayList<>(type.missingIn(doc));
@@ -465,10 +470,10 @@ public class DocumentService {
         List<User> reviewers = List.of();
         if (Boolean.TRUE.equals(type.getReviewStep())) {
             reviewers = chosen(doc, DmsAction.CHECK, req.getReviewerIds());
-            requireSomeone(doc, DmsAction.CHECK, Set.of());
+            requireSomeone(doc, DmsAction.CHECK, Set.of(), 1);
         }
         List<User> approvers = chosen(doc, DmsAction.APPROVE, req.getApproverIds());
-        requireSomeone(doc, DmsAction.APPROVE, reviewers.stream().map(User::getId).collect(Collectors.toSet()));
+        requireSomeone(doc, DmsAction.APPROVE, reviewers.stream().map(User::getId).collect(Collectors.toSet()), workflowService.needed(type));
         workflowService.submit(doc, blankToNull(req.getComments()), type, reviewers, approvers);
         tell(DocumentEvent.Kind.SUBMITTED, doc, req.getComments());
         return toResponse(documentRepository.save(doc));
@@ -480,10 +485,15 @@ public class DocumentService {
         Document doc = findReadableById(id);
         permissions.require(stepAction(doc));
         Long me = extractUserId(currentAuth());
+        Set<Long> before = askedNow(doc);
         boolean reviewed = workflowService.approve(doc, blankToNull(req.getComments()), types.of(doc.getCategory()), people.actingFor(me));
         if (reviewed) {
-            if (DocumentWorkflowService.pendingOf(doc).isEmpty()) requireSomeone(doc, DmsAction.APPROVE, Set.of());
+            if (DocumentWorkflowService.pendingOf(doc).isEmpty()) requireSomeone(doc, DmsAction.APPROVE, Set.of(), 1);
             tell(DocumentEvent.Kind.REVIEWED, doc, req.getComments());
+        } else if (doc.getStatus() == DocumentStatus.UNDER_REVIEW) {
+            Set<Long> next = askedNow(doc);
+            next.removeAll(before);
+            if (!next.isEmpty()) events.publishEvent(new DocumentEvent(DocumentEvent.Kind.ASKED_TO_APPROVE, id, me, doc.getSubmissionComment(), next));   // whose turn it is now
         }
         if (doc.getStatus() == DocumentStatus.APPROVED) tell(DocumentEvent.Kind.APPROVED, doc, req.getComments());
         return toResponse(documentRepository.save(doc));
@@ -523,9 +533,10 @@ public class DocumentService {
 
     /** The document is now effective: the version it replaces is superseded in the same transaction. */
     private DocumentResponse goLive(Document doc) {
-        documentRepository.findAllVersionsByDocNumber(doc.getDocNumber()).stream()
-                .filter(v -> v.isEffective() && !v.getId().equals(doc.getId()))
-                .forEach(v -> {
+        List<Document> old = documentRepository.findAllVersionsByDocNumber(doc.getDocNumber()).stream()
+                .filter(v -> v.isEffective() && !v.getId().equals(doc.getId())).toList();
+        boolean replaced = !old.isEmpty();
+        old.forEach(v -> {
                     workflowService.supersede(v);
                     keep(v);
                     documentRepository.save(v);
@@ -536,6 +547,7 @@ public class DocumentService {
         Integer months = types.of(doc.getCategory()).getReviewMonths();
         if (doc.getReviewDate() == null && months != null) doc.setReviewDate(doc.getEffectiveDate().plusMonths(months));
         tell(DocumentEvent.Kind.EFFECTIVE, doc, doc.getChangeSummary());
+        if (replaced) dependents.changed(doc, "version " + doc.getVersion() + " is effective");
         changes.wentLive(doc);
         Document saved = documentRepository.save(doc);
         reading.bringUpToDate(doc.getDocNumber());
@@ -553,6 +565,7 @@ public class DocumentService {
         copies.recallAll(doc, "The document has expired");
         reading.bringUpToDate(doc.getDocNumber());
         tell(DocumentEvent.Kind.EXPIRED, doc, null);
+        dependents.changed(doc, "expired, no longer in use");
         return toResponse(documentRepository.save(doc));
     }
 
@@ -565,6 +578,7 @@ public class DocumentService {
         workflowService.obsolete(doc, reason);
         keep(doc);
         copies.recallAll(doc, "The document is obsolete: " + reason);
+        dependents.changed(doc, "obsolete, no longer in use");
         reading.bringUpToDate(doc.getDocNumber());
         return toResponse(documentRepository.save(doc));
     }
@@ -583,7 +597,7 @@ public class DocumentService {
         LocalDate checkBy = req.checkBy() != null ? req.checkBy() : today().plusDays(5);
         if (checkBy.isBefore(today()) || checkBy.isAfter(today().plusDays(30))) throw AppException.badRequest("The approval must follow within 30 days.");
         if (doc.getExpiryDate() != null && !doc.getExpiryDate().isAfter(today())) throw AppException.badRequest("This version has already expired.");
-        requireSomeone(doc, DmsAction.APPROVE, Me.id() == null ? Set.of() : Set.of(Me.id()));
+        requireSomeone(doc, DmsAction.APPROVE, Me.id() == null ? Set.of() : Set.of(Me.id()), 1);
         workflowService.releaseInEmergency(doc, req.reason().trim(), checkBy);
         DocumentResponse res = goLive(doc);
         AuditContextHolder.set(AuditContext.builder().description("Released in an emergency, approval to follow by " + checkBy + ". Reason: " + req.reason().trim()).build());
@@ -603,6 +617,7 @@ public class DocumentService {
         if (!req.approved()) {
             keep(doc);
             copies.recallAll(doc, "Not approved after its emergency release");
+            dependents.changed(doc, "taken out of use after an emergency release");
             reading.bringUpToDate(doc.getDocNumber());
             tell(DocumentEvent.Kind.RETURNED, doc, req.comments());
         }
@@ -709,6 +724,7 @@ public class DocumentService {
         if (outcome != DocumentReview.Outcome.NO_CHANGE) {
             ChangeRequest r = changes.raise(outcome == DocumentReview.Outcome.CHANGE ? ChangeRequest.Kind.CHANGE : ChangeRequest.Kind.RETIRE,
                     doc, doc.getTitle(), "Periodic review: " + req.getComments().trim(), null);
+            if (r != null) r.setCategory(ChangeRequest.Category.REVIEW);
             AuditContextHolder.set(AuditContext.builder().description("Periodic review: " + (outcome == DocumentReview.Outcome.CHANGE ? "change needed" : "no longer needed") + ". Request " + r.getNumber() + " raised").build());
         }
         return toResponse(documentRepository.save(doc));
@@ -744,8 +760,16 @@ public class DocumentService {
                         && !DocumentWorkflowService.hasApproved(doc, u.getId())).toList();
     }
 
-    private void requireSomeone(Document doc, DmsAction action, Set<Long> busy) {
-        if (candidates(doc, action).stream().allMatch(u -> busy.contains(u.getId()))) {
+    private static Set<Long> askedNow(Document doc) {
+        return DocumentWorkflowService.askedNow(doc).stream().map(DocumentApproval::getApproverId).collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+    }
+
+    private void requireSomeone(Document doc, DmsAction action, Set<Long> busy, int needed) {
+        long free = candidates(doc, action).stream().filter(u -> !busy.contains(u.getId())).count();
+        if (free > 0 && free < needed) {
+            throw AppException.badRequest("This document needs " + needed + " approvals, but only " + free + (free == 1 ? " person" : " people") + " could give one. Ask an admin to give more people the permission \"" + action.label() + "\".");
+        }
+        if (free == 0) {
             throw AppException.badRequest("Nobody else has the permission \"" + action.label()
                     + "\", so nobody could take that step. Ask an admin to give it to someone.");
         }

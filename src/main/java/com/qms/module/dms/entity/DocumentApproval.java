@@ -63,6 +63,10 @@ public class DocumentApproval {
     @Builder.Default
     private com.qms.module.dms.enums.ApprovalStep step = com.qms.module.dms.enums.ApprovalStep.APPROVAL;
 
+    /** Place in the line when people decide one after another; empty when all are asked at once. */
+    @Column(name = "sequence_no")
+    private Integer sequenceNo;
+
     /** Who really decided, when someone stood in for the approver. */
     @Column(name = "decided_by_id")
     private Long decidedById;

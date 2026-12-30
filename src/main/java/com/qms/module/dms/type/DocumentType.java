@@ -41,6 +41,10 @@ public class DocumentType {
     @Column(name = "review_step", nullable = false) @Builder.Default private Boolean reviewStep = false;
     @Column(name = "review_days", nullable = false) @Builder.Default private Integer reviewDays = 5;
     @Column(name = "approval_days", nullable = false) @Builder.Default private Integer approvalDays = 5;
+    /** So many people must approve. */
+    @Column(name = "approvers_needed", nullable = false) @Builder.Default private Integer approversNeeded = 1;
+    /** The chosen people review and approve one after another instead of at the same time. */
+    @Column(name = "in_order", nullable = false) @Builder.Default private Boolean inOrder = false;
     /** Months until the periodic review, when a document has no review date of its own. */
     @Column(name = "review_months") private Integer reviewMonths;
     /** Made by others (a standard, a manual): publisher, edition and link instead of a department. */

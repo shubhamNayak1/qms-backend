@@ -13,8 +13,9 @@ import java.time.LocalDateTime;
 public class ChangeRequest {
 
     public enum Kind { NEW, CHANGE, RETIRE }
-    /** OPEN waits for a decision; ACCEPTED is being worked on. */
-    public enum Status { OPEN, ACCEPTED, DECLINED, DONE, CANCELLED }
+    /** OPEN waits for a decision, INFO for an answer of the requester, DEFERRED for its date; ACCEPTED is being worked on. */
+    public enum Status { OPEN, INFO, DEFERRED, ACCEPTED, DECLINED, DONE, CANCELLED }
+    public enum Category { CORRECTION, PROCESS, REGULATORY, REVIEW, ADMINISTRATIVE, OTHER }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false, updatable = false) private String number;
@@ -24,6 +25,10 @@ public class ChangeRequest {
     @Column(name = "doc_number") private String docNumber;
     @Column(nullable = false, updatable = false) private String title;
     @Column(nullable = false, updatable = false) private String reason;
+    /** Empty for requests from before there were categories. */
+    @Enumerated(EnumType.STRING) private Category category;
+    @Column(nullable = false) @Builder.Default private Boolean urgent = false;
+    @Column(name = "deferred_until") private LocalDate deferredUntil;
     @Column(name = "wanted_by", updatable = false) private LocalDate wantedBy;
     /** The version that carries out the change. */
     @Column(name = "document_id") private Long documentId;
@@ -37,4 +42,6 @@ public class ChangeRequest {
     @Column(name = "closed_by_name") private String closedByName;
     @Column(name = "closed_at") private LocalDateTime closedAt;
     @Column(name = "closing_note") private String closingNote;
+
+    public boolean undecided() { return status == Status.OPEN || status == Status.INFO || status == Status.DEFERRED; }
 }

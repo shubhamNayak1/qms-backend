@@ -195,7 +195,7 @@ public class PageDesign {
 
     // ─── What the approval page says ──────────────────────────
 
-    private static Color accent(String c) {
+    static Color accent(String c) {
         try { return Color.decode(c == null || c.isBlank() ? "#1F4E79" : c); } catch (NumberFormatException ex) { return new Color(31, 78, 121); }
     }
 
@@ -213,7 +213,7 @@ public class PageDesign {
 
         List<ApprovalPage.Signature> signed = signatures(doc);
         boolean any = signed.stream().anyMatch(s -> s.when() != null);
-        return new ApprovalPage.Content(templates.companyName(), type.getName(), doc.getTitle(), facts, signed,
+        return new ApprovalPage.Content(templates.companyName(), type.getName(), doc.getTitle(), facts, null, signed,
                 any ? "Signed electronically in the QMS." : null);
     }
 
@@ -228,7 +228,8 @@ public class PageDesign {
         if (doc.getEmergencyByName() != null) {
             out.add(new ApprovalPage.Signature("Emergency release by", name(doc.getEmergencyByName()), time(doc.getPublishedAt())));
         }
-        List<DocumentApproval> rows = doc.getId() == null ? List.of() : approvals.findByDocument_IdOrderByCreatedAtAsc(doc.getId());
+        List<DocumentApproval> rows = new ArrayList<>(doc.getId() == null ? List.of() : approvals.findByDocument_IdOrderByCreatedAtAsc(doc.getId()));
+        rows.sort(java.util.Comparator.comparing(a -> a.getSequenceNo() == null ? 0 : a.getSequenceNo()));
         int round = rows.stream().mapToInt(a -> a.getReviewCycle() == null ? 1 : a.getReviewCycle()).max().orElse(1);
         boolean approved = false;
         for (ApprovalStep step : List.of(ApprovalStep.REVIEW, ApprovalStep.APPROVAL)) {

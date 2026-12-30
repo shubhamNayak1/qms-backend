@@ -11,9 +11,9 @@ import java.util.List;
 /** The page in front of a document: what it is, and who wrote, reviewed and approved it when. */
 final class ApprovalPage {
 
-    /** @param when null while the signature is missing */
+    /** @param when null while the signature is missing, empty for a line that is signed by hand */
     record Signature(String meaning, String name, String when) {}
-    record Content(String company, String kind, String title, List<String[]> facts, List<Signature> signatures, String note) {}
+    record Content(String company, String kind, String title, List<String[]> facts, String statement, List<Signature> signatures, String note) {}
 
     private static final Color DARK = new Color(33, 37, 43), GREY = new Color(105, 112, 122), LINE = new Color(205, 210, 217), HEAD = new Color(243, 245, 248);
 
@@ -37,6 +37,7 @@ final class ApprovalPage {
                 facts.addCell(cell(text, f[1], Look.of(9.5f, true, DARK), null));
             }
             pdf.add(facts);
+            if (c.statement() != null) pdf.add(paragraph(text, c.statement(), Look.of(11, false, DARK), 22));
 
             Paragraph head = paragraph(text, "Signatures", Look.of(12, true, accent), 24);
             head.setSpacingAfter(7);
@@ -50,7 +51,11 @@ final class ApprovalPage {
                 signed.addCell(cell(text, s.name(), Look.of(9.5f, true, DARK), null));
                 signed.addCell(cell(text, s.when() == null ? "Not signed yet" : s.when(), Look.of(9.5f, false, s.when() == null ? new Color(176, 32, 32) : DARK), null));
             }
-            for (PdfPRow row : signed.getRows()) row.setMaxHeights(Math.max(row.getMaxHeights(), 24));
+            boolean byHand = c.signatures().stream().anyMatch(s -> "".equals(s.when()));
+            for (int i = 0; i < signed.getRows().size(); i++) {
+                PdfPRow row = (PdfPRow) signed.getRows().get(i);
+                for (PdfPCell cell : row.getCells()) if (cell != null) cell.setMinimumHeight(byHand && i > 0 ? 36 : 0);
+            }
             pdf.add(signed);
             if (c.note() != null) pdf.add(paragraph(text, c.note(), Look.of(8, false, GREY), 9));
             pdf.close();

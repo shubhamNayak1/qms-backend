@@ -7,6 +7,7 @@ import com.qms.module.dms.copy.DmsSettings;
 import com.qms.module.dms.copy.DmsSettingsRepository;
 import com.qms.module.dms.copy.DocumentCopy;
 import com.qms.module.dms.design.PageDesign;
+import com.qms.module.dms.design.Receipt;
 import com.qms.module.dms.entity.Document;
 import com.qms.module.dms.enums.DocumentCopyType;
 import com.qms.module.dms.service.DmsCopyWatermarkService.Mark;
@@ -41,6 +42,7 @@ public class DocumentFiles {
     private final DmsCopyWatermarkService stamps;
     private final DmsSettingsRepository   settings;
     private final PageDesign              design;
+    private final Receipt                 receipts;
 
     @Value("${qms.email.base-url:https://qms.baserastech.com}")
     private String baseUrl;
@@ -58,7 +60,8 @@ public class DocumentFiles {
     /** A protected or damaged PDF can't be stamped, so nobody could use it once it is effective. */
     public boolean cannotBeMarked(Document doc) { return !stamps.canStamp(original(doc)); }
 
-    private byte[] read(String key, String checksum) {
+    /** A stored file, checked against the checksum it had when it came. */
+    public byte[] read(String key, String checksum) {
         byte[] bytes;
         try (InputStream in = storage.retrieve(key)) {
             bytes = in.readAllBytes();
@@ -132,12 +135,22 @@ public class DocumentFiles {
         String second = label + " " + c.getCopyNumber() + (c.place().isBlank() ? "" : " · " + c.place())
                 + " · issued " + DAY.format(c.getIssuedAt()) + " by " + c.getIssuedByName()
                 + (c.getExpiresOn() == null ? "" : " · valid until " + DAY.format(c.getExpiresOn()));
-        Color colour = c.getType() == DocumentCopyType.CONTROLLED || c.getType() == DocumentCopyType.MASTER
+        Color colour = c.getType() == DocumentCopyType.CONTROLLED || c.getType() == DocumentCopyType.MASTER || c.getType() == DocumentCopyType.CERTIFIED
                 ? new Color(176, 32, 32) : new Color(64, 96, 160);
         String number = c.getCopyNumber().substring(c.getCopyNumber().lastIndexOf('/') + 1);
-        return stamps.stamp(d.pdf(), new Mark(label + " " + number, colour,
+        byte[] pages = c.getType() == DocumentCopyType.CERTIFIED ? stamps.join(List.of(d.pdf(), certificate(doc, c))) : d.pdf();
+        return stamps.stamp(pages, new Mark(label + " " + number, colour,
                 List.of(title(doc), second),
                 site() + "/dms/check?c=" + c.getCheckCode(), tokens(doc, c.getIssuedByName(), TIME.format(c.getIssuedAt()))), style, d.pages());
+    }
+
+    /** The last page of a certified true copy. */
+    private byte[] certificate(Document doc, DocumentCopy c) {
+        List<String[]> facts = List.of(new String[]{"Copy number", c.getCopyNumber()}, new String[]{"Copy of", doc.getDocNumber() + ", version " + doc.getVersion()},
+                new String[]{"Effective since", doc.getEffectiveDate() == null ? "Not set" : DAY.format(doc.getEffectiveDate())},
+                new String[]{"Fingerprint of the original (SHA-256)", String.valueOf(c.getSourceChecksum())});
+        return receipts.draw("Certified true copy", doc.getTitle(), facts, c.getStatement(),
+                List.of(new Receipt.Line("Compared and certified by", receipts.name(c.getIssuedByName()), TIME.format(c.getIssuedAt()))), "Signed electronically in the QMS.");
     }
 
     public byte[] copies(Document doc, List<DocumentCopy> copies) {
