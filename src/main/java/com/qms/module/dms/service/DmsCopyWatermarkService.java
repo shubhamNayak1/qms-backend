@@ -1,5 +1,6 @@
 package com.qms.module.dms.service;
 
+import com.qms.common.util.PdfText;
 import com.lowagie.text.Element;
 import com.lowagie.text.Image;
 import com.lowagie.text.Rectangle;
@@ -12,7 +13,6 @@ import org.springframework.stereotype.Service;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Map;
 
@@ -65,15 +65,13 @@ public class DmsCopyWatermarkService {
                 float textX = middleX, textY = top ? page.getTop() - 10 - largest * 0.75f - (logoInMiddle ? logo.getScaledHeight() + 2 : 0) : middleY;
                 if (picture != null && top) {   // picture and text next to each other, in the middle together
                     textX += pictureRoom / 2;
-                    place(over, picture, textX - font.getWidthPoint(mark.banner(), size) / 2 - pictureRoom / 2 - 4, textY + size * 0.36f);
+                    place(over, picture, textX - PdfText.width(font, size, mark.banner()) / 2 - pictureRoom / 2 - 4, textY + size * 0.36f);
                 } else if (picture != null) {   // above the text, turned like it
                     double up = size * 0.75 + 8 + picture.getPlainHeight() / 2, turn = Math.toRadians(angle);
                     place(over, picture, middleX - (float) (up * Math.sin(turn)), middleY + (float) (up * Math.cos(turn)));
                 }
                 over.beginText();
-                over.setFontAndSize(font, size);
-                over.setColorFill(mark.colour());
-                over.showTextAligned(Element.ALIGN_CENTER, mark.banner(), textX, textY, angle);
+                PdfText.show(over, font, size, mark.colour(), Element.ALIGN_CENTER, mark.banner(), textX, textY, angle);
                 over.endText();
                 if (logoHere) {
                     over.setGState(opacity(1f));
@@ -87,12 +85,10 @@ public class DmsCopyWatermarkService {
 
                 over.setGState(opacity(1f));
                 over.beginText();
-                over.setColorFill(Color.DARK_GRAY);
                 float line = page.getWidth() - 48 - (code == null ? 0 : QR + 6);
                 for (int i = 0; i < mark.footer().size(); i++) {
                     String text = mark.footer().get(i);
-                    over.setFontAndSize(font, sizeToFit(font, text, 7.5f, line));
-                    over.showTextAligned(Element.ALIGN_LEFT, text, page.getLeft() + 24,
+                    PdfText.show(over, font, sizeToFit(font, text, 7.5f, line), Color.DARK_GRAY, Element.ALIGN_LEFT, text, page.getLeft() + 24,
                             page.getBottom() + 12 + 10 * (mark.footer().size() - 1 - i), 0);
                 }
                 over.endText();
@@ -129,18 +125,16 @@ public class DmsCopyWatermarkService {
         List<String> lines = w.type() == DmsSettings.WatermarkType.TEXT ? List.of(fill(w.text(), tokens)) : List.of(tokens.get("user"), tokens.get("time"));
         double turn = Math.toRadians(w.angle());
         over.beginText();
-        over.setColorFill(new Color(110, 110, 110));
         for (int i = 0; i < lines.size(); i++) {
             float down = i * 24;
-            over.setFontAndSize(font, sizeToFit(font, lines.get(i), lines.size() == 1 ? 44 : i == 0 ? 34 : 17, room));
-            over.showTextAligned(Element.ALIGN_CENTER, lines.get(i), x + (float) (down * Math.sin(turn)), y - (float) (down * Math.cos(turn)), w.angle());
+            PdfText.show(over, font, sizeToFit(font, lines.get(i), lines.size() == 1 ? 44 : i == 0 ? 34 : 17, room), new Color(110, 110, 110), Element.ALIGN_CENTER, lines.get(i), x + (float) (down * Math.sin(turn)), y - (float) (down * Math.cos(turn)), w.angle());
         }
         over.endText();
     }
 
     private static String fill(String text, Map<String, String> tokens) {
         if (text == null || text.isBlank()) return " ";
-        if (!Charset.forName("windows-1252").newEncoder().canEncode(text)) throw AppException.badRequest("The watermark text has signs that can't be shown in the PDF. Use Latin letters.");
+        if (!new PdfText().missing(text).isEmpty()) throw AppException.badRequest("The watermark text has signs that can't be shown in the PDF.");
         for (Map.Entry<String, String> t : tokens.entrySet()) text = text.replace("{" + t.getKey() + "}", t.getValue());
         return text;
     }
@@ -204,11 +198,9 @@ public class DmsCopyWatermarkService {
             over.beginText();
             over.setFontAndSize(font, 15);
             over.showTextAligned(Element.ALIGN_CENTER, "Scan for the current documents", middle, page.getHeight() - 60, 0);
-            over.setFontAndSize(font, sizeToFit(font, name, 30, page.getWidth() - 60));
-            over.showTextAligned(Element.ALIGN_CENTER, name, middle, 190, 0);
+            PdfText.show(over, font, sizeToFit(font, name, 30, page.getWidth() - 60), Color.BLACK, Element.ALIGN_CENTER, name, middle, 190, 0);
             if (second != null) {
-                over.setFontAndSize(font, 14);
-                over.showTextAligned(Element.ALIGN_CENTER, second, middle, 160, 0);
+                PdfText.show(over, font, 14, Color.BLACK, Element.ALIGN_CENTER, second, middle, 160, 0);
             }
             over.endText();
             pdf.close();
@@ -271,6 +263,6 @@ public class DmsCopyWatermarkService {
 
     /** The largest size up to {@code max} at which the text is no longer than {@code room}. */
     private static float sizeToFit(BaseFont font, String text, float max, float room) {
-        return Math.min(max, room / Math.max(font.getWidthPoint(text, 1), 0.01f));
+        return Math.min(max, room / Math.max(PdfText.width(font, 1, text), 0.01f));
     }
 }

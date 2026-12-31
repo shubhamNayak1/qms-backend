@@ -40,7 +40,7 @@ public class MarketComplaintController {
     public ResponseEntity<byte[]> reportPdf(@PathVariable Long id) {
         MarketComplaintResponse mc = complaintService.getById(id);
         Map<String, String> extras = new LinkedHashMap<>();
-        extras.put("Complaint Origin", mc.getComplaintOrigin());
+        extras.put("Complaint Origin", com.qms.common.util.CodeWords.of(mc.getComplaintOrigin()));
         extras.put("Complaint Subject", mc.getComplaintSubject());
         extras.put("Customer", mc.getCustomerName());
         extras.put("Product", mc.getProductName());

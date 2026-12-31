@@ -1,5 +1,6 @@
 package com.qms.module.qms.common.export;
 
+import com.qms.common.util.PdfText;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.pdf.BaseFont;
@@ -64,13 +65,10 @@ public final class PdfWatermark extends PdfPageEventHelper {
         float cy = (doc.getPageSize().getTop()  + doc.getPageSize().getBottom()) / 2f;
 
         cb.beginText();
-        cb.setFontAndSize(font, 40);
-        cb.setColorFill(Color.LIGHT_GRAY);
         // Line 1 — username, slightly above page centre
-        cb.showTextAligned(Element.ALIGN_CENTER, username, cx, cy + 24, 45);
-        cb.setFontAndSize(font, 20);
+        PdfText.show(cb, font, 40, Color.LIGHT_GRAY, Element.ALIGN_CENTER, username, cx, cy + 24, 45);
         // Line 2 — timestamp, below the username
-        cb.showTextAligned(Element.ALIGN_CENTER, timestamp, cx, cy - 20, 45);
+        PdfText.show(cb, font, 20, Color.LIGHT_GRAY, Element.ALIGN_CENTER, timestamp, cx, cy - 20, 45);
         cb.endText();
         cb.restoreState();
     }

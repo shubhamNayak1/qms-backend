@@ -1,5 +1,6 @@
 package com.qms.module.qms.changecontrol.export;
 
+import com.qms.common.util.PdfDoc;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Element;
@@ -92,7 +93,7 @@ public class ChangeControlPdfReportService {
 
     public byte[] render(ChangeControlResponse cc) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 30, 30, 64, 44);
+            Document doc = new PdfDoc(PageSize.A4, 30, 30, 64, 44);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             writer.setPageEvent(pdfTemplateService.decorator(
                     "CHANGE_CONTROL", "Change control report", cc.getRecordNumber()));
@@ -376,7 +377,7 @@ public class ChangeControlPdfReportService {
                     addBody(ait, a.getTargetDate() != null ? DATE_FMT.format(a.getTargetDate()) : "—");
                     addBody(ait, a.getExtensionDate() == null ? "—" : DATE_FMT.format(a.getExtensionDate())
                             + (a.getTargetDate() == null ? "" : " (" + java.time.temporal.ChronoUnit.DAYS.between(a.getTargetDate(), a.getExtensionDate()) + " days)") + ": " + safe(a.getExtensionReason()));
-                    addBody(ait, safe(a.getStatus()));
+                    addBody(ait, com.qms.common.util.CodeWords.of(safe(a.getStatus())));
                     addBody(ait, safe(a.getActionTaken()));
                     addBody(ait, (a.getCompletedByName() != null ? safe(a.getCompletedByName()) : "—")
                             + (a.getCompletedAt() != null ? " / " + DT_FMT.format(a.getCompletedAt()) : ""));
@@ -564,7 +565,7 @@ public class ChangeControlPdfReportService {
             addBody(t, safe(a.getActionItemDescription()));
             boolean uploaded = a.getAttachmentRef() != null
                     && !a.getAttachmentRef().isBlank();
-            addBody(t, uploaded ? safe(a.getStatus()) : "PENDING");
+            addBody(t, uploaded ? com.qms.common.util.CodeWords.of(safe(a.getStatus())) : "Pending");
             // Prefer the DMS-resolved title; fall back to raw ref.
             String name;
             if (uploaded && a.getDmsDocumentTitle() != null) {
@@ -652,7 +653,7 @@ public class ChangeControlPdfReportService {
                 .orElse(safe(fallback));
     }
 
-    private static String humanStatus(QmsStatus s) {
+    public static String humanStatus(QmsStatus s) {
         if (s == null) return "—";
         switch (s) {
             case DRAFT:                     return "Draft";
@@ -671,7 +672,7 @@ public class ChangeControlPdfReportService {
             case CLOSED:                    return "Closed";
             case REJECTED:                  return "Rejected";
             case CANCELLED:                 return "Cancelled";
-            default:                        return s.name();
+            default:                        return com.qms.common.util.CodeWords.of(s);
         }
     }
 

@@ -45,9 +45,9 @@ public class CapaController {
     public ResponseEntity<byte[]> reportPdf(@PathVariable Long id) {
         CapaResponse capa = capaService.getById(id);
         Map<String, String> extras = new LinkedHashMap<>();
-        extras.put("CAPA Type", capa.getCapaType());
-        extras.put("Source", capa.getSource());
-        extras.put("CAPA Origin", capa.getCapaOrigin());
+        extras.put("CAPA Type", com.qms.common.util.CodeWords.of(capa.getCapaType()));
+        extras.put("Source", com.qms.common.util.CodeWords.of(capa.getSource()));
+        extras.put("CAPA Origin", com.qms.common.util.CodeWords.of(capa.getCapaOrigin()));
         extras.put("Parent Record", capa.getParentRecordNumber());
         extras.put("Site Head Required", capa.getSiteHeadRequired() == null ? "No" : (Boolean.TRUE.equals(capa.getSiteHeadRequired()) ? "Yes" : "No"));
         extras.put("Corrective Action", capa.getCorrectiveAction());

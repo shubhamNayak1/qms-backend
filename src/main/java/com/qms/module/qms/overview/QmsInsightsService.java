@@ -439,6 +439,8 @@ public class QmsInsightsService implements CalendarSource {
             events.add(e);
         }
 
+        // A calendar must not tell more than the lists: only kinds of records the person may open.
+        events.removeIf(e -> !ctx.systemAccount() && !ctx.has(QmsRecordType.valueOf((String) e.get("recordType")), QmsAction.VIEW));
         return events;
     }
 

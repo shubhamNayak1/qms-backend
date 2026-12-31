@@ -1,5 +1,6 @@
 package com.qms.module.qms.common.export;
 
+import com.qms.common.util.PdfText;
 import com.lowagie.text.Chunk;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
@@ -220,10 +221,8 @@ public final class QmsPdfReportSupport {
                     + " · Page " + writer.getPageNumber();
             PdfContentByte cb = writer.getDirectContent();
             cb.beginText();
-            cb.setFontAndSize(footerFont, 7);
-            cb.setColorFill(Color.DARK_GRAY);
-            cb.showTextAligned(Element.ALIGN_LEFT,  left,  30, 20, 0);
-            cb.showTextAligned(Element.ALIGN_RIGHT, right, doc.getPageSize().getWidth() - 30, 20, 0);
+            PdfText.show(cb, footerFont, 7, Color.DARK_GRAY, Element.ALIGN_LEFT,  left,  30, 20, 0);
+            PdfText.show(cb, footerFont, 7, Color.DARK_GRAY, Element.ALIGN_RIGHT, right, doc.getPageSize().getWidth() - 30, 20, 0);
             cb.endText();
         }
     }
@@ -260,10 +259,8 @@ public final class QmsPdfReportSupport {
             PdfContentByte cb = writer.getDirectContent();
             float top = doc.getPageSize().getHeight() - 18;
             cb.beginText();
-            cb.setFontAndSize(font, 8);
-            cb.setColorFill(Color.DARK_GRAY);
-            cb.showTextAligned(Element.ALIGN_LEFT,  safe(company), 30, top, 0);
-            cb.showTextAligned(Element.ALIGN_RIGHT, safe(module),
+            PdfText.show(cb, font, 8, Color.DARK_GRAY, Element.ALIGN_LEFT,  safe(company), 30, top, 0);
+            PdfText.show(cb, font, 8, Color.DARK_GRAY, Element.ALIGN_RIGHT, safe(module),
                     doc.getPageSize().getWidth() - 30, top, 0);
             cb.endText();
             // Hairline rule

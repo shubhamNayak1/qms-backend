@@ -21,12 +21,21 @@ public final class FactsPdf {
 
     public static byte[] of(String company, Image logo, String kind, String number, String name, List<String[]> facts, Map<String, List<Map<String, Object>>> parts, String printedBy) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Document doc = new Document(PageSize.A4, 42, 42, 48, 48);
-        HeaderFooter foot = new HeaderFooter(new Phrase(number + "  |  Printed by " + printedBy + " on " + TIME.format(ZoneIds.nowApp()) + "  |  Page ", font(8, false, MUTED)), true);
-        foot.setBorder(Rectangle.TOP);
-        foot.setBorderColor(LINE);
-        PdfWriter.getInstance(doc, out);
-        doc.setFooter(foot);
+        Document doc = new PdfDoc(PageSize.A4, 42, 42, 48, 48);
+        String foot = number + "  |  Printed by " + printedBy + " on " + TIME.format(ZoneIds.nowApp()) + "  |  Page ";
+        PdfWriter.getInstance(doc, out).setPageEvent(new PdfPageEventHelper() {
+            @Override
+            public void onEndPage(PdfWriter writer, Document d) {
+                PdfContentByte cb = writer.getDirectContent();
+                cb.setColorStroke(LINE);
+                cb.moveTo(d.left(), d.bottom() - 4);
+                cb.lineTo(d.right(), d.bottom() - 4);
+                cb.stroke();
+                cb.beginText();
+                PdfText.show(cb, font(8, false, MUTED).getCalculatedBaseFont(false), 8, MUTED, Element.ALIGN_LEFT, foot + writer.getPageNumber(), d.left(), d.bottom() - 16, 0);
+                cb.endText();
+            }
+        });
         doc.open();
         doc.addTitle(kind + " " + number);
         if (logo != null) { logo.scaleToFit(130, 40); doc.add(logo); }

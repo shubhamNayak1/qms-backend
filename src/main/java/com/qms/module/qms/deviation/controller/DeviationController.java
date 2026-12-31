@@ -40,7 +40,7 @@ public class DeviationController {
     public ResponseEntity<byte[]> reportPdf(@PathVariable Long id) {
         DeviationResponse dev = deviationService.getById(id);
         Map<String, String> extras = new LinkedHashMap<>();
-        extras.put("Deviation Type", dev.getDeviationType());
+        extras.put("Deviation Type", com.qms.common.util.CodeWords.of(dev.getDeviationType()));
         extras.put("Product / Batch", dev.getProductBatch());
         extras.put("Process Area", dev.getProcessArea());
         extras.put("Impact Assessment", dev.getImpactAssessment());

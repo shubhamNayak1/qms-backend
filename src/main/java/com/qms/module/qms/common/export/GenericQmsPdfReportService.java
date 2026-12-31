@@ -1,5 +1,6 @@
 package com.qms.module.qms.common.export;
 
+import com.qms.common.util.PdfDoc;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Element;
@@ -83,7 +84,7 @@ public class GenericQmsPdfReportService {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             // Block #20 — top margin bumped from 40 → 56 to clear the new
             // branded header strip without it overlapping the cover block.
-            Document doc = new Document(PageSize.A4, 30, 30, 64, 44);
+            Document doc = new PdfDoc(PageSize.A4, 30, 30, 64, 44);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             // Logo, header, footer, page numbers and watermark come from the admin template.
             writer.setPageEvent(pdfTemplateService.decorator(
@@ -128,8 +129,8 @@ public class GenericQmsPdfReportService {
         addKv(t, "Record No.",     safe(rec.getRecordNumber()));
         addKv(t, "Title",          safe(rec.getTitle()));
         addKv(t, "Module",         module);
-        addKv(t, "Status",         rec.getStatus() == null ? "—" : rec.getStatus().toString());
-        addKv(t, "Priority",       rec.getPriority() == null ? "—" : rec.getPriority().toString());
+        addKv(t, "Status",         com.qms.module.qms.changecontrol.export.ChangeControlPdfReportService.humanStatus(rec.getStatus()));
+        addKv(t, "Priority",       rec.getPriority() == null ? "—" : com.qms.common.util.CodeWords.of(rec.getPriority()));
         addKv(t, "Department",     safe(rec.getDepartment()));
         addKv(t, "Raised By",      safe(rec.getRaisedByName()));
         addKv(t, "Raised On",      rec.getCreatedAt() == null ? "—" : DT_FMT.format(rec.getCreatedAt()));
@@ -261,8 +262,8 @@ public class GenericQmsPdfReportService {
         addHeader(t, "Remark");
         for (StatusHistoryEntry h : history) {
             t.addCell(cell(h.getChangedAt() == null ? "—" : DT_FMT.format(h.getChangedAt()), null));
-            t.addCell(cell(h.getFromStatus() == null ? "—" : h.getFromStatus().toString(), null));
-            t.addCell(cell(h.getToStatus()   == null ? "—" : h.getToStatus().toString(),   null));
+            t.addCell(cell(com.qms.module.qms.changecontrol.export.ChangeControlPdfReportService.humanStatus(h.getFromStatus()), null));
+            t.addCell(cell(com.qms.module.qms.changecontrol.export.ChangeControlPdfReportService.humanStatus(h.getToStatus()),   null));
             t.addCell(cell(safe(h.getChangedByUsername()), null));
             t.addCell(cell(safe(h.getComment()), null));
         }

@@ -40,8 +40,8 @@ public class IncidentController {
     public ResponseEntity<byte[]> reportPdf(@PathVariable Long id) {
         IncidentResponse inc = incidentService.getById(id);
         Map<String, String> extras = new LinkedHashMap<>();
-        extras.put("Incident Type", inc.getIncidentType());
-        extras.put("Severity", inc.getSeverity());
+        extras.put("Incident Type", com.qms.common.util.CodeWords.of(inc.getIncidentType()));
+        extras.put("Severity", com.qms.common.util.CodeWords.of(inc.getSeverity()));
         extras.put("Location", inc.getLocation());
         extras.put("Immediate Action", inc.getImmediateAction());
         extras.put("Investigation", inc.getInvestigationDetails());

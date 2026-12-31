@@ -1,5 +1,7 @@
 package com.qms.module.reports.export;
 
+import com.qms.common.util.PdfText;
+import com.qms.common.util.PdfDoc;
 import com.lowagie.text.*;
 import com.lowagie.text.Font;
 import com.lowagie.text.Rectangle;
@@ -82,7 +84,7 @@ public class PdfExporter {
 
     public byte[] exportAggregation(List<AggregationResult> data, String title) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 40, 40, 60, 40);
+            Document doc = new PdfDoc(PageSize.A4, 40, 40, 60, 40);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             String tenant = tenantName();
             writer.setPageEvent(new PageFooter(tenant, title));
@@ -224,8 +226,8 @@ public class PdfExporter {
             cb.beginText();
             cb.setFontAndSize(baseFont, 8);
             float y = document.bottom() - 10;
-            cb.setTextMatrix(document.left(), y);
-            cb.showText(company + " | " + title + " | CONFIDENTIAL");
+            PdfText.show(cb, baseFont, 8, Color.BLACK, Element.ALIGN_LEFT, company + " | " + title + " | CONFIDENTIAL", document.left(), y, 0);
+            cb.setFontAndSize(baseFont, 8);
             cb.setTextMatrix(document.right() - 60, y);
             cb.showText("Page " + writer.getPageNumber() + " of ");
             cb.endText();

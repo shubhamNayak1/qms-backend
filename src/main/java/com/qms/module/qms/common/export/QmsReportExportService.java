@@ -1,5 +1,6 @@
 package com.qms.module.qms.common.export;
 
+import com.qms.common.util.PdfDoc;
 import com.qms.common.exception.AppException;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
@@ -93,7 +94,7 @@ public class QmsReportExportService {
                 .getResultList();
 
         return writeTable(format, recordType,
-                words(recordType) + " log (" + DAY.format(dFrom) + " to " + DAY.format(dTo) + ")",
+                com.qms.common.util.CodeWords.of(recordType) + " log (" + DAY.format(dFrom) + " to " + DAY.format(dTo) + ")",
                 cols.stream().map(LogCol::label).toList(),
                 rows.stream().map(r -> Arrays.stream(r).map(QmsReportExportService::cell).toList()).toList());
     }
@@ -149,15 +150,9 @@ public class QmsReportExportService {
         if (o instanceof LocalDate d) return DAY.format(d);
         String s = o.toString();
         if (s.indexOf('<') >= 0 || s.indexOf('&') >= 0) s = com.qms.common.util.HtmlSanitizer.toPlainText(s);
-        if (CODE.matcher(s).matches()) s = words(s);
+        if (CODE.matcher(s).matches()) s = com.qms.common.util.CodeWords.of(s);
         s = s.strip();
         return s.length() > 32_000 ? s.substring(0, 32_000) + "…" : s;   // a sheet cell holds no more
-    }
-
-    private static String words(String code) {
-        String s = code.replace('_', ' ').toLowerCase();
-        s = Character.toUpperCase(s.charAt(0)) + s.substring(1);
-        return s.replaceAll("(?i)\\bcapa\\b", "CAPA").replaceAll("\\bqa\\b", "QA").replaceAll("\\bhod\\b", "HOD").replaceAll("\\bra\\b", "RA");
     }
 
     /**
@@ -249,7 +244,7 @@ public class QmsReportExportService {
         // Phase 4 Stage 9G — admin-editable PDF template for this module.
         var tpl = pdfTemplateService.resolve(recordType);
         try (ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4.rotate(), 36, 36, 64, 44);
+            Document doc = new PdfDoc(PageSize.A4.rotate(), 36, 36, 64, 44);
             PdfWriter writer = PdfWriter.getInstance(doc, buf);
             // Logo, header, footer, page numbers and watermark come from the admin template.
             writer.setPageEvent(pdfTemplateService.decorator(recordType, title, null));

@@ -1,8 +1,10 @@
 package com.qms.module.dms.design;
 
+import com.qms.common.util.PdfDoc;
+import com.qms.common.util.PdfText;
 import com.lowagie.text.*;
 import com.lowagie.text.pdf.*;
-import com.qms.module.dms.design.PdfText.Look;
+import com.qms.common.util.PdfText.Look;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
@@ -21,7 +23,7 @@ final class ApprovalPage {
 
     static byte[] draw(Content c, Rectangle size, Color accent, PdfText text) throws Exception {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document pdf = new Document(size, 54, 54, PageDesign.HEAD + 58, PageDesign.FOOT + 10);
+            Document pdf = new PdfDoc(size, 54, 54, PageDesign.HEAD + 58, PageDesign.FOOT + 10);
             PdfWriter.getInstance(pdf, out);
             pdf.open();
             pdf.add(paragraph(text, c.company(), Look.of(11, true, GREY), 0));
