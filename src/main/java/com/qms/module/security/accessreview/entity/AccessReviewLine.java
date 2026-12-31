@@ -28,6 +28,13 @@ public class AccessReviewLine extends BaseEntity {
     @Column(name = "comment",     columnDefinition = "TEXT") private String comment;
     @Column(name = "reviewed_at") private LocalDateTime reviewedAt;
 
+    // Filled in for the screen
+    @Transient private String cycleCode;
+    @Transient private String userName;
+    @Transient private String roleName;
+    /** Whether the person has the role today. */
+    @Transient private Boolean roleHeld;
+
     @Column(name = "is_deleted", nullable = false)
     @Builder.Default
     private boolean isDeleted = false;

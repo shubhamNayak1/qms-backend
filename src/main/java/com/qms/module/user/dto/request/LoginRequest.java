@@ -26,4 +26,10 @@ public class LoginRequest {
 
     @Schema(description = "One-time recovery code (used in place of totpCode when the authenticator is lost)")
     private String totpRecoveryCode;
+
+    @Schema(description = "Id of the sign-in picture, once POST /auth/captcha says one is needed")
+    private String captchaId;
+
+    @Schema(description = "The characters shown in the picture")
+    private String captchaAnswer;
 }

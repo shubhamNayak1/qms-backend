@@ -236,14 +236,20 @@ public class CapaService {
      * back onto the parent (e.g. {@code linked_capa_number} or
      * {@code capa_reference}) inside their own transaction.
      *
-     * Idempotency is handled by the caller — they should check whether
-     * their parent already carries a CAPA reference before invoking this.
+     * The person who raises it is its raiser; it is handed to the raiser of the
+     * parent record, who fills it in and submits it.
      */
     @Audited(action = AuditAction.CREATE, module = AuditModule.CAPA,
              entityType = "Capa",
-             description = "CAPA spawned from a parent record cross-link")
+             description = "CAPA raised from another record")
     @Transactional
-    public CapaResponse spawnFromParent(QmsRecord parent, String preliminaryInvestigation) {
+    public CapaResponse spawnFromParent(QmsRecord parent, String reason) {
+        recordGuard.requireNotSystemAccount();
+        // One made on the CAPA page for this record counts too; a cancelled one doesn't.
+        capaRepository.findFirstByParentRecordTypeAndParentRecordIdAndStatusNotAndIsDeletedFalseOrderByIdDesc(
+                parent.getRecordType().name(), parent.getId(), QmsStatus.CANCELLED).ifPresent(c -> {
+            throw AppException.badRequest("This record already has " + c.getRecordNumber() + ".");
+        });
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = (auth != null && auth.isAuthenticated()) ? auth.getName() : "SYSTEM";
 
@@ -251,14 +257,14 @@ public class CapaService {
         capa.setRecordNumber(recordNumberGenerator.generate(QmsRecordType.CAPA, TABLE));
         capa.setStatus(QmsStatus.DRAFT);
         capa.setRecordType(QmsRecordType.CAPA);
-        capa.setTitle("[From " + parent.getRecordType() + " " + parent.getRecordNumber() + "] "
-                      + parent.getTitle());
-        capa.setDescription(preliminaryInvestigation == null
-                ? parent.getDescription() : preliminaryInvestigation);
+        String title = "[From " + parent.getRecordNumber() + "] " + parent.getTitle();
+        capa.setTitle(title.length() > 255 ? title.substring(0, 255) : title);
+        capa.setDescription(reason == null || reason.isBlank()
+                ? parent.getDescription() : HtmlSanitizer.sanitize(reason));
         capa.setPriority(parent.getPriority());
         capa.setDepartmentId(parent.getDepartmentId());
         capa.setDepartment(parent.getDepartment());
-        capa.setRaisedById(parent.getRaisedById());
+        recordGuard.stampRaiser(capa);
         capa.setRaisedByName(username);
         // Assign to the parent's raiser by default so the spawned CAPA shows
         // in their bell — they need to flesh out the proposed CAPA at
@@ -289,6 +295,7 @@ public class CapaService {
         }
 
         Capa saved = capaRepository.save(capa);
+        recordGuard.logCreate(QmsRecordType.CAPA, saved, toResponse(saved));
         log.info("Spawned CAPA {} from {} {}",
                 saved.getRecordNumber(), parent.getRecordType(), parent.getRecordNumber());
         return toResponse(saved);

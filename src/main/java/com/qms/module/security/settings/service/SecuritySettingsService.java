@@ -15,8 +15,8 @@ import java.util.Map;
 /**
  * Phase 4 Stage 3D — Admin-tunable security settings.
  *
- * Reads are small and frequent (login path), so the service caches
- * typed values on top of the repo. The defaults exist as class
+ * Reads are frequent (every request looks at the idle time), so values are
+ * kept in memory and replaced on save; the backend runs as a single instance. The defaults exist as class
  * constants so a fresh DB is usable before an admin touches
  * anything.
  */
@@ -40,22 +40,32 @@ public class SecuritySettingsService {
             K_PASSWORD_EXPIRY_DAYS,   "90",
             K_PASSWORD_WARN_DAYS,     "7",
             K_MIN_USERNAME_LENGTH,    "4",
-            K_SESSION_IDLE_MINUTES,   "30"
+            K_SESSION_IDLE_MINUTES,   "15"
     );
 
     private final SecuritySettingRepository repo;
     private final OrgSecurityService        security;
+    private final Map<String, String>       values = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Transactional(readOnly = true)
     public List<SecuritySetting> listAll() {
-        return repo.findAllByIsDeletedFalseOrderBySettingKeyAsc();
+        List<SecuritySetting> all = new java.util.ArrayList<>(repo.findAllByIsDeletedFalseOrderBySettingKeyAsc());
+        // Nothing saved yet: the value in force is the default, shown without an id.
+        DEFAULTS.forEach((key, value) -> {
+            if (all.stream().anyMatch(s -> key.equals(s.getSettingKey()))) return;
+            SecuritySetting s = new SecuritySetting();
+            s.setSettingKey(key);
+            s.setSettingValue(value);
+            all.add(s);
+        });
+        return all;
     }
 
     @Transactional(readOnly = true)
     public String getString(String key) {
-        return repo.findBySettingKeyAndIsDeletedFalse(key)
+        return values.computeIfAbsent(key, k -> repo.findBySettingKeyAndIsDeletedFalse(k)
                 .map(SecuritySetting::getSettingValue)
-                .orElse(DEFAULTS.get(key));
+                .orElse(DEFAULTS.get(k)));
     }
 
     @Transactional(readOnly = true)
@@ -96,7 +106,9 @@ public class SecuritySettingsService {
         row.setLabel(req.getLabel());
         row.setDescription(req.getDescription());
         security.currentUser().ifPresent(u -> row.setUpdatedById(u.getId()));
-        return repo.save(row);
+        SecuritySetting saved = repo.save(row);
+        values.put(saved.getSettingKey(), saved.getSettingValue());
+        return saved;
     }
 
     private void require(boolean cond, String msg) {

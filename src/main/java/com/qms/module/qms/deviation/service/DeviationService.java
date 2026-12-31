@@ -239,27 +239,24 @@ public class DeviationService {
     }
 
     /**
-     * Cross-module CAPA spawn — called from this Deviation's HOD Assessment
-     * stage when {@code capa_required = true}. Idempotent: returns null if
-     * the Deviation already carries a {@code linked_capa_number}.
+     * Cross-module CAPA spawn — called from this Deviation's screen.
+     * Refused when the record already has one.
      */
     @Audited(action = AuditAction.SUBMIT, module = AuditModule.DEVIATION,
              entityType = "Deviation", entityIdArgIndex = 0,
-             description = "Deviation spawned a CAPA cross-link")
+             description = "CAPA raised from this record")
     @Transactional
-    public CapaResponse spawnCapa(Long id, String preliminaryInvestigation) {
+    public CapaResponse spawnCapa(Long id, String reason) {
         Deviation d = findById(id);
-        access.requireOn(d, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
+        access.requireMayRaiseCapa(d);
         if (d.getLinkedCapaNumber() != null && !d.getLinkedCapaNumber().isBlank()) {
-            log.info("Deviation {} already linked to CAPA {}; skipping spawn.",
-                    d.getRecordNumber(), d.getLinkedCapaNumber());
-            return null;
+            throw AppException.badRequest("This record already has " + d.getLinkedCapaNumber() + ".");
         }
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(d)))
                 .build());
 
-        CapaResponse capa = capaService.spawnFromParent(d, preliminaryInvestigation);
+        CapaResponse capa = capaService.spawnFromParent(d, reason);
         d.setCapaRequired(true);
         d.setLinkedCapaNumber(capa.getRecordNumber());
         d.setCapaReference(capa.getRecordNumber());

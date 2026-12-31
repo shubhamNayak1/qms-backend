@@ -79,6 +79,9 @@ public class MeResponse {
     /** Head of QA by role or by heading a QA department. */
     private boolean qaHead;
 
+    /** Minutes without any activity after which the pages sign the person out (Admin, Security). */
+    private int sessionIdleMinutes;
+
     /** The products of this installation, e.g. ["DMS", "QMS"]. */
     private java.util.Set<com.qms.common.product.Product> products;
 }

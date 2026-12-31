@@ -51,6 +51,7 @@ public class AuthService {
 
     private final LoginAttemptService loginAttempts;
     private final UserSessionService sessions;
+    private final com.qms.module.security.captcha.CaptchaService captcha;
 
     // ─── Login ───────────────────────────────────────────────
 
@@ -82,6 +83,17 @@ public class AuthService {
         // Pre-auth: check if account is locked before attempting Spring Security auth
         userRepository.findByUsernameOrEmail(req.getUsernameOrEmail())
                 .ifPresent(this::checkAccountLocked);
+
+        // After several wrong sign-ins the password is only looked at with the picture solved.
+        if (captcha.isNeededFor(req.getUsernameOrEmail()) && !captcha.solves(req.getCaptchaId(), req.getCaptchaAnswer())) {
+            boolean answered = req.getCaptchaAnswer() != null && !req.getCaptchaAnswer().isBlank();
+            publishFailedLoginContext(req.getUsernameOrEmail(), answered ? "CAPTCHA_WRONG" : "CAPTCHA_REQUIRED",
+                    answered ? "the characters did not match the picture" : "the picture was not answered");
+            throw new AppException(org.springframework.http.HttpStatus.UNAUTHORIZED,
+                    answered ? "CAPTCHA_WRONG" : "CAPTCHA_REQUIRED",
+                    answered ? "The characters did not match the picture. Please try the new one."
+                             : "Please also type the characters shown in the picture.");
+        }
 
         try {
             Authentication authentication = authenticationManager.authenticate(

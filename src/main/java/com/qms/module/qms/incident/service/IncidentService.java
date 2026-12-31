@@ -293,31 +293,26 @@ public class IncidentService {
     }
 
     /**
-     * Cross-module CAPA spawn — called from this Incident's HOD Assessment
-     * stage when {@code capa_required = true}. Idempotent: if the Incident
-     * already carries a {@code linked_capa_number}, returns the existing CAPA.
+     * Cross-module CAPA spawn — called from this Incident's screen.
+     * Refused when the record already has one.
      */
     @Audited(action = AuditAction.SUBMIT, module = AuditModule.INCIDENT,
              entityType = "Incident", entityIdArgIndex = 0,
-             description = "Incident spawned a CAPA cross-link")
+             description = "CAPA raised from this record")
     @Transactional
-    public CapaResponse spawnCapa(Long id, String preliminaryInvestigation) {
+    public CapaResponse spawnCapa(Long id, String reason) {
         Incident i = findById(id);
-        access.requireOn(i, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
+        access.requireMayRaiseCapa(i);
 
         if (i.getLinkedCapaNumber() != null && !i.getLinkedCapaNumber().isBlank()) {
-            log.info("Incident {} already linked to CAPA {}; skipping spawn.",
-                    i.getRecordNumber(), i.getLinkedCapaNumber());
-            // Caller must look up the existing CAPA themselves; we return the
-            // current incident response in the controller layer.
-            return null;
+            throw AppException.badRequest("This record already has " + i.getLinkedCapaNumber() + ".");
         }
 
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(i)))
                 .build());
 
-        CapaResponse capa = capaService.spawnFromParent(i, preliminaryInvestigation);
+        CapaResponse capa = capaService.spawnFromParent(i, reason);
         i.setCapaRequired(true);
         i.setLinkedCapaNumber(capa.getRecordNumber());
         i.setCapaReference(capa.getRecordNumber());

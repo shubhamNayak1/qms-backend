@@ -58,6 +58,14 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
 
     long countByIsSystemFalseAndIsDeletedFalse();
 
+    /** Active people of the customer, other than this one, who hold a role. */
+    @Query("""
+            SELECT COUNT(DISTINCT u) FROM User u JOIN u.roles r
+            WHERE r.name = :role AND u.id <> :except
+              AND u.isActive = true AND u.isDeleted = false AND u.isSystem = false
+            """)
+    long countOthersWithRole(@Param("role") String role, @Param("except") Long except);
+
     long countByIsSystemFalseAndIsDeletedFalseAndIsActive(boolean isActive);
 
     // ─── Paginated search ─────────────────────────────────────

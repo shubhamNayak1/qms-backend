@@ -81,9 +81,8 @@ public class AccessReviewController {
     @GetMapping("/lines/mine")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<List<AccessReviewLine>>> mine() {
-        Long me = orgSecurity.currentUser().map(User::getId)
-                .orElseThrow(() -> AppException.forbidden("Not authenticated."));
-        return ApiResponse.ok(service.pendingForReviewer(me));
+        User me = orgSecurity.currentUser().orElseThrow(() -> AppException.forbidden("Not authenticated."));
+        return ApiResponse.ok(service.waitingFor(me));
     }
 
     @PostMapping("/lines/{lineId}/attest")

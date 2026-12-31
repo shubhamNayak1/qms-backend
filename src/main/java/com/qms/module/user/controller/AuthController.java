@@ -25,6 +25,7 @@ public class AuthController {
     private final AuthService authService;
     private final com.qms.security.esign.SignatureGrantStore signatureGrantStore;
     private final UserService userService;
+    private final com.qms.module.security.captcha.CaptchaService captcha;
 
     // ─────────────────────────────────────────────────────────
     // GET /api/v1/auth/me
@@ -71,6 +72,17 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             jakarta.servlet.http.HttpServletRequest http) {
         return ApiResponse.ok("Login successful", authService.login(request, http));
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // POST /api/v1/auth/captcha
+    // ─────────────────────────────────────────────────────────
+    @PostMapping("/captcha")
+    @Operation(summary = "Whether signing in needs a picture solved, and the picture",
+               description = "Asked after several wrong sign-ins in a row (Admin, Security). A picture is good for one try.")
+    public ResponseEntity<ApiResponse<com.qms.module.security.captcha.CaptchaService.Challenge>> captcha(
+            @RequestBody java.util.Map<String, String> body) {
+        return ApiResponse.ok(captcha.challengeFor(body.get("usernameOrEmail")));
     }
 
     // ─────────────────────────────────────────────────────────

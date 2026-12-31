@@ -203,26 +203,23 @@ public class MarketComplaintService {
     /**
      * Cross-module CAPA spawn — called when this Market Complaint needs a
      * CAPA cross-link. Stamps the new CAPA's record number on this MC's
-     * {@code capa_reference}. Idempotent.
+     * {@code capa_reference}. Refused when it already has one.
      */
     @Audited(action = AuditAction.SUBMIT, module = AuditModule.MARKET_COMPLAINT,
              entityType = "MarketComplaint", entityIdArgIndex = 0,
-             description = "Market Complaint spawned a CAPA cross-link")
+             description = "CAPA raised from this record")
     @Transactional
-    public com.qms.module.qms.capa.dto.response.CapaResponse spawnCapa(
-            Long id, String preliminaryInvestigation) {
+    public com.qms.module.qms.capa.dto.response.CapaResponse spawnCapa(Long id, String reason) {
         MarketComplaint mc = findById(id);
-        access.requireOn(mc, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
+        access.requireMayRaiseCapa(mc);
         if (mc.getCapaReference() != null && !mc.getCapaReference().isBlank()) {
-            log.info("Market Complaint {} already linked to CAPA {}; skipping spawn.",
-                    mc.getRecordNumber(), mc.getCapaReference());
-            return null;
+            throw AppException.badRequest("This record already has " + mc.getCapaReference() + ".");
         }
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(mc)))
                 .build());
 
-        var capa = capaService.spawnFromParent(mc, preliminaryInvestigation);
+        var capa = capaService.spawnFromParent(mc, reason);
         mc.setCapaRequired(true);
         mc.setCapaReference(capa.getRecordNumber());
         complaintRepository.save(mc);

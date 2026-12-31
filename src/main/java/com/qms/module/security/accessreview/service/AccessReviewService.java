@@ -10,7 +10,9 @@ import com.qms.module.security.accessreview.repository.AccessReviewCycleReposito
 import com.qms.module.security.accessreview.repository.AccessReviewLineRepository;
 import com.qms.module.user.entity.Role;
 import com.qms.module.user.entity.User;
+import com.qms.module.user.repository.RoleRepository;
 import com.qms.module.user.repository.UserRepository;
+import com.qms.module.user.service.UserService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -23,15 +25,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Phase 4 Stage 4 Block #5 — Periodic Access Review.
  *
  * Admin opens a cycle; the service materialises one line per (user, role)
  * in scope. Reviewers attest each line APPROVED / REVOKE / MODIFY with a
- * free-text comment. Closing a cycle marks it CLOSED and returns summary
- * counts. REVOKE actions are not auto-applied here — the summary feeds the
- * follow-up ticket flow owned by the admin UI.
+ * free-text comment. REVOKE takes the role away at once; MODIFY changes nothing
+ * by itself, an administrator makes the change under Users. Closing a cycle
+ * marks it CLOSED and returns summary counts.
  */
 @Slf4j
 @Service
@@ -42,8 +46,13 @@ public class AccessReviewService {
     private final AccessReviewLineRepository  lines;
     private final UserRepository              users;
     private final OrgSecurityService          orgSecurity;
+    private final UserService                 userService;
+    private final RoleRepository              roles;
     // Phase 4 Stage 7H — parses scope JSON for the line generator.
     private final ObjectMapper                mapper;
+
+    /** Roles that may decide any line, as on the endpoint. */
+    private static final Set<String> REVIEWERS = Set.of("SUPER_ADMIN", "ADMIN", "QA_MANAGER");
 
     private static final TypeReference<List<Long>> LONG_LIST = new TypeReference<>() {};
 
@@ -97,6 +106,7 @@ public class AccessReviewService {
         int generated = 0;
         for (User u : users.findAll()) {
             if (!Boolean.TRUE.equals(u.getIsActive())) continue;
+            if (Boolean.TRUE.equals(u.getIsSystem())) continue;   // BaserasTech support: switched off and on, not reviewed
             if (!siteFilter.isEmpty()
                     && (u.getPrimarySiteId() == null
                         || !siteFilter.contains(u.getPrimarySiteId()))) {
@@ -154,13 +164,31 @@ public class AccessReviewService {
 
     @Transactional(readOnly = true)
     public List<AccessReviewLine> linesFor(Long cycleId) {
-        return lines.findAllByCycleIdAndIsDeletedFalseOrderByUserIdAsc(cycleId);
+        return withNames(lines.findAllByCycleIdAndIsDeletedFalseOrderByUserIdAsc(cycleId));
     }
 
     @Transactional(readOnly = true)
-    public List<AccessReviewLine> pendingForReviewer(Long reviewerId) {
-        return lines.findAllByReviewerIdAndVerdictAndIsDeletedFalseOrderByCycleIdDesc(
-                reviewerId, Verdict.PENDING);
+    public List<AccessReviewLine> waitingFor(User me) {
+        boolean reviewer = me.getRoles().stream().anyMatch(r -> REVIEWERS.contains(r.getName()));
+        return withNames(lines.findWaitingFor(me.getId(), reviewer));
+    }
+
+    private List<AccessReviewLine> withNames(List<AccessReviewLine> found) {
+        Map<Long, User> people = users.findAllById(found.stream().map(AccessReviewLine::getUserId).distinct().toList())
+                .stream().collect(Collectors.toMap(User::getId, Function.identity()));
+        Map<Long, String> roleNames = roles.findAllById(found.stream().map(AccessReviewLine::getRoleId).distinct().toList())
+                .stream().collect(Collectors.toMap(Role::getId, r -> r.getDisplayName() == null ? r.getName() : r.getDisplayName()));
+        Map<Long, String> codes = cycles.findAllById(found.stream().map(AccessReviewLine::getCycleId).distinct().toList())
+                .stream().collect(Collectors.toMap(AccessReviewCycle::getId, AccessReviewCycle::getCode));
+        for (AccessReviewLine l : found) {
+            User u = people.get(l.getUserId());
+            l.setCycleCode(codes.get(l.getCycleId()));
+            l.setRoleName(roleNames.get(l.getRoleId()));
+            if (u == null) continue;
+            l.setUserName(u.getFullName().isBlank() ? u.getUsername() : u.getFullName());
+            l.setRoleHeld(u.getRoles().stream().anyMatch(r -> r.getId().equals(l.getRoleId())));
+        }
+        return found;
     }
 
     @Transactional
@@ -175,10 +203,17 @@ public class AccessReviewService {
         if (c.getStatus() != Status.OPEN) {
             throw AppException.badRequest("Cycle is not OPEN — cannot attest.");
         }
+        if (line.getVerdict() != Verdict.PENDING) {
+            throw AppException.badRequest("This line is already decided.");
+        }
         Long me = orgSecurity.currentUser().map(User::getId)
                 .orElseThrow(() -> AppException.forbidden("Not authenticated."));
         if (me.equals(line.getUserId()))
             throw AppException.forbidden("Somebody else must review your own access.");
+        if (verdict == Verdict.REVOKE) {
+            userService.removeRole(line.getUserId(), line.getRoleId(),
+                    "access review " + c.getCode() + (comment == null || comment.isBlank() ? "" : ", " + comment.trim()));
+        }
         line.setReviewerId(me);
         line.setVerdict(verdict);
         line.setComment(comment);
