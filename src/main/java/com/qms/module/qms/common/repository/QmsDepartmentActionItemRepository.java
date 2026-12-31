@@ -22,16 +22,21 @@ public interface QmsDepartmentActionItemRepository
 
     Optional<QmsDepartmentActionItem> findByIdAndIsDeletedFalse(Long id);
 
-    /**
-     * Non-completed items whose target_date falls on {@code date} — used by
-     * the daily reminder scheduler to notify dept HODs about upcoming
-     * deadlines. Filters out COMPLETED items and rows already soft-deleted.
-     */
+    /** Mandatory actions of a record that are not done yet. */
     @Query("""
-            SELECT a FROM QmsDepartmentActionItem a
-            WHERE a.isDeleted = FALSE
-              AND a.status <> 'COMPLETED'
-              AND a.targetDate = :date
+            SELECT a FROM QmsDepartmentActionItem a, QmsDepartmentComment c
+            WHERE a.deptCommentId = c.id AND c.recordType = :type AND c.recordId = :recordId
+              AND a.isDeleted = FALSE AND c.isDeleted = FALSE AND a.mandatory = TRUE AND a.status <> 'COMPLETED'
+            ORDER BY a.id
             """)
-    List<QmsDepartmentActionItem> findDueOn(@Param("date") LocalDate date);
+    List<QmsDepartmentActionItem> findOpenMandatory(@Param("type") com.qms.common.enums.QmsRecordType type, @Param("recordId") Long recordId);
+
+    /** Open actions of these departments that are due by a date, to remind them. */
+    @Query("""
+            SELECT a, c FROM QmsDepartmentActionItem a, QmsDepartmentComment c
+            WHERE a.deptCommentId = c.id AND c.departmentId IN :departments AND a.isDeleted = FALSE AND c.isDeleted = FALSE
+              AND a.status <> 'COMPLETED' AND COALESCE(a.extensionDate, a.targetDate) <= :until
+            ORDER BY a.targetDate
+            """)
+    List<Object[]> findDueFor(@Param("departments") java.util.Collection<Long> departments, @Param("until") LocalDate until);
 }

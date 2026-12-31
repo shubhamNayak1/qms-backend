@@ -31,7 +31,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
               AND (:status     IS NULL OR e.status      = :status)
               AND (:department IS NULL OR e.userDepartment = :department)
               AND (:overdue    IS NULL OR :overdue = false
-                   OR (e.dueDate < CURRENT_DATE AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')))
+                   OR (e.dueDate < CURRENT_DATE AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED','EXPIRED','RETRAINING')))
             """)
     Page<Enrollment> search(@Param("userId")     Long             userId,
                             @Param("programId")  Long             programId,
@@ -49,14 +49,14 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
     long countByProgram_IdAndStatusAndIsDeletedFalse(Long programId, EnrollmentStatus status);
 
     /** Every live assignment of a program except the given status (used with CANCELLED). */
-    long countByProgram_IdAndStatusNotAndIsDeletedFalse(Long programId, EnrollmentStatus status);
+    long countByProgram_IdAndStatusNotInAndIsDeletedFalse(Long programId, java.util.Collection<EnrollmentStatus> status);
 
     @Query("""
             SELECT e FROM Enrollment e
             WHERE e.isDeleted  = false
               AND e.isBackdated = false
               AND e.dueDate < :today
-              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')
+              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED','EXPIRED','RETRAINING')
             """)
     List<Enrollment> findOverdue(@Param("today") LocalDate today);
 
@@ -65,7 +65,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
             WHERE e.isDeleted  = false
               AND e.isBackdated = false
               AND e.dueDate BETWEEN :today AND :warningDate
-              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')
+              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED','EXPIRED','RETRAINING')
             """)
     List<Enrollment> findDueSoon(@Param("today")       LocalDate today,
                                  @Param("warningDate") LocalDate warningDate);
@@ -82,7 +82,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
     @Query("""
             SELECT
               COUNT(CASE WHEN e.status IN ('COMPLETED','WAIVED') THEN 1 END) * 100.0 /
-              NULLIF(COUNT(CASE WHEN e.status != 'CANCELLED' THEN 1 END), 0)
+              NULLIF(COUNT(CASE WHEN e.status NOT IN ('CANCELLED','EXPIRED','RETRAINING') THEN 1 END), 0)
             FROM Enrollment e
             WHERE e.program.id = :programId AND e.isDeleted = false
             """)
@@ -97,7 +97,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
               AND e.isBackdated = false
               AND e.userId = :userId
               AND e.dueDate < :today
-              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')
+              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED','EXPIRED','RETRAINING')
             ORDER BY e.dueDate ASC
             """)
     List<Enrollment> findOverdueForUser(@Param("userId") Long userId,
@@ -110,7 +110,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
               AND e.isBackdated = false
               AND e.userId = :userId
               AND e.dueDate BETWEEN :today AND :warningDate
-              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED')
+              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED','EXPIRED','RETRAINING')
             ORDER BY e.dueDate ASC
             """)
     List<Enrollment> findDueSoonForUser(@Param("userId")      Long      userId,
@@ -141,7 +141,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
                     AND o.program.id = e.program.id
                     AND o.id        <> e.id
                     AND o.createdAt > e.completedAt
-                    AND o.status NOT IN ('COMPLETED','CANCELLED','WAIVED')
+                    AND o.status NOT IN ('COMPLETED','CANCELLED','WAIVED','EXPIRED','RETRAINING')
               )
               AND e.id = (
                   SELECT MAX(l.id) FROM Enrollment l

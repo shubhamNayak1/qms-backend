@@ -76,6 +76,10 @@ public class TrainingSession {
     @Column(name = "trainer_id")
     private Long trainerId;
 
+    /** The entry in the list of qualified trainers. */
+    @Column(name = "qualified_trainer_id")
+    private Long qualifiedTrainerId;
+
     @Column(name = "trainer_name", length = 150)
     private String trainerName;
 

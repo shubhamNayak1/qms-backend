@@ -1,8 +1,11 @@
 package com.qms.module.reports.custom.service;
 
+import com.qms.common.enums.QmsRecordType;
 import com.qms.common.product.Products;
 import com.qms.module.dms.service.DocumentAccessService;
 import com.qms.module.org.service.OrgSecurityService;
+import com.qms.module.qms.common.access.QmsAccess;
+import com.qms.module.qms.common.access.QmsAction;
 import com.qms.module.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -55,6 +58,7 @@ public class ReportSources {
     private final DocumentAccessService documentAccess;
     private final JdbcTemplate jdbc;
     private final Products products;
+    private final QmsAccess qmsAccess;
 
     // ── Source catalogue ──────────────────────────────────────────────────
     private static final Map<String, Source> SOURCES = new LinkedHashMap<>();
@@ -68,6 +72,16 @@ public class ReportSources {
     private static Col p(String k, String l) { return new Col(k, l, Type.TEXT, true); }
     private static Col d(String k, String l) { return new Col(k, l, Type.DATE, false); }
     private static Col n(String k, String l) { return new Col(k, l, Type.NUMBER, false); }
+
+    /** The columns every log of quality records has, after the record's own ones. */
+    private static LinkedHashMap<String, Col> logCols(Col... own) {
+        LinkedHashMap<String, Col> m = cols(t("record_number", "Record number"), d("created_at", "Raised on"), t("title", "Title"), t("description", "Description"), p("category", "Category"));
+        m.putAll(cols(own));
+        m.putAll(cols(p("status", "Status"), p("department", "Department"), t("raised_by_name", "Raised by"), d("approved_at", "Approved on"), t("approved_by_name", "Approved by"),
+                d("target_date", "Target date"), d("extended_to", "Extended to"), n("extended_days", "Extended by (days)"), t("extension_reason", "Reason for extension"),
+                n("actions", "Action plans"), n("open_actions", "Open action plans"), p("overdue", "Overdue"), d("closed_date", "Closed on"), n("days_to_close", "Days to close")));
+        return m;
+    }
 
     private static void add(Source s) { SOURCES.put(s.key(), s); }
 
@@ -84,6 +98,96 @@ public class ReportSources {
                      d("created_at", "Raised on"), d("closed_date", "Closed on"), n("days_open", "Days open")),
                 List.of("record_number", "title", "record_type", "status", "priority", "department", "assigned_to_name", "created_at"),
                 "created_at"));
+
+        // The logs an inspector asks for: one row per record, action plan or extension, with every date.
+        String plain = "TRIM(REGEXP_REPLACE(REGEXP_REPLACE(COALESCE(r.description, ''), '<[^>]+>', ' ', 'g'), '\\s+', ' ', 'g'))";
+        String log = "SELECT '%s' AS _type, r.department_id AS _department_id, r.raised_by_id AS _raised_by_id, r.assigned_to_id AS _assigned_to_id, "
+                + "r.record_number, r.created_at, r.title, " + plain + """
+                 AS description, INITCAP(REPLACE(r.status, '_', ' ')) AS status, r.category, r.department, r.raised_by_name,
+                  ap.approved_at, ap.approved_by_name, COALESCE(x.first_target, r.target_completion_date) AS target_date, x.extended_to, x.extended_to - x.first_target AS extended_days,
+                  x.reasons AS extension_reason, a.actions, a.open_actions, r.closed_date, r.closed_date - CAST(r.created_at AS date) AS days_to_close,
+                  CASE WHEN r.closed_date IS NULL AND r.status <> 'CANCELLED' AND r.target_completion_date < CURRENT_DATE THEN 'Yes' ELSE 'No' END AS overdue%s
+                  FROM %s r
+                  LEFT JOIN LATERAL (SELECT (ARRAY_AGG(h.previous_target_date ORDER BY h.id))[1] AS first_target, (ARRAY_AGG(h.requested_date ORDER BY h.id DESC))[1] AS extended_to,
+                                            STRING_AGG(h.reason_text, '; ' ORDER BY h.id) AS reasons
+                                       FROM qms_tcd_extension_history h WHERE h.record_type = '%s' AND h.record_id = r.id AND h.status = 'APPROVED' AND NOT h.is_deleted) x ON TRUE
+                  LEFT JOIN LATERAL (SELECT COUNT(*) AS actions, COUNT(*) FILTER (WHERE i.status <> 'COMPLETED') AS open_actions
+                                       FROM qms_department_action_items i JOIN qms_department_comments c ON c.id = i.dept_comment_id
+                                      WHERE c.record_type = '%s' AND c.record_id = r.id AND NOT i.is_deleted AND NOT c.is_deleted) a ON TRUE
+                  LEFT JOIN LATERAL (SELECT CAST(e->>'changedAt' AS timestamp) AS approved_at, COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), e->>'changedByUsername') AS approved_by_name
+                                       FROM JSONB_ARRAY_ELEMENTS(CASE WHEN LEFT(r.status_history, 1) = '[' THEN CAST(r.status_history AS jsonb) ELSE CAST('[]' AS jsonb) END) e
+                                       LEFT JOIN users u ON u.username = e->>'changedByUsername'
+                                      WHERE e->>'fromStatus' = 'PENDING_HEAD_QA' AND e->>'toStatus' IN ('PENDING_ATTACHMENTS', 'PENDING_CLOSURE', 'PENDING_VERIFICATION', 'CLOSED')
+                                      ORDER BY 1 DESC LIMIT 1) ap ON TRUE
+                 WHERE NOT r.is_deleted""";
+        Col[] own = {p("source", "Source of CAPA"), p("capa_type", "Type"), t("parent_record_number", "Raised from"), t("root_cause", "Root cause"), p("is_effective", "Effective")};
+        add(new Source("QMS_CAPA_LOG", "CAPA log", "Quality", "Every CAPA with its source, approval, target date, extension and action plans.",
+                log.formatted("CAPA", ", r.source, r.capa_type, r.parent_record_number, r.root_cause, CASE WHEN r.is_effective THEN 'Yes' WHEN NOT r.is_effective THEN 'No' END AS is_effective", "qms_capa", "CAPA", "CAPA"),
+                logCols(own), List.of("record_number", "created_at", "description", "source", "status", "approved_at", "target_date", "extended_to", "closed_date"), "created_at"));
+        add(new Source("QMS_CHANGE_LOG", "Change control log", "Quality", "Every change control with its category, what it relates to, approval, target date and extension.",
+                log.formatted("CHANGE_CONTROL", ", r.change_type, r.change_category, r.risk_level, r.implementation_date", "qms_change_control", "CHANGE_CONTROL", "CHANGE_CONTROL"),
+                logCols(p("change_type", "Change related to"), p("change_category", "Permanent or temporary"), p("risk_level", "Risk level"), d("implementation_date", "Carried out on")),
+                List.of("record_number", "created_at", "title", "category", "change_type", "status", "approved_at", "target_date", "extended_to", "closed_date"), "created_at"));
+        add(new Source("QMS_DEVIATION_LOG", "Deviation log", "Quality", "Every deviation with its classification, investigation, target date and extension.",
+                log.formatted("DEVIATION", ", r.deviation_type, r.process_area, r.product_batch, r.observation_date, r.linked_capa_number, (SELECT i.lead_name FROM qms_investigation i WHERE i.record_type = 'DEVIATION' AND i.record_id = r.id) AS investigated_by, "
+                        + "(SELECT i.root_cause FROM qms_investigation i WHERE i.record_type = 'DEVIATION' AND i.record_id = r.id) AS root_cause", "qms_deviation", "DEVIATION", "DEVIATION"),
+                logCols(p("deviation_type", "Type"), p("process_area", "Process or area"), t("product_batch", "Product or batch"), d("observation_date", "Observed on"),
+                        t("linked_capa_number", "CAPA"), t("investigated_by", "Investigation led by"), t("root_cause", "Root cause")),
+                List.of("record_number", "created_at", "title", "category", "department", "status", "target_date", "extended_to", "closed_date"), "created_at"));
+
+        String records = """
+                (SELECT 'CAPA' AS type, id, record_number, title, department_id, raised_by_id, assigned_to_id, status FROM qms_capa WHERE NOT is_deleted
+                 UNION ALL SELECT 'DEVIATION', id, record_number, title, department_id, raised_by_id, assigned_to_id, status FROM qms_deviation WHERE NOT is_deleted
+                 UNION ALL SELECT 'INCIDENT', id, record_number, title, department_id, raised_by_id, assigned_to_id, status FROM qms_incident WHERE NOT is_deleted
+                 UNION ALL SELECT 'MARKET_COMPLAINT', id, record_number, title, department_id, raised_by_id, assigned_to_id, status FROM qms_market_complaint WHERE NOT is_deleted
+                 UNION ALL SELECT 'CHANGE_CONTROL', id, record_number, title, department_id, raised_by_id, assigned_to_id, status FROM qms_change_control WHERE NOT is_deleted) r""";
+        String rowRule = "SELECT r.type AS _type, r.department_id AS _department_id, r.raised_by_id AS _raised_by_id, r.assigned_to_id AS _assigned_to_id, "
+                + "CASE r.type WHEN 'CAPA' THEN 'CAPA' ELSE INITCAP(REPLACE(r.type, '_', ' ')) END AS record_type, r.record_number, r.title, INITCAP(REPLACE(r.status, '_', ' ')) AS record_status, ";
+        add(new Source("QMS_ACTIONS", "Action plan log", "Quality", "Every action plan: what, who, by when, extended how often, and what was done.",
+                rowRule + """
+                'AI-' || LPAD(CAST(i.id AS varchar), 6, '0') AS action_number, i.description, c.department_name AS department, CASE WHEN i.mandatory THEN 'Yes' ELSE 'No' END AS mandatory,
+                  INITCAP(REPLACE(i.status, '_', ' ')) AS status, i.created_at, i.target_date, i.extension_date, i.extension_date - i.target_date AS extended_days,
+                  (SELECT COUNT(*) FROM qms_action_item_extension e WHERE e.action_item_id = i.id) AS extensions, i.extension_reason, i.action_taken, i.completed_by_name, i.completed_at,
+                  CASE WHEN i.status <> 'COMPLETED' AND COALESCE(i.extension_date, i.target_date) < CURRENT_DATE THEN 'Yes' ELSE 'No' END AS overdue
+                  FROM qms_department_action_items i JOIN qms_department_comments c ON c.id = i.dept_comment_id
+                  JOIN """ + " " + records + " ON r.type = c.record_type AND r.id = c.record_id WHERE NOT i.is_deleted AND NOT c.is_deleted",
+                cols(t("action_number", "Action number"), p("record_type", "Record type"), t("record_number", "Record number"), t("title", "Record title"), p("record_status", "Record status"),
+                     t("description", "Action"), p("department", "Department"), p("mandatory", "Mandatory"), p("status", "Status"), d("created_at", "Assigned on"), d("target_date", "Target date"),
+                     d("extension_date", "Extended to"), n("extended_days", "Extended by (days)"), n("extensions", "Extensions"), t("extension_reason", "Reason for extension"), t("action_taken", "Action taken"),
+                     t("completed_by_name", "Completed by"), d("completed_at", "Completed on"), p("overdue", "Overdue")),
+                List.of("action_number", "record_number", "description", "department", "status", "target_date", "extension_date", "action_taken", "completed_at"), "created_at"));
+        add(new Source("QMS_EXTENSIONS", "Extension log", "Quality", "Every extension of a target date, for records and for action plans.",
+                rowRule + """
+                CAST('Record' AS varchar) AS extension_of, h.previous_target_date AS previous_date, h.requested_date AS new_date, h.requested_date - h.previous_target_date AS extended_days,
+                  INITCAP(REPLACE(h.reason_code, '_', ' ')) AS reason_group, h.reason_text AS reason, INITCAP(h.status) AS status, h.approval_level AS extension_no,
+                  TRIM(CONCAT(q.first_name, ' ', q.last_name)) AS asked_by, h.requested_at AS asked_at, TRIM(CONCAT(z.first_name, ' ', z.last_name)) AS decided_by, h.decided_at, h.decision_remark
+                  FROM qms_tcd_extension_history h LEFT JOIN users q ON q.id = h.requested_by_id LEFT JOIN users z ON z.id = h.decided_by_id
+                  JOIN """ + " " + records + " ON r.type = h.record_type AND r.id = h.record_id WHERE NOT h.is_deleted UNION ALL " + rowRule + """
+                'Action plan AI-' || LPAD(CAST(i.id AS varchar), 6, '0'), e.previous_date, e.new_date, e.new_date - e.previous_date, NULL, e.reason, 'Recorded',
+                  ROW_NUMBER() OVER (PARTITION BY i.id ORDER BY e.id), e.extended_by, e.extended_at, NULL, NULL, NULL
+                  FROM qms_action_item_extension e JOIN qms_department_action_items i ON i.id = e.action_item_id JOIN qms_department_comments c ON c.id = i.dept_comment_id
+                  JOIN """ + " " + records + " ON r.type = c.record_type AND r.id = c.record_id",
+                cols(p("record_type", "Record type"), t("record_number", "Record number"), t("title", "Record title"), p("record_status", "Record status"), t("extension_of", "Extension of"),
+                     d("previous_date", "Target date before"), d("new_date", "Extended to"), n("extended_days", "Extended by (days)"), n("extension_no", "Extension no."), p("reason_group", "Reason group"),
+                     t("reason", "Justification"), p("status", "Status"), t("asked_by", "Asked by"), d("asked_at", "Asked on"), t("decided_by", "Decided by"), d("decided_at", "Decided on"), t("decision_remark", "Decision remark")),
+                List.of("record_number", "extension_of", "previous_date", "new_date", "extended_days", "reason", "status", "asked_by", "decided_by", "decided_at"), "asked_at"));
+
+        add(new Source("QMS_RISKS", "Risk register", "Quality", "Risks with their FMEA scores, owner and next review.",
+                "SELECT risk_number, title, status, risk_level, severity, occurrence, detectability, rpn, process_area, product_name, owner_name, next_review_date, created_at FROM qms_risk WHERE is_deleted = FALSE",
+                cols(t("risk_number", "Risk number"), t("title", "Title"), p("status", "Status"), p("risk_level", "Level"), n("severity", "Severity"),
+                     n("occurrence", "Occurrence"), n("detectability", "Detectability"), n("rpn", "RPN"), p("process_area", "Process or area"),
+                     p("product_name", "Product"), t("owner_name", "Owner"), d("next_review_date", "Next review"), d("created_at", "Added on")),
+                List.of("risk_number", "title", "risk_level", "rpn", "status", "owner_name", "next_review_date"), "rpn"));
+        add(new Source("QMS_SUPPLIERS", "Suppliers", "Quality", "Suppliers with their status, criticality and next qualification.",
+                "SELECT supplier_code, legal_name, category, status, criticality, country, next_requal_date, created_at FROM qms_supplier WHERE is_deleted = FALSE",
+                cols(t("supplier_code", "Code"), t("legal_name", "Name"), p("category", "Category"), p("status", "Status"), p("criticality", "Criticality"),
+                     p("country", "Country"), d("next_requal_date", "Next qualification"), d("created_at", "Added on")),
+                List.of("supplier_code", "legal_name", "category", "status", "criticality", "next_requal_date"), "supplier_code"));
+        add(new Source("QMS_EQUIPMENT", "Equipment", "Quality", "Equipment with status, next calibration and next maintenance.",
+                "SELECT equipment_tag, name, status, criticality, location, manufacturer, serial_no, next_calibration_on, next_pm_on FROM qms_equipment WHERE is_deleted = FALSE",
+                cols(t("equipment_tag", "Number"), t("name", "Name"), p("status", "Status"), p("criticality", "Criticality"), p("location", "Location"),
+                     p("manufacturer", "Manufacturer"), t("serial_no", "Serial number"), d("next_calibration_on", "Next calibration"), d("next_pm_on", "Next maintenance")),
+                List.of("equipment_tag", "name", "status", "location", "next_calibration_on", "next_pm_on"), "equipment_tag"));
 
         String userBase = """
             FROM users u LEFT JOIN departments dep ON dep.id = u.department_id
@@ -326,7 +430,7 @@ public class ReportSources {
                        CASE WHEN p.is_mandatory THEN 'Mandatory' ELSE 'Optional' END AS mandatory,
                        e.status, e.due_date, e.started_at, e.completed_at, e.progress_percent, e.last_score,
                        e.attempts_used, e.assigned_by_name, e.created_at AS assigned_on,
-                       CASE WHEN e.status NOT IN ('COMPLETED', 'WAIVED', 'CANCELLED') AND e.due_date < CURRENT_DATE
+                       CASE WHEN e.status NOT IN ('COMPLETED', 'WAIVED', 'CANCELLED', 'EXPIRED', 'RETRAINING') AND e.due_date < CURRENT_DATE
                             THEN 'Overdue' ELSE 'On time' END AS timeliness,
                        e.waiver_reason
                   FROM lms_enrollments e JOIN lms_programs p ON p.id = e.program_id
@@ -366,13 +470,13 @@ public class ReportSources {
                        CASE WHEN p.assessment_required THEN 'Yes' ELSE 'No' END AS assessment,
                        p.pass_score, p.owner_name, p.created_at,
                        (SELECT COUNT(*) FROM lms_enrollments e WHERE e.program_id = p.id AND e.is_deleted = FALSE
-                           AND e.status <> 'CANCELLED') AS assigned,
+                           AND e.status NOT IN ('CANCELLED', 'EXPIRED', 'RETRAINING')) AS assigned,
                        (SELECT COUNT(*) FROM lms_enrollments e WHERE e.program_id = p.id AND e.is_deleted = FALSE
                            AND e.status IN ('COMPLETED', 'WAIVED')) AS completed,
                        (SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE e.status IN ('COMPLETED', 'WAIVED'))
                                      / NULLIF(COUNT(*), 0), 1)
                           FROM lms_enrollments e WHERE e.program_id = p.id AND e.is_deleted = FALSE
-                           AND e.status <> 'CANCELLED') AS compliance_pct
+                           AND e.status NOT IN ('CANCELLED', 'EXPIRED', 'RETRAINING')) AS compliance_pct
                   FROM lms_programs p WHERE p.is_deleted = FALSE""",
                 cols(t("code", "Code"), t("title", "Programme"), p("category", "Category"), p("department", "Department"),
                      p("status", "Status"), p("mandatory", "Mandatory"), n("estimated_duration_minutes", "Duration (min)"),
@@ -440,6 +544,10 @@ public class ReportSources {
         switch (s.key()) {
             case "QMS":
                 return Optional.of(Scope.all());   // unchanged from the original builder
+            case "QMS_CAPA_LOG": case "QMS_CHANGE_LOG": case "QMS_DEVIATION_LOG": case "QMS_ACTIONS": case "QMS_EXTENSIONS":
+                return qmsScope();
+            case "QMS_RISKS": case "QMS_SUPPLIERS": case "QMS_EQUIPMENT":
+                return c.superAdmin() || c.has("REGISTER_VIEW") ? Optional.of(Scope.all()) : Optional.empty();
             case "USERS": case "USER_ROLES": case "PERMISSIONS": case "ROLE_PERMISSIONS":
                 // Not USER_VIEW: every role carries it (for user pickers). People
                 // reports are for administrators, the QA head and auditors.
@@ -493,6 +601,27 @@ public class ReportSources {
             default:
                 return Optional.empty();
         }
+    }
+
+    /** The records this person may open: the same rule as QmsAccess.canView, without single invitations to comment. */
+    private Optional<Scope> qmsScope() {
+        var me = qmsAccess.me();
+        if (me.systemAccount()) return Optional.of(Scope.all());
+        List<String> any = new ArrayList<>();
+        List<Object> ps = new ArrayList<>();
+        for (QmsRecordType t : QmsAction.recordTypes()) {
+            if (!me.has(t, QmsAction.VIEW)) continue;
+            ps.add(t.name());
+            if (me.seesAll(t)) { any.add("_type = ?"); continue; }
+            String own = "_raised_by_id = ? OR _assigned_to_id = ?";
+            ps.add(me.id()); ps.add(me.id());
+            if (me.seesDepartment(t) && !me.departments().isEmpty()) {
+                own += " OR _department_id IN (" + String.join(", ", Collections.nCopies(me.departments().size(), "?")) + ")";
+                ps.addAll(me.departments());
+            }
+            any.add("(_type = ? AND (" + own + "))");
+        }
+        return any.isEmpty() ? Optional.empty() : Optional.of(new Scope("(" + String.join(" OR ", any) + ")", ps));
     }
 
     /** Same rule as DocumentAccessService.canRead, written against the sub-select's columns. */

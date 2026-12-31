@@ -75,7 +75,8 @@ public class CertificateController {
     @PostMapping("/{id}/revoke")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "Revoke a certificate",
-               description = "Used when a compliance breach invalidates prior training. Reason is mandatory.")
+               description = "Used when a compliance breach invalidates prior training. Reason is mandatory. The person gets the course again.")
+    @com.qms.common.product.ClientStaffOnly
     public ResponseEntity<ApiResponse<CertificateResponse>> revoke(
             @PathVariable Long id,
             @RequestParam String reason) {

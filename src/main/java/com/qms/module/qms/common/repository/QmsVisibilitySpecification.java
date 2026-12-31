@@ -40,6 +40,11 @@ public final class QmsVisibilitySpecification {
             List<Predicate> anyOf = new ArrayList<>();
             anyOf.add(cb.equal(root.get("raisedById"), me.id()));
             anyOf.add(cb.equal(root.get("assignedToId"), me.id()));
+            Subquery<Long> team = query.subquery(Long.class);
+            Root<com.qms.module.qms.investigation.Investigation> inv = team.from(com.qms.module.qms.investigation.Investigation.class);
+            anyOf.add(cb.exists(team.select(inv.get("id")).where(
+                    cb.equal(inv.get("recordType"), type), cb.equal(inv.get("recordId"), root.get("id")),
+                    cb.equal(inv.join("memberIds"), me.id()))));
             if (!me.departments().isEmpty()) {
                 if (me.seesDepartment(type)) anyOf.add(root.get("departmentId").in(me.departments()));
                 if (me.has(type, QmsAction.DEPT_COMMENT)) {

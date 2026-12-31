@@ -30,7 +30,7 @@ public final class OptionalStages {
             new OptionalStage("customerCommunicationRequired", PENDING_CUSTOMER_COMMENT);
 
     private static final Set<QmsStatus> LATER_STAGES = EnumSet.of(PENDING_HEAD_QA, PENDING_ATTACHMENTS,
-            PENDING_VERIFICATION, PENDING_VERIFICATION_REVIEW, CLOSED);
+            PENDING_CLOSURE, PENDING_CLOSURE_HOD, PENDING_VERIFICATION, PENDING_VERIFICATION_REVIEW, PENDING_FINAL_CLOSURE, CLOSED);
 
     /** The optional stages that can follow {@code from}, in the order they are visited. */
     public static List<OptionalStage> after(QmsRecordType type, QmsStatus from) {

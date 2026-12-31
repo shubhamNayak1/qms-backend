@@ -201,7 +201,7 @@ public class ModuleFieldRegistry {
             met("due_date",          "Due Date",          "due_date"),
             met("attempts_used",     "Attempts Used",     "attempts_used"),
             met("assigned_by",       "Assigned By",       "assigned_by_name"),
-            met("overdue",           "Overdue?",          "CASE WHEN due_date < NOW() AND status NOT IN ('COMPLETED','WAIVED','CANCELLED') THEN 'Yes' ELSE 'No' END")
+            met("overdue",           "Overdue?",          "CASE WHEN due_date < NOW() AND status NOT IN ('COMPLETED','WAIVED','CANCELLED','EXPIRED','RETRAINING') THEN 'Yes' ELSE 'No' END")
         ));
 
         // ── USER ──────────────────────────────────────────────────

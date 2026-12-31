@@ -15,6 +15,8 @@ public class QmsDepartmentActionItemResponse {
     private String        description;
     private LocalDate     targetDate;
     private String        status;
+    private Boolean mandatory;
+    private String actionTaken;
     private LocalDateTime completedAt;
     private Long          completedById;
     private String        completedByName;

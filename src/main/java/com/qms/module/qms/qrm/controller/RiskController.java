@@ -36,19 +36,19 @@ public class RiskController {
     private final RiskService service;
 
     @GetMapping
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<Risk>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<Risk>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DEPT_HEAD')")
+    @PreAuthorize("@registers.may('RISK_MANAGE')")
     @Operation(summary = "Create or update a risk row (id in body for updates)")
     public ResponseEntity<ApiResponse<Risk>> save(@RequestBody Risk req) {
         return ApiResponse.ok(service.save(req));
@@ -59,7 +59,7 @@ public class RiskController {
      * real waiter instead of a blanket "pending from QA".
      */
     @GetMapping("/{id}/closure-status")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> closureStatus(@PathVariable Long id) {
         return ApiResponse.ok(service.closureStatus(id));
     }
@@ -67,13 +67,13 @@ public class RiskController {
     // ── Controls ──
 
     @GetMapping("/{id}/controls")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<RiskControl>>> controls(@PathVariable Long id) {
         return ApiResponse.ok(service.controls(id));
     }
 
     @PostMapping("/{id}/controls")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DEPT_HEAD')")
+    @PreAuthorize("@registers.may('RISK_MANAGE')")
     public ResponseEntity<ApiResponse<RiskControl>> saveControl(
             @PathVariable("id") Long riskId, @RequestBody RiskControl req) {
         return ApiResponse.ok(service.saveControl(riskId, req));
@@ -82,13 +82,13 @@ public class RiskController {
     // ── Reviews ──
 
     @GetMapping("/{id}/reviews")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<RiskReview>>> reviews(@PathVariable Long id) {
         return ApiResponse.ok(service.reviews(id));
     }
 
     @PostMapping("/{id}/reviews")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('RISK_REVIEW')")
     @Operation(summary = "Stamp a periodic review on a risk")
     public ResponseEntity<ApiResponse<RiskReview>> postReview(
             @PathVariable("id") Long riskId, @RequestBody RiskReview req) {

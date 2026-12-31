@@ -1,5 +1,10 @@
 package com.qms.module.qms.oot.service;
 
+import com.qms.common.enums.AuditAction;
+import com.qms.common.enums.AuditModule;
+import com.qms.module.audit.annotation.Audited;
+import com.qms.module.qms.register.RegisterAccess;
+import static com.qms.module.qms.register.RegisterAccess.required;
 import com.qms.common.exception.AppException;
 import com.qms.common.util.ZoneIds;
 import com.qms.module.org.service.OrgSecurityService;
@@ -33,6 +38,8 @@ public class OotService {
     private final OotRuleRepository   ruleRepo;
     private final OotSignalRepository signalRepo;
     private final OrgSecurityService  orgSecurity;
+    private final RegisterAccess      registers;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     // ── Rule CRUD ─────────────────────────────────────────────
 
@@ -41,13 +48,25 @@ public class OotService {
         return ruleRepo.findAllByIsDeletedFalseOrderByProductNameAscTestNameAsc();
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "OotRule", description = "Trend limits saved")
     @Transactional
     public OotRule saveRule(OotRule req) {
         OotRule row = req.getId() == null ? new OotRule()
                 : ruleRepo.findById(req.getId())
                         .orElseThrow(() -> AppException.notFound("OotRule", req.getId()));
-        row.setProductName(req.getProductName());
-        row.setTestName(req.getTestName());
+        if (req.getId() != null) registers.before(row);
+        String product = required(req.getProductName(), "Product"), test = required(req.getTestName(), "Test");
+        ruleRepo.findByProductNameAndTestNameAndIsDeletedFalse(product, test)
+                .filter(r -> !r.getId().equals(req.getId()))
+                .ifPresent(r -> { throw AppException.conflict("There are already limits for this product and test."); });
+        if (req.getUcl() != null && req.getLcl() != null && req.getUcl().compareTo(req.getLcl()) <= 0)
+            throw AppException.badRequest("The upper limit must be above the lower limit.");
+        if (req.getRuleKind() == OotRule.RuleKind.STATIC_LIMITS && req.getUcl() == null && req.getLcl() == null)
+            throw AppException.badRequest("Fixed limits need an upper or a lower limit.");
+        if (req.getRuleKind() == OotRule.RuleKind.NELSON_RUN8 && req.getTargetValue() == null)
+            throw AppException.badRequest("Runs on one side need a target value.");
+        row.setProductName(product);
+        row.setTestName(test);
         row.setUcl(req.getUcl());
         row.setLcl(req.getLcl());
         row.setTargetValue(req.getTargetValue());
@@ -58,32 +77,56 @@ public class OotService {
         return ruleRepo.save(row);
     }
 
-    @Transactional
-    public void deleteRule(Long id) {
-        OotRule r = ruleRepo.findById(id).orElseThrow(() -> AppException.notFound("OotRule", id));
-        r.setIsDeleted(true);
-        ruleRepo.save(r);
-    }
-
     // ── Signal ingest ─────────────────────────────────────────
 
-    /** Entry point for LIMS / test-result handlers. Returns the signal if fired, else null. */
+    /** From a LIMS, by product and test. */
+    @Audited(action = AuditAction.CREATE, module = AuditModule.QMS, entityType = "OotRule", description = "Test result received")
     @Transactional
-    public OotSignal ingest(String productName, String testName, String batchNumber,
-                            BigDecimal observed, List<BigDecimal> recentHistory,
-                            BigDecimal cumulativeCusum) {
-        var rule = ruleRepo.findByProductNameAndTestNameAndIsDeletedFalse(productName, testName).orElse(null);
-        if (rule == null) return null;    // no rule configured — silent no-op
+    public OotSignal ingest(String productName, String testName, String batchNumber, BigDecimal observed) {
+        OotRule rule = ruleRepo.findByProductNameAndTestNameAndIsDeletedFalse(
+                        required(productName, "Product"), required(testName, "Test"))
+                .orElseThrow(() -> AppException.badRequest("No trend limits are set for this product and test."));
+        return keep(rule, batchNumber, observed);
+    }
 
-        OotSignal signal = OotEvaluator.evaluate(rule, observed, recentHistory, cumulativeCusum);
-        if (signal == null) return null;
+    @Audited(action = AuditAction.CREATE, module = AuditModule.QMS, entityType = "OotRule", description = "Test result entered", entityIdArgIndex = 0)
+    @Transactional
+    public OotSignal enter(Long ruleId, String batchNumber, BigDecimal observed) {
+        return keep(ruleRepo.findById(ruleId).orElseThrow(() -> AppException.notFound("Trend limit", ruleId)), batchNumber, observed);
+    }
 
-        signal.setBatchNumber(batchNumber);
-        signal.setObservedAt(signal.getObservedAt() == null ? ZoneIds.nowApp() : signal.getObservedAt());
-        OotSignal saved = signalRepo.save(signal);
-        log.info("OOT signal fired: rule {} / {} = {} → {} ({})",
-                rule.getProductName(), rule.getTestName(), observed, saved.getSignalKind(), saved.getSeverity());
-        return saved;
+    /** Keeps the result and compares it with those before it. Returns the signal, or null. */
+    private OotSignal keep(OotRule rule, String batchNumber, BigDecimal observed) {
+        required(observed, "Result");
+        if (!rule.isEnabled()) throw AppException.badRequest("The trend limits of this test are switched off.");
+        com.qms.module.audit.context.AuditContextHolder.set(com.qms.module.audit.context.AuditContext.builder().entityId(rule.getId())
+                .description("Test result entered: " + observed.toPlainString() + (batchNumber == null || batchNumber.isBlank() ? "" : ", batch " + batchNumber)).build());
+        var now = ZoneIds.nowApp();
+        List<BigDecimal> before = jdbc.queryForList("SELECT observed_value FROM qms_oot_result WHERE rule_id = ? AND observed_at >= ? ORDER BY observed_at, id",
+                BigDecimal.class, rule.getId(), now.minusDays(rule.getWindowDays()));
+        OotSignal signal = OotEvaluator.evaluate(rule, observed, before);
+        if (signal != null) {
+            signal.setBatchNumber(batchNumber);
+            signal = signalRepo.saveAndFlush(signal);
+        }
+        jdbc.update("INSERT INTO qms_oot_result (rule_id, batch_number, observed_value, observed_at, entered_by_name, signal_id) VALUES (?,?,?,?,?,?)",
+                rule.getId(), batchNumber, observed, now, registers.me().getFullName(), signal == null ? null : signal.getId());
+        return signal;
+    }
+
+    @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> results(Long ruleId) {
+        return jdbc.query("SELECT * FROM (SELECT * FROM qms_oot_result WHERE rule_id = ? ORDER BY observed_at DESC, id DESC LIMIT 100) x ORDER BY observed_at, id",
+                (rs, n) -> {
+                    java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("id", rs.getLong("id"));
+                    m.put("batchNumber", rs.getString("batch_number"));
+                    m.put("value", rs.getBigDecimal("observed_value").stripTrailingZeros());
+                    m.put("observedAt", rs.getTimestamp("observed_at").toLocalDateTime());
+                    m.put("enteredBy", rs.getString("entered_by_name"));
+                    m.put("signalId", rs.getObject("signal_id"));
+                    return m;
+                }, ruleId);
     }
 
     // ── Signal admin ──────────────────────────────────────────
@@ -95,6 +138,7 @@ public class OotService {
         return signalRepo.findAllByIsDeletedFalseOrderByObservedAtDesc();
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "OotSignal", description = "Out-of-trend signal answered", entityIdArgIndex = 0)
     @Transactional
     public OotSignal acknowledge(Long signalId, String narrative,
                                  Long linkedOosId, Long linkedDeviationId, Long linkedCapaId) {
@@ -105,6 +149,9 @@ public class OotService {
         }
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
+        required(narrative, "Answer");
+        registers.before(s);
+        s.setAcknowledgedByName(me.getFullName());
         s.setAcknowledgedAt(ZoneIds.nowApp());
         s.setAcknowledgedBy(me.getId());
         s.setNarrative(narrative);

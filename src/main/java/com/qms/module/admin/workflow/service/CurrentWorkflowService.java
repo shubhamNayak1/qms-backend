@@ -49,6 +49,9 @@ public class CurrentWorkflowService {
             Map.entry(PENDING_ATTACHMENTS, "dept attachments"),
             Map.entry(PENDING_VERIFICATION, "verification"),
             Map.entry(PENDING_VERIFICATION_REVIEW, "verification review"),
+            Map.entry(PENDING_CLOSURE, "closure by the initiator"),
+            Map.entry(PENDING_CLOSURE_HOD, "HOD closure"),
+            Map.entry(PENDING_FINAL_CLOSURE, "final closure"),
             Map.entry(EFFECTIVENESS_PENDING, "effectiveness check"),
             Map.entry(EFFECTIVENESS_REVIEW, "effectiveness review"),
             Map.entry(EFFECTIVENESS_VERIFIED, "effectiveness verified"));

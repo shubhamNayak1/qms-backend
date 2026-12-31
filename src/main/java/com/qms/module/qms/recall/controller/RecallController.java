@@ -26,58 +26,58 @@ public class RecallController {
 
     // Header
     @GetMapping
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<Recall>>> list() { return ApiResponse.ok(service.list()); }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<Recall>> get(@PathVariable Long id) { return ApiResponse.ok(service.get(id)); }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('RECALL_MANAGE')")
     @Operation(summary = "Create DRAFT recall")
     public ResponseEntity<ApiResponse<Recall>> create(@RequestBody Recall req) {
         return ApiResponse.created("Recall created", service.create(req));
     }
 
     @PostMapping("/{id}/initiate")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('RECALL_MANAGE')")
     public ResponseEntity<ApiResponse<Recall>> initiate(@PathVariable Long id) { return ApiResponse.ok(service.initiate(id)); }
 
     @PostMapping("/{id}/progress")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('RECALL_MANAGE')")
     public ResponseEntity<ApiResponse<Recall>> progress(@PathVariable Long id) { return ApiResponse.ok(service.progress(id)); }
 
     @PostMapping("/{id}/complete")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Recall>> complete(@PathVariable Long id) { return ApiResponse.ok(service.complete(id)); }
+    @PreAuthorize("@registers.may('RECALL_MANAGE')")
+    public ResponseEntity<ApiResponse<Recall>> complete(@PathVariable Long id, @RequestBody(required = false) java.util.Map<String, String> body) { return ApiResponse.ok(service.complete(id, body == null ? null : body.get("note"))); }
 
     @PostMapping("/{id}/terminate")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
-    public ResponseEntity<ApiResponse<Recall>> terminate(@PathVariable Long id) { return ApiResponse.ok(service.terminate(id)); }
+    @PreAuthorize("@registers.may('RECALL_MANAGE')")
+    public ResponseEntity<ApiResponse<Recall>> terminate(@PathVariable Long id, @RequestBody(required = false) java.util.Map<String, String> body) { return ApiResponse.ok(service.terminate(id, body == null ? null : body.get("note"))); }
 
     // Batches
     @GetMapping("/{id}/batches")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<RecallBatch>>> batches(@PathVariable Long id) {
         return ApiResponse.ok(service.batches(id));
     }
 
     @PostMapping("/{id}/batches")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('RECALL_MANAGE')")
     public ResponseEntity<ApiResponse<RecallBatch>> saveBatch(@PathVariable("id") Long recallId, @RequestBody RecallBatch req) {
         return ApiResponse.ok(service.saveBatch(recallId, req));
     }
 
     // Notices
     @GetMapping("/{id}/notices")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<RecallNotice>>> notices(@PathVariable Long id) {
         return ApiResponse.ok(service.notices(id));
     }
 
     @PostMapping("/{id}/notices")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('RECALL_MANAGE')")
     public ResponseEntity<ApiResponse<RecallNotice>> postNotice(@PathVariable("id") Long recallId, @RequestBody RecallNotice req) {
         return ApiResponse.ok(service.postNotice(recallId, req));
     }

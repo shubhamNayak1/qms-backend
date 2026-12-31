@@ -286,6 +286,8 @@ public class QmsDepartmentAttachmentService {
                 .description(r.getDescription())
                 .targetDate(r.getTargetDate())
                 .status(r.getStatus())
+                .mandatory(r.getMandatory())
+                .actionTaken(r.getActionTaken())
                 .extensionDate(r.getExtensionDate())
                 .extensionReason(r.getExtensionReason())
                 .completedAt(r.getCompletedAt())

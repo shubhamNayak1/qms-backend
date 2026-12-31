@@ -41,6 +41,15 @@ public class QmsDepartmentActionItem {
     @Builder.Default
     private String status = "PENDING";
 
+    /** The record goes on to its closure only when every mandatory action is done. */
+    @Column(name = "mandatory", nullable = false)
+    @Builder.Default
+    private Boolean mandatory = true;
+
+    /** What was really done, asked for when the action is completed. */
+    @Column(name = "action_taken", columnDefinition = "TEXT")
+    private String actionTaken;
+
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 

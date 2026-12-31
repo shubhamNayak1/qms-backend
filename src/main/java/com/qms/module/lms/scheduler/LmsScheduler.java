@@ -27,6 +27,7 @@ public class LmsScheduler {
 
     private final EnrollmentRepository enrollmentRepository;
     private final CertificateService   certificateService;
+    private final com.qms.module.lms.plan.JobRoleService jobRoles;
 
     @Value("${lms.training.overdue-warning-days:7}")
     private int warningDays;
@@ -72,5 +73,6 @@ public class LmsScheduler {
     @Scheduled(cron = "${lms.scheduler.expiry-cron:0 0 8 * * *}", zone = "${app.timezone:Asia/Kolkata}")
     public void expireLapsedCertificates() {
         certificateService.expireLapsed();
+        jobRoles.assignMissing(null);   // new people and new requirements
     }
 }

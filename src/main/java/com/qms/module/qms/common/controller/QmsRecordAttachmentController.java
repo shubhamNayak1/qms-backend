@@ -70,7 +70,7 @@ public class QmsRecordAttachmentController {
     }
 
     /** Some browsers send the whole path; keep the name only. */
-    static String plainName(String original) {
+    public static String plainName(String original) {
         String name = original == null ? "" : original.substring(
                 Math.max(original.lastIndexOf('/'), original.lastIndexOf('\\')) + 1).trim();
         if (name.isEmpty()) throw AppException.badRequest("The file has no name.");
@@ -78,7 +78,7 @@ public class QmsRecordAttachmentController {
         return name;
     }
 
-    static void requireAllowedType(String fileName) {
+    public static void requireAllowedType(String fileName) {
         String ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
         if (!fileName.contains(".") || !ALLOWED.contains(ext)) {
             throw AppException.badRequest(

@@ -26,8 +26,8 @@ public final class QmsStageRules {
     public static final List<QmsStatus> ORDER = List.of(
             DRAFT, PENDING_REVIEW, PENDING_HOD, PENDING_QA_REVIEW, PENDING_INVESTIGATION,
             PENDING_DEPT_COMMENT, PENDING_RA_REVIEW, PENDING_CUSTOMER_COMMENT, PENDING_SITE_HEAD,
-            PENDING_HEAD_QA, PENDING_ATTACHMENTS, PENDING_VERIFICATION, PENDING_VERIFICATION_REVIEW,
-            CLOSED, EFFECTIVENESS_PENDING, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED,
+            PENDING_HEAD_QA, PENDING_ATTACHMENTS, PENDING_CLOSURE, PENDING_CLOSURE_HOD, PENDING_VERIFICATION,
+            PENDING_VERIFICATION_REVIEW, PENDING_FINAL_CLOSURE, CLOSED, EFFECTIVENESS_PENDING, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED,
             DEVIATION_SPAWNED, REJECTED, REOPENED, CANCELLED);
 
     /** Reviews the person who raised the record cannot do on it. HOD steps stay open: a department has one head. */
@@ -54,6 +54,9 @@ public final class QmsStageRules {
             case PENDING_VERIFICATION        -> type == QmsRecordType.CAPA ? Set.of(DEPT_VERIFICATION)
                                               : Set.of(verification(type), HEAD_QA_CLOSURE);
             case PENDING_VERIFICATION_REVIEW -> Set.of(QA_VERIFICATION_REVIEW, HEAD_QA_CLOSURE);
+            case PENDING_CLOSURE             -> Set.of(SUBMIT);
+            case PENDING_CLOSURE_HOD         -> Set.of(DEPT_APPROVAL);
+            case PENDING_FINAL_CLOSURE       -> Set.of(HEAD_QA_CLOSURE);
             default -> Set.of();
         };
     }
@@ -76,6 +79,9 @@ public final class QmsStageRules {
             case PENDING_ATTACHMENTS         -> QA_COMPLETE_ATTACHMENTS;
             case PENDING_VERIFICATION        -> verification(type);
             case PENDING_VERIFICATION_REVIEW -> QA_VERIFICATION_REVIEW;
+            case PENDING_CLOSURE             -> SUBMIT;
+            case PENDING_CLOSURE_HOD         -> DEPT_APPROVAL;
+            case PENDING_FINAL_CLOSURE       -> HEAD_QA_CLOSURE;
             default                          -> QA_EFFECTIVENESS_REVIEW;
         };
     }

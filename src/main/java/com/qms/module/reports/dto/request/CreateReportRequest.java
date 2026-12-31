@@ -43,4 +43,7 @@ public class CreateReportRequest {
 
     /** Optional extra filters as key=value map (e.g. {"status":"OPEN","priority":"HIGH"}) */
     private java.util.Map<String, String> extraFilters;
+
+    /** DAILY, WEEKLY or MONTHLY: runs by itself and sets its own dates. Empty: only by hand. */
+    private com.qms.module.reports.entity.SavedReport.Schedule schedule;
 }

@@ -46,6 +46,13 @@ public enum QmsStatus {
      */
     PENDING_VERIFICATION_REVIEW,
 
+    // The closing route runs Initiator, HOD, QA, Head QA. HOD and QA are the
+    // verification stages above, except that a change is verified by QA and
+    // so has a HOD closure step of its own.
+    PENDING_CLOSURE,          // The initiator starts the closure once every action is done
+    PENDING_CLOSURE_HOD,      // Change Control: the initiator's HOD confirms the closure
+    PENDING_FINAL_CLOSURE,    // Head QA closes the record
+
     // ── Terminal / Exception states ──────────────────────────
     REJECTED,                 // Returned for correction / rework
     CLOSED,                   // Completed and formally closed

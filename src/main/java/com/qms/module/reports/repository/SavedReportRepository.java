@@ -17,4 +17,6 @@ public interface SavedReportRepository extends JpaRepository<SavedReport, Long> 
 
     Page<SavedReport> findByModuleAndIsDeletedFalseOrderByCreatedAtDesc(
             ReportModule module, Pageable pageable);
+
+    java.util.List<SavedReport> findByNextRunAtLessThanEqualAndIsDeletedFalse(java.time.LocalDateTime now);
 }

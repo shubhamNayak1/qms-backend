@@ -18,6 +18,11 @@ import static com.qms.common.enums.QmsStatus.*;
  * The generic transition() and shorthand methods in QmsWorkflowEngine
  * delegate here for validation.
  *
+ * Closing route of CAPA, Deviation, Incident and Change Control, after PENDING_ATTACHMENTS:
+ *   PENDING_CLOSURE (initiator) → HOD → QA → PENDING_FINAL_CLOSURE (Head QA) → CLOSED
+ *   HOD and QA are PENDING_VERIFICATION and PENDING_VERIFICATION_REVIEW; for Change Control
+ *   PENDING_CLOSURE_HOD and PENDING_VERIFICATION.
+ *
  * Flow summaries:
  * ─────────────────────────────────────────────────────────────────────
  * CAPA (Kedar-sir spec):
@@ -108,12 +113,14 @@ public final class WorkflowTransition {
         CAPA_T.put(PENDING_DEPT_COMMENT, Set.of(PENDING_QA_REVIEW, DRAFT, REJECTED, CANCELLED));
         CAPA_T.put(PENDING_SITE_HEAD,    Set.of(PENDING_HEAD_QA, PENDING_QA_REVIEW, DRAFT, REJECTED, CANCELLED));
         CAPA_T.put(PENDING_HEAD_QA,      Set.of(PENDING_ATTACHMENTS, PENDING_QA_REVIEW, DRAFT, REJECTED));
-        CAPA_T.put(PENDING_ATTACHMENTS,  Set.of(PENDING_VERIFICATION, DRAFT, REJECTED, CANCELLED));
+        CAPA_T.put(PENDING_ATTACHMENTS,  Set.of(PENDING_CLOSURE, DRAFT, REJECTED, CANCELLED));
+        CAPA_T.put(PENDING_CLOSURE,      Set.of(PENDING_VERIFICATION, PENDING_ATTACHMENTS, DRAFT, CANCELLED));
         CAPA_T.put(PENDING_VERIFICATION, Set.of(PENDING_VERIFICATION_REVIEW, DRAFT, REJECTED, CANCELLED));
         // QA Review either accepts (→ CLOSED via Head QA) or sends back
         // to dept HOD for re-verification.
         CAPA_T.put(PENDING_VERIFICATION_REVIEW,
-                                          Set.of(CLOSED, PENDING_VERIFICATION, REJECTED));
+                                          Set.of(PENDING_FINAL_CLOSURE, PENDING_VERIFICATION, REJECTED));
+        CAPA_T.put(PENDING_FINAL_CLOSURE, Set.of(CLOSED, PENDING_VERIFICATION_REVIEW, DRAFT, REJECTED));
         // CLOSED is gateway to either REOPENED (rare reopen for legacy
         // reasons) or the post-closure effectiveness lifecycle. We also
         // allow CLOSED → EFFECTIVENESS_PENDING when the assessment cycles
@@ -155,8 +162,11 @@ public final class WorkflowTransition {
         DEVIATION_T.put(PENDING_HEAD_QA,      Set.of(PENDING_ATTACHMENTS, PENDING_QA_REVIEW, DRAFT, REJECTED));
         // PENDING_ATTACHMENTS — gated by dept-attachment-approval guard before
         // it can move to PENDING_VERIFICATION.
-        DEVIATION_T.put(PENDING_ATTACHMENTS,  Set.of(PENDING_VERIFICATION, DRAFT, REJECTED, CANCELLED));
-        DEVIATION_T.put(PENDING_VERIFICATION, Set.of(CLOSED, PENDING_ATTACHMENTS, DRAFT, REJECTED));
+        DEVIATION_T.put(PENDING_ATTACHMENTS,  Set.of(PENDING_CLOSURE, DRAFT, REJECTED, CANCELLED));
+        DEVIATION_T.put(PENDING_CLOSURE,      Set.of(PENDING_VERIFICATION, PENDING_ATTACHMENTS, DRAFT, CANCELLED));
+        DEVIATION_T.put(PENDING_VERIFICATION, Set.of(PENDING_VERIFICATION_REVIEW, PENDING_ATTACHMENTS, DRAFT, REJECTED));
+        DEVIATION_T.put(PENDING_VERIFICATION_REVIEW, Set.of(PENDING_FINAL_CLOSURE, PENDING_VERIFICATION, DRAFT, REJECTED));
+        DEVIATION_T.put(PENDING_FINAL_CLOSURE, Set.of(CLOSED, PENDING_VERIFICATION_REVIEW, DRAFT, REJECTED));
         DEVIATION_T.put(REJECTED,             Set.of(DRAFT, CANCELLED));
         DEVIATION_T.put(CLOSED,               Set.of(REOPENED));
         DEVIATION_T.put(REOPENED,             Set.of(DRAFT, CANCELLED));
@@ -184,8 +194,11 @@ public final class WorkflowTransition {
         INCIDENT_T.put(PENDING_DEPT_COMMENT, Set.of(PENDING_QA_REVIEW, DRAFT, REJECTED, CANCELLED));
         INCIDENT_T.put(PENDING_SITE_HEAD,    Set.of(PENDING_HEAD_QA, DRAFT, REJECTED, CANCELLED));
         INCIDENT_T.put(PENDING_HEAD_QA,      Set.of(PENDING_ATTACHMENTS, PENDING_QA_REVIEW, DRAFT, REJECTED));
-        INCIDENT_T.put(PENDING_ATTACHMENTS,  Set.of(PENDING_VERIFICATION, DRAFT, REJECTED, CANCELLED));
-        INCIDENT_T.put(PENDING_VERIFICATION, Set.of(CLOSED, PENDING_ATTACHMENTS, DRAFT, REJECTED));
+        INCIDENT_T.put(PENDING_ATTACHMENTS,  Set.of(PENDING_CLOSURE, DRAFT, REJECTED, CANCELLED));
+        INCIDENT_T.put(PENDING_CLOSURE,      Set.of(PENDING_VERIFICATION, PENDING_ATTACHMENTS, DRAFT, CANCELLED));
+        INCIDENT_T.put(PENDING_VERIFICATION, Set.of(PENDING_VERIFICATION_REVIEW, PENDING_ATTACHMENTS, DRAFT, REJECTED));
+        INCIDENT_T.put(PENDING_VERIFICATION_REVIEW, Set.of(PENDING_FINAL_CLOSURE, PENDING_VERIFICATION, DRAFT, REJECTED));
+        INCIDENT_T.put(PENDING_FINAL_CLOSURE, Set.of(CLOSED, PENDING_VERIFICATION_REVIEW, DRAFT, REJECTED));
         INCIDENT_T.put(REJECTED,             Set.of(DRAFT, CANCELLED));
         INCIDENT_T.put(CLOSED,               Set.of(REOPENED));
         INCIDENT_T.put(REOPENED,             Set.of(DRAFT, CANCELLED));
@@ -225,9 +238,12 @@ public final class WorkflowTransition {
         // The engine auto-creates attachment-request rows for those depts at
         // that transition. PENDING_ATTACHMENTS gates onward to VERIFICATION
         // by the existing requireDeptAttachmentsApproved guard.
-        CC_T.put(PENDING_HEAD_QA,          Set.of(PENDING_ATTACHMENTS, PENDING_VERIFICATION, DRAFT, REJECTED));
-        CC_T.put(PENDING_ATTACHMENTS,      Set.of(PENDING_VERIFICATION, DRAFT, REJECTED, CANCELLED));
-        CC_T.put(PENDING_VERIFICATION,     Set.of(CLOSED, DRAFT));
+        CC_T.put(PENDING_HEAD_QA,          Set.of(PENDING_ATTACHMENTS, PENDING_CLOSURE, DRAFT, REJECTED));
+        CC_T.put(PENDING_ATTACHMENTS,      Set.of(PENDING_CLOSURE, DRAFT, REJECTED, CANCELLED));
+        CC_T.put(PENDING_CLOSURE,          Set.of(PENDING_CLOSURE_HOD, PENDING_ATTACHMENTS, DRAFT, CANCELLED));
+        CC_T.put(PENDING_CLOSURE_HOD,      Set.of(PENDING_VERIFICATION, PENDING_CLOSURE, DRAFT, REJECTED));
+        CC_T.put(PENDING_VERIFICATION,     Set.of(PENDING_FINAL_CLOSURE, PENDING_CLOSURE_HOD, DRAFT));
+        CC_T.put(PENDING_FINAL_CLOSURE,    Set.of(CLOSED, PENDING_VERIFICATION, DRAFT, REJECTED));
         CC_T.put(REJECTED,                 Set.of(DRAFT, CANCELLED));
         CC_T.put(CLOSED,                   Set.of(REOPENED));
         CC_T.put(REOPENED,                 Set.of(DRAFT, CANCELLED));
@@ -275,9 +291,11 @@ public final class WorkflowTransition {
         capaFwd.put(PENDING_DEPT_COMMENT,        PENDING_QA_REVIEW);
         capaFwd.put(PENDING_SITE_HEAD,           PENDING_HEAD_QA);
         capaFwd.put(PENDING_HEAD_QA,             PENDING_ATTACHMENTS);
-        capaFwd.put(PENDING_ATTACHMENTS,         PENDING_VERIFICATION);
+        capaFwd.put(PENDING_ATTACHMENTS, PENDING_CLOSURE);
+        capaFwd.put(PENDING_CLOSURE, PENDING_VERIFICATION);
         capaFwd.put(PENDING_VERIFICATION,        PENDING_VERIFICATION_REVIEW);
-        capaFwd.put(PENDING_VERIFICATION_REVIEW, CLOSED);
+        capaFwd.put(PENDING_VERIFICATION_REVIEW, PENDING_FINAL_CLOSURE);
+        capaFwd.put(PENDING_FINAL_CLOSURE,       CLOSED);
         capaFwd.put(EFFECTIVENESS_PENDING,       EFFECTIVENESS_REVIEW);
         capaFwd.put(EFFECTIVENESS_REVIEW,        EFFECTIVENESS_VERIFIED);
         PRIMARY_FORWARD.put(QmsRecordType.CAPA, capaFwd);
@@ -296,8 +314,11 @@ public final class WorkflowTransition {
         devFwd.put(PENDING_CUSTOMER_COMMENT, PENDING_HEAD_QA);   // skip site head by default
         devFwd.put(PENDING_SITE_HEAD,        PENDING_HEAD_QA);
         devFwd.put(PENDING_HEAD_QA,          PENDING_ATTACHMENTS);
-        devFwd.put(PENDING_ATTACHMENTS,      PENDING_VERIFICATION);
-        devFwd.put(PENDING_VERIFICATION,     CLOSED);
+        devFwd.put(PENDING_ATTACHMENTS, PENDING_CLOSURE);
+        devFwd.put(PENDING_CLOSURE, PENDING_VERIFICATION);
+        devFwd.put(PENDING_VERIFICATION, PENDING_VERIFICATION_REVIEW);
+        devFwd.put(PENDING_VERIFICATION_REVIEW, PENDING_FINAL_CLOSURE);
+        devFwd.put(PENDING_FINAL_CLOSURE, CLOSED);
         PRIMARY_FORWARD.put(QmsRecordType.DEVIATION, devFwd);
 
         Map<QmsStatus, QmsStatus> incFwd = new EnumMap<>(QmsStatus.class);
@@ -313,8 +334,11 @@ public final class WorkflowTransition {
         incFwd.put(PENDING_DEPT_COMMENT, PENDING_QA_REVIEW);
         incFwd.put(PENDING_SITE_HEAD,    PENDING_HEAD_QA);
         incFwd.put(PENDING_HEAD_QA,      PENDING_ATTACHMENTS);
-        incFwd.put(PENDING_ATTACHMENTS,  PENDING_VERIFICATION);
-        incFwd.put(PENDING_VERIFICATION, CLOSED);
+        incFwd.put(PENDING_ATTACHMENTS, PENDING_CLOSURE);
+        incFwd.put(PENDING_CLOSURE, PENDING_VERIFICATION);
+        incFwd.put(PENDING_VERIFICATION, PENDING_VERIFICATION_REVIEW);
+        incFwd.put(PENDING_VERIFICATION_REVIEW, PENDING_FINAL_CLOSURE);
+        incFwd.put(PENDING_FINAL_CLOSURE, CLOSED);
         PRIMARY_FORWARD.put(QmsRecordType.INCIDENT, incFwd);
 
         Map<QmsStatus, QmsStatus> ccFwd = new EnumMap<>(QmsStatus.class);
@@ -332,8 +356,11 @@ public final class WorkflowTransition {
         // the PENDING_ATTACHMENTS stage has zero rows and the dept-attachment-
         // approval guard passes immediately so QA can advance in one click.
         ccFwd.put(PENDING_HEAD_QA,          PENDING_ATTACHMENTS);
-        ccFwd.put(PENDING_ATTACHMENTS,      PENDING_VERIFICATION);
-        ccFwd.put(PENDING_VERIFICATION,     CLOSED);
+        ccFwd.put(PENDING_ATTACHMENTS,      PENDING_CLOSURE);
+        ccFwd.put(PENDING_CLOSURE,          PENDING_CLOSURE_HOD);
+        ccFwd.put(PENDING_CLOSURE_HOD,      PENDING_VERIFICATION);
+        ccFwd.put(PENDING_VERIFICATION,     PENDING_FINAL_CLOSURE);
+        ccFwd.put(PENDING_FINAL_CLOSURE,    CLOSED);
         PRIMARY_FORWARD.put(QmsRecordType.CHANGE_CONTROL, ccFwd);
 
         Map<QmsStatus, QmsStatus> mcFwd = new EnumMap<>(QmsStatus.class);

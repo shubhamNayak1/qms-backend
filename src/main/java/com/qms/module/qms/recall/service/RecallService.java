@@ -1,5 +1,10 @@
 package com.qms.module.qms.recall.service;
 
+import com.qms.common.enums.AuditAction;
+import com.qms.common.enums.AuditModule;
+import com.qms.module.audit.annotation.Audited;
+import com.qms.module.qms.register.RegisterAccess;
+import static com.qms.module.qms.register.RegisterAccess.required;
 import com.qms.common.exception.AppException;
 import com.qms.common.util.ZoneIds;
 import com.qms.module.org.service.OrgSecurityService;
@@ -44,6 +49,7 @@ public class RecallService {
     private final RecallBatchRepository  batchRepo;
     private final RecallNoticeRepository noticeRepo;
     private final OrgSecurityService     orgSecurity;
+    private final RegisterAccess         registers;
 
     // ── Header ──
 
@@ -58,10 +64,20 @@ public class RecallService {
                 .orElseThrow(() -> AppException.notFound("Recall", id));
     }
 
+    @Audited(action = AuditAction.CREATE, module = AuditModule.QMS, entityType = "Recall", description = "Recall saved")
     @Transactional
     public Recall create(Recall req) {
-        if (req.getProductName() == null || req.getReason() == null) {
-            throw AppException.badRequest("productName and reason are required.");
+        required(req.getProductName(), "Product");
+        required(req.getReason(), "Reason");
+        if (req.getId() != null) {
+            Recall draft = get(req.getId());
+            if (draft.getStatus() != Recall.Status.DRAFT) throw AppException.badRequest("Only a draft can be edited.");
+            registers.before(draft);
+            draft.setProductName(req.getProductName());
+            draft.setReason(req.getReason());
+            if (req.getRecallClass() != null) draft.setRecallClass(req.getRecallClass());
+            if (req.getScope() != null) draft.setScope(req.getScope());
+            return recallRepo.save(draft);
         }
         Recall row = Recall.builder()
                 .recallNumber(nextRecallNumber(LocalDate.now(ZoneIds.app())))
@@ -76,6 +92,7 @@ public class RecallService {
         return recallRepo.save(row);
     }
 
+    @Audited(action = AuditAction.SUBMIT, module = AuditModule.QMS, entityType = "Recall", description = "Recall started", entityIdArgIndex = 0)
     @Transactional
     public Recall initiate(Long id) {
         Recall row = get(id);
@@ -84,6 +101,8 @@ public class RecallService {
         }
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
+        if (batches(id).isEmpty()) throw AppException.badRequest("Add the batches first.");
+        registers.before(row);
         row.setStatus(Recall.Status.INITIATED);
         row.setInitiatedAt(ZoneIds.nowApp());
         row.setInitiatedById(me.getId());
@@ -91,33 +110,44 @@ public class RecallService {
         return recallRepo.save(row);
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Recall", description = "Recall in progress", entityIdArgIndex = 0)
     @Transactional
     public Recall progress(Long id) {
         Recall row = get(id);
         if (row.getStatus() != Recall.Status.INITIATED) {
             throw AppException.badRequest("Only INITIATED can go IN_PROGRESS (now " + row.getStatus() + ").");
         }
+        if (notices(id).isEmpty()) throw AppException.badRequest("Record at least one notice first: who was told, and when.");
+        registers.before(row);
         row.setStatus(Recall.Status.IN_PROGRESS);
         return recallRepo.save(row);
     }
 
+    @Audited(action = AuditAction.CLOSE, module = AuditModule.QMS, entityType = "Recall", description = "Recall completed", entityIdArgIndex = 0)
     @Transactional
-    public Recall complete(Long id) {
+    public Recall complete(Long id, String note) {
         Recall row = get(id);
         if (row.getStatus() != Recall.Status.IN_PROGRESS) {
             throw AppException.badRequest("Only IN_PROGRESS can complete (now " + row.getStatus() + ").");
         }
+        if (batches(id).stream().anyMatch(b -> b.getQuantityRecovered() == null || b.getDisposition() == null))
+            throw AppException.badRequest("Enter the recovered quantity and what happens with it for every batch first.");
+        registers.before(row);
+        row.setClosingNote(required(note, "Closing summary"));
         row.setStatus(Recall.Status.COMPLETED);
         row.setCompletedAt(ZoneIds.nowApp());
         return recallRepo.save(row);
     }
 
+    @Audited(action = AuditAction.CANCEL, module = AuditModule.QMS, entityType = "Recall", description = "Recall stopped", entityIdArgIndex = 0)
     @Transactional
-    public Recall terminate(Long id) {
+    public Recall terminate(Long id, String note) {
         Recall row = get(id);
         if (row.getStatus() == Recall.Status.COMPLETED || row.getStatus() == Recall.Status.TERMINATED) {
             throw AppException.badRequest("Already in a terminal state: " + row.getStatus());
         }
+        registers.before(row);
+        row.setClosingNote(required(note, "Reason"));
         row.setStatus(Recall.Status.TERMINATED);
         row.setCompletedAt(ZoneIds.nowApp());
         return recallRepo.save(row);
@@ -130,11 +160,18 @@ public class RecallService {
         return batchRepo.findAllByRecallIdAndIsDeletedFalseOrderByBatchNumberAsc(recallId);
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Recall", description = "Recall batch saved", entityIdArgIndex = 0)
     @Transactional
     public RecallBatch saveBatch(Long recallId, RecallBatch req) {
-        get(recallId);
+        requireRunning(recallId);
+        required(req.getBatchNumber(), "Batch number");
+        for (Integer q : new Integer[]{req.getQuantityShipped(), req.getQuantityInMarket(), req.getQuantityRecovered()})
+            if (q != null && q < 0) throw AppException.badRequest("Quantities can't be negative.");
+        if (req.getQuantityRecovered() != null && req.getQuantityShipped() != null && req.getQuantityRecovered() > req.getQuantityShipped())
+            throw AppException.badRequest("More was recovered than shipped. Check the quantities.");
         RecallBatch row = req.getId() == null ? new RecallBatch()
                 : batchRepo.findById(req.getId())
+                        .filter(b -> b.getRecallId().equals(recallId))
                         .orElseThrow(() -> AppException.notFound("RecallBatch", req.getId()));
         row.setRecallId(recallId);
         row.setBatchNumber(req.getBatchNumber());
@@ -155,9 +192,12 @@ public class RecallService {
         return noticeRepo.findAllByRecallIdAndIsDeletedFalseOrderBySentAtDesc(recallId);
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Recall", description = "Recall notice recorded", entityIdArgIndex = 0)
     @Transactional
     public RecallNotice postNotice(Long recallId, RecallNotice req) {
-        get(recallId);
+        requireRunning(recallId);
+        required(req.getKind(), "Who was told");
+        required(req.getSentTo(), "Sent to");
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
         LocalDateTime now = ZoneIds.nowApp();
@@ -172,6 +212,12 @@ public class RecallService {
                 .attachmentRef(req.getAttachmentRef())
                 .build();
         return noticeRepo.save(row);
+    }
+
+    private void requireRunning(Long id) {
+        Recall r = get(id);
+        if (r.getStatus() == Recall.Status.COMPLETED || r.getStatus() == Recall.Status.TERMINATED)
+            throw AppException.badRequest("This recall is finished and can no longer be changed.");
     }
 
     private String nextRecallNumber(LocalDate today) {

@@ -36,6 +36,7 @@ public class TrainingSessionResponse {
 
     private Long          trainerId;
     private String        trainerName;
+    private Long          qualifiedTrainerId;
     private Long          coordinatorId;
     private String        coordinatorName;
 

@@ -72,7 +72,7 @@ public class LmsComplianceService {
     public double getUserComplianceScore(Long userId) {
         var mine = enrollmentRepository.findByUserIdAndIsDeletedFalse(userId);
         if (mine.isEmpty()) return 0.0;
-        long nonCancelled = mine.stream().filter(e -> e.getStatus() != EnrollmentStatus.CANCELLED).count();
+        long nonCancelled = mine.stream().filter(e -> !e.getStatus().isReplaced()).count();
         if (nonCancelled == 0) return 0.0;
         long done = mine.stream().filter(e ->
                 e.getStatus() == EnrollmentStatus.COMPLETED
@@ -105,7 +105,7 @@ public class LmsComplianceService {
         List<Enrollment> dueSoon = enrollmentRepository.findDueSoon(today, warningDate);
 
         // Compliance rate: (COMPLETED + WAIVED) / non-cancelled
-        long nonCancelled = total - cancelled;
+        long nonCancelled = total - cancelled - expired - retraining;
         double complianceRate = nonCancelled == 0 ? 0.0
                 : Math.round((completed + waived) * 10000.0 / nonCancelled) / 100.0;
 
@@ -128,7 +128,7 @@ public class LmsComplianceService {
         java.util.Map<String, long[]> byDept = new java.util.TreeMap<>();
         java.util.Map<Long, Object[]> byProgram = new java.util.LinkedHashMap<>();
         for (Enrollment e : enrollmentRepository.findAll()) {
-            if (Boolean.TRUE.equals(e.getIsDeleted()) || e.getStatus() == EnrollmentStatus.CANCELLED) continue;
+            if (Boolean.TRUE.equals(e.getIsDeleted()) || e.getStatus().isReplaced()) continue;
             boolean done = e.getStatus() == EnrollmentStatus.COMPLETED || e.getStatus() == EnrollmentStatus.WAIVED;
             String dept = e.getUserDepartment() == null || e.getUserDepartment().isBlank() ? "No department" : e.getUserDepartment();
             long[] d = byDept.computeIfAbsent(dept, k -> new long[2]);

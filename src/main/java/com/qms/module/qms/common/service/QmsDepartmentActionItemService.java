@@ -9,6 +9,7 @@ import com.qms.module.qms.common.dto.request.QmsDepartmentActionItemRequest;
 import com.qms.module.qms.common.dto.response.QmsDepartmentActionItemResponse;
 import com.qms.module.qms.common.entity.QmsDepartmentActionItem;
 import com.qms.module.qms.common.entity.QmsDepartmentComment;
+import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.common.repository.QmsDepartmentActionItemRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentCommentRepository;
 import com.qms.module.user.entity.User;
@@ -40,6 +41,11 @@ public class QmsDepartmentActionItemService {
     private final com.qms.module.qms.common.access.QmsAccess access;
     private final OrgSecurityService                orgSecurity;
     private final QmsRowVoids                       voids;
+    private final QmsRecordLookupService            records;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    /** An action gets this many working days from the day the record was raised, unless a date is chosen. */
+    private static final int DEFAULT_DAYS = 30;
 
     // ─── Read ────────────────────────────────────────────────
 
@@ -77,11 +83,14 @@ public class QmsDepartmentActionItemService {
         // Same right as filling the comment itself.
         requireOwnDepartment(parent);
         requireDescription(req);
+        QmsRecord record = openRecord(parent);
+        if (req.getTargetDate() != null && req.getTargetDate().isBefore(today())) throw AppException.badRequest("Target date cannot be in the past.");
 
         QmsDepartmentActionItem row = QmsDepartmentActionItem.builder()
                 .deptCommentId(deptCommentId)
                 .description(req.getDescription().trim())
-                .targetDate(req.getTargetDate())
+                .targetDate(req.getTargetDate() != null ? req.getTargetDate() : defaultTarget(record))
+                .mandatory(!Boolean.FALSE.equals(req.getMandatory()))
                 .status("PENDING")
                 .build();
         return toResponse(repository.save(row));
@@ -98,11 +107,17 @@ public class QmsDepartmentActionItemService {
         QmsDepartmentActionItem row = requireRow(id);
         QmsDepartmentComment parent = requireParent(row.getDeptCommentId());
         requireOwnDepartment(parent);
+        openRecord(parent);
+        boolean late = !"COMPLETED".equals(row.getStatus()) && effectiveDeadline(row) != null && effectiveDeadline(row).isBefore(today());
 
+        if (req.getMandatory() != null) row.setMandatory(req.getMandatory());
+        if (req.getActionTaken() != null) row.setActionTaken(req.getActionTaken().isBlank() ? null : req.getActionTaken().trim());
         if (req.getDescription() != null && !req.getDescription().isBlank()) {
             row.setDescription(req.getDescription().trim());
         }
-        if (req.getTargetDate() != null) {
+        if (req.getTargetDate() != null && !req.getTargetDate().equals(row.getTargetDate())) {
+            if (late || row.getExtensionDate() != null) throw AppException.badRequest("The target date has passed or was extended. Use an extension to move it.");
+            if (req.getTargetDate().isBefore(today())) throw AppException.badRequest("Target date cannot be in the past.");
             row.setTargetDate(req.getTargetDate());
         }
         if (req.getStatus() != null && !req.getStatus().isBlank()) {
@@ -110,6 +125,10 @@ public class QmsDepartmentActionItemService {
             if (!ALLOWED_STATUSES.contains(s)) {
                 throw AppException.badRequest(
                         "Status must be one of " + ALLOWED_STATUSES);
+            }
+            if ("COMPLETED".equals(s) && !"COMPLETED".equals(row.getStatus())) {
+                if (late) throw AppException.badRequest("This action is past its target date. Take an extension first, then complete it.");
+                if (row.getActionTaken() == null) throw AppException.badRequest("Write down the action taken to complete it.");
             }
             row.setStatus(s);
             if ("COMPLETED".equals(s) && row.getCompletedAt() == null) {
@@ -137,6 +156,7 @@ public class QmsDepartmentActionItemService {
         QmsDepartmentActionItem row = requireRow(id);
         QmsDepartmentComment parent = requireParent(row.getDeptCommentId());
         requireOwnDepartment(parent);
+        openRecord(parent);
         row.setIsDeleted(true);
         row.setVoidReason(r);
         row.setVoidedBy(voids.who());
@@ -167,9 +187,21 @@ public class QmsDepartmentActionItemService {
         if (req.getDescription() == null || req.getDescription().isBlank()) {
             throw AppException.badRequest("Description is required for an action item.");
         }
-        if (req.getTargetDate() != null && req.getTargetDate().isBefore(LocalDate.now())) {
-            throw AppException.badRequest("Target date cannot be in the past.");
-        }
+    }
+
+    private static LocalDate today() { return com.qms.common.util.ZoneIds.nowApp().toLocalDate(); }
+
+    private QmsRecord openRecord(QmsDepartmentComment parent) {
+        QmsRecord r = records.findByTypeAndId(parent.getRecordType(), parent.getRecordId());
+        if (com.qms.module.qms.common.access.QmsAccess.isFinished(r.getStatus())) throw AppException.badRequest("This record is finished, so its action plans can't be changed.");
+        return r;
+    }
+
+    /** 30 working days from the day the record was raised, but not after the record's own target date and not in the past. */
+    private static LocalDate defaultTarget(QmsRecord r) {
+        LocalDate d = com.qms.common.util.WorkDays.after(r.getCreatedAt().toLocalDate(), DEFAULT_DAYS);
+        if (r.getTargetCompletionDate() != null && r.getTargetCompletionDate().isBefore(d)) d = r.getTargetCompletionDate();
+        return d.isBefore(today()) ? today() : d;
     }
 
     private QmsDepartmentActionItemResponse toResponse(QmsDepartmentActionItem r) {
@@ -181,6 +213,8 @@ public class QmsDepartmentActionItemService {
                 .description(r.getDescription())
                 .targetDate(r.getTargetDate())
                 .status(r.getStatus())
+                .mandatory(r.getMandatory())
+                .actionTaken(r.getActionTaken())
                 .completedAt(r.getCompletedAt())
                 .completedById(r.getCompletedById())
                 .completedByName(r.getCompletedByName())
@@ -213,11 +247,18 @@ public class QmsDepartmentActionItemService {
         if (newDate == null) {
             throw AppException.badRequest("Extension date is required.");
         }
-        if (newDate.isBefore(LocalDate.now())) {
+        if (newDate.isBefore(today())) {
             throw AppException.badRequest("Extension date must be today or later.");
         }
+        openRecord(parent);
+        if (reason == null || reason.isBlank()) throw AppException.badRequest("Give the reason for the extension.");
+        if ("COMPLETED".equals(row.getStatus())) throw AppException.badRequest("This action is already completed.");
+        LocalDate before = effectiveDeadline(row);
+        if (before != null && !newDate.isAfter(before)) throw AppException.badRequest("The new date has to be after " + before + ".");
+        jdbc.update("INSERT INTO qms_action_item_extension (action_item_id, previous_date, new_date, reason, extended_by, extended_at) VALUES (?, ?, ?, ?, ?, ?)",
+                id, before, newDate, reason.trim(), orgSecurity.currentUser().map(u -> u.getFullName()).orElse("Not recorded"), com.qms.common.util.ZoneIds.nowApp());
         row.setExtensionDate(newDate);
-        row.setExtensionReason(reason);
+        row.setExtensionReason(reason.trim());
         repository.save(row);
         return toResponse(row);
     }

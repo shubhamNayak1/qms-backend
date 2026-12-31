@@ -56,6 +56,8 @@ import static com.qms.module.qms.common.export.QmsPdfReportSupport.*;
 public class GenericQmsPdfReportService {
 
     private final QmsLineItemService lineItemService;
+    private final com.qms.module.qms.investigation.InvestigationService investigations;
+    private final PlanPdfTables plans;
 
     @Value("${reports.export.company-name:QMS Organisation}")
     private String companyName;
@@ -93,6 +95,8 @@ public class GenericQmsPdfReportService {
             renderCoreFields(doc, rec, extras);
             renderNarratives(doc, rec);
             renderLineItems(doc, rec, recordType);
+            renderInvestigation(doc, rec, recordType);
+            renderPlans(doc, rec, recordType);
             renderApproval(doc, rec);
             renderStatusHistory(doc, rec);
 
@@ -192,6 +196,39 @@ public class GenericQmsPdfReportService {
             t.addCell(cell(safe(li.getJustification()), null));
         }
         doc.add(t);
+        doc.add(new Paragraph(" "));
+    }
+
+    private void renderPlans(Document doc, QmsBaseResponse rec, QmsRecordType type) throws DocumentException {
+        if (rec.getId() == null || type == null) return;
+        PdfPTable actions = plans.actions(type, rec.getId()), extensions = plans.extensions(type, rec.getId());
+        if (actions != null) { sectionBanner(doc, "Action plans"); doc.add(actions); doc.add(new Paragraph(" ")); }
+        if (extensions != null) { sectionBanner(doc, "Target date extensions"); doc.add(extensions); doc.add(new Paragraph(" ")); }
+    }
+
+    /** Team, cause-and-effect diagram, 5-Why and root cause. */
+    private void renderInvestigation(Document doc, QmsBaseResponse rec, QmsRecordType recordType) throws DocumentException {
+        if (rec.getId() == null || recordType == null) return;
+        var i = investigations.find(recordType, rec.getId()).orElse(null);
+        if (i == null) return;
+        sectionBanner(doc, "Investigation");
+        PdfPTable t = twoColTable();
+        addKv(t, "Lead", i.leadName());
+        addKv(t, "Team", i.team().isEmpty() ? "-" : i.team().stream().map(m -> m.name() + (m.role() == null ? "" : " (" + m.role() + ")")).collect(java.util.stream.Collectors.joining(", ")));
+        addKv(t, "Started", DATE_FMT.format(i.startedOn()));
+        addKv(t, "Due", DATE_FMT.format(i.dueOn()));
+        addKv(t, "Finished", i.completedAt() == null ? "Not yet" : DT_FMT.format(i.completedAt()) + ", " + i.completedBy());
+        doc.add(t);
+        PdfPTable c = singleColTable();
+        if (!i.causes().isEmpty()) addLabeled(c, "Possible causes (fishbone)", i.causes().entrySet().stream()
+                .map(e -> e.getKey().charAt(0) + e.getKey().substring(1).toLowerCase() + ": " + String.join("; ", e.getValue())).collect(java.util.stream.Collectors.joining("\n")));
+        if (!i.whys().isEmpty()) {
+            StringBuilder w = new StringBuilder();
+            for (int n = 0; n < i.whys().size(); n++) w.append(n == 0 ? "" : "\n").append(n + 1).append(". Why? ").append(i.whys().get(n));
+            addLabeled(c, "5-Why", w.toString());
+        }
+        if (i.rootCause() != null) addLabeled(c, "Root cause", i.rootCause());
+        doc.add(c);
         doc.add(new Paragraph(" "));
     }
 

@@ -65,6 +65,16 @@ public class SavedReport {
 
     private LocalDateTime lastRunAt;
 
+    /** Runs by itself at 07:00 when set; each run then covers the day, week or month before it. */
+    public enum Schedule { DAILY, WEEKLY, MONTHLY }
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "schedule", length = 10)
+    private Schedule schedule;
+
+    @Column(name = "next_run_at")
+    private LocalDateTime nextRunAt;
+
     @Column(nullable = false)
     @Builder.Default
     private Integer runCount = 0;

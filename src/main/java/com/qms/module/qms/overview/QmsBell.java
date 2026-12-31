@@ -9,6 +9,7 @@ import com.qms.module.notification.service.BellSource;
 import com.qms.module.qms.capa.repository.CapaRepository;
 import com.qms.module.qms.changecontrol.repository.ChangeControlRepository;
 import com.qms.module.qms.common.access.QmsAccess;
+import com.qms.module.qms.common.access.QmsAction;
 import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.complaint.repository.MarketComplaintRepository;
 import com.qms.module.qms.deviation.repository.DeviationRepository;
@@ -37,6 +38,9 @@ public class QmsBell implements BellSource {
     private final IncidentRepository           incidentRepository;
     private final ChangeControlRepository      changeControlRepository;
     private final MarketComplaintRepository    marketComplaintRepository;
+    private final com.qms.module.qms.investigation.InvestigationRepository investigations;
+    private final com.qms.module.qms.common.service.QmsRecordLookupService records;
+    private final com.qms.module.qms.common.repository.QmsDepartmentActionItemRepository actions;
 
     /** Statuses that require a manager / QA-officer to act (approval queue). */
     private static final List<QmsStatus> MANAGER_APPROVAL_STATUSES = List.of(
@@ -66,6 +70,49 @@ public class QmsBell implements BellSource {
         boolean qaQueue = r.has("QA_OFFICER") && !r.qaReviewer();
         List<NotificationItem> items = new ArrayList<>(buildQmsNotifications(r.id(), managerQueue, qaQueue, r.today()));
         items.addAll(buildPositionalQmsNotifications(r.today(), items));
+        items.addAll(investigations(r.id(), r.today()));
+        items.addAll(actionPlans(r.today()));
+        return items;
+    }
+
+    /** Action plans of the person's department that are late or due within a week. */
+    private List<NotificationItem> actionPlans(LocalDate today) {
+        var me = access.me();
+        if (me.systemAccount() || me.departments().isEmpty()) return List.of();
+        List<NotificationItem> items = new ArrayList<>();
+        for (Object[] row : actions.findDueFor(me.departments(), today.plusDays(7))) {
+            var a = (com.qms.module.qms.common.entity.QmsDepartmentActionItem) row[0];
+            var c = (com.qms.module.qms.common.entity.QmsDepartmentComment) row[1];
+            if (!me.has(c.getRecordType(), QmsAction.DEPT_COMMENT)) continue;
+            QmsRecord r = records.findByTypeAndId(c.getRecordType(), c.getRecordId());
+            if (QmsAccess.isFinished(r.getStatus())) continue;
+            LocalDate due = a.getExtensionDate() != null ? a.getExtensionDate() : a.getTargetDate();
+            boolean late = due.isBefore(today);
+            String type = c.getRecordType().name(), number = String.format("AI-%06d", a.getId());
+            items.add(NotificationItem.builder().id(r.getId()).recordNumber(r.getRecordNumber()).title(r.getTitle())
+                    .message("Action plan " + number + " of " + r.getRecordNumber() + (late ? " is late." : " is due soon."))
+                    .severity(late ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING).category(NotificationCategory.QMS)
+                    .module(type).status(r.getStatus().name()).dueDate(due).overdue(late)
+                    .actionRequired(late ? "Take an extension, then complete the action" : "Complete the action")
+                    .link(resolveQmsLink(type) + "/" + r.getId()).createdAt(a.getCreatedAt()).build());
+        }
+        return items;
+    }
+
+    /** Investigations this person leads or takes part in, until they are finished. */
+    private List<NotificationItem> investigations(Long userId, LocalDate today) {
+        List<NotificationItem> items = new ArrayList<>();
+        for (var i : investigations.findOpenFor(userId)) {
+            QmsRecord r = records.findByTypeAndId(i.getRecordType(), i.getRecordId());
+            if (QmsAccess.isFinished(r.getStatus())) continue;
+            boolean late = i.getDueOn().isBefore(today);
+            String type = i.getRecordType().name();
+            items.add(NotificationItem.builder().id(r.getId()).recordNumber(r.getRecordNumber()).title(r.getTitle())
+                    .message("You are on the investigation team of " + r.getRecordNumber() + (late ? ", which is late." : "."))
+                    .severity(late ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING).category(NotificationCategory.QMS)
+                    .module(type).status(r.getStatus().name()).dueDate(i.getDueOn()).overdue(late)
+                    .actionRequired("Finish the investigation").link(resolveQmsLink(type) + "/" + r.getId()).createdAt(i.getCreatedAt()).build());
+        }
         return items;
     }
 
@@ -366,6 +413,9 @@ public class QmsBell implements BellSource {
             case PENDING_ATTACHMENTS     -> "Awaiting Attachments";
             case PENDING_VERIFICATION    -> "Pending Verification";
             case PENDING_VERIFICATION_REVIEW -> "Pending Verification Review";
+            case PENDING_CLOSURE         -> "Pending Closure by the Initiator";
+            case PENDING_CLOSURE_HOD     -> "Pending HOD Closure";
+            case PENDING_FINAL_CLOSURE   -> "Pending Final Closure by Head QA";
             case REJECTED                -> "Rejected";
             case CLOSED                  -> "Closed";
             case CANCELLED               -> "Cancelled";
@@ -392,6 +442,9 @@ public class QmsBell implements BellSource {
             case PENDING_INVESTIGATION   -> "Complete the investigation and update findings";
             case PENDING_ATTACHMENTS     -> "Upload the required attachments or lab results";
             case PENDING_VERIFICATION    -> "Verify and confirm the corrective actions";
+            case PENDING_CLOSURE         -> "All actions are done: start the closure";
+            case PENDING_CLOSURE_HOD     -> "Confirm the closure of your department's change";
+            case PENDING_FINAL_CLOSURE   -> "Review and close the record";
             default                      -> "Review and take appropriate action";
         };
     }

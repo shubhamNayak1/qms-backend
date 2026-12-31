@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class RiskReview extends BaseEntity {
 
-    public enum Outcome { UNCHANGED, RESCORED, MITIGATION_UPDATED, CLOSED }
+    public enum Outcome { UNCHANGED, RESCORED, MITIGATION_UPDATED, ACCEPTED, REOPENED, CLOSED }
 
     @Column(name = "risk_id", nullable = false)         private Long          riskId;
     @Column(name = "reviewed_at", nullable = false)     private LocalDateTime reviewedAt;

@@ -150,6 +150,31 @@ public class Enrollment extends BaseEntity {
     @Column(name = "retraining_of_enrollment_id")
     private Long retrainingOfEnrollmentId;
 
+    // ── Cancelled (if status = CANCELLED) ───────────────────
+
+    /** Set when the last try of the exam failed: a one-to-one session comes before the next exam. */
+    @Builder.Default
+    @Column(name = "coaching_needed", nullable = false)
+    private Boolean coachingNeeded = false;
+
+    @Column(name = "coached_at")
+    private LocalDateTime coachedAt;
+
+    @Column(name = "coached_by", length = 150)
+    private String coachedBy;
+
+    @Column(name = "coaching_note", columnDefinition = "TEXT")
+    private String coachingNote;
+
+    @Column(name = "cancel_reason", length = 500)
+    private String cancelReason;
+
+    @Column(name = "cancelled_by_name", length = 150)
+    private String cancelledByName;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
     // ── Waiver (if status = WAIVED) ─────────────────────────
 
     @Column(name = "waiver_reason", length = 500)
@@ -185,10 +210,10 @@ public class Enrollment extends BaseEntity {
 
     public boolean isOverdue() {
         return dueDate != null
-            && LocalDate.now().isAfter(dueDate)
+            && LocalDate.now(com.qms.common.util.ZoneIds.app()).isAfter(dueDate)
             && status != EnrollmentStatus.COMPLETED
             && status != EnrollmentStatus.WAIVED
-            && status != EnrollmentStatus.CANCELLED;
+            && !status.isReplaced();
     }
 
     public boolean isCompliant() {

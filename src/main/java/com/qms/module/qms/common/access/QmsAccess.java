@@ -40,6 +40,7 @@ public class QmsAccess {
     private final QmsDepartmentCommentRepository    comments;
     private final QmsDepartmentAttachmentRepository files;
     private final UserDelegationRepository          delegations;
+    private final com.qms.module.qms.investigation.InvestigationRepository investigations;
 
     /** The signed-in person; read once and reuse when checking many records. */
     public QmsActor me() {
@@ -112,7 +113,8 @@ public class QmsAccess {
         return isOwn(me, r) || me.seesAll(type)
                 || (me.seesDepartment(type) && me.inDepartment(r.getDepartmentId()))
                 || (me.has(type, QmsAction.DEPT_COMMENT) && me.inAnyOf(commentDepartments(r, false)))
-                || (me.has(type, QmsAction.DEPT_ATTACHMENT_UPLOAD) && me.inAnyOf(fileDepartments(r)));
+                || (me.has(type, QmsAction.DEPT_ATTACHMENT_UPLOAD) && me.inAnyOf(fileDepartments(r)))
+                || (me.id() != null && investigations.isMember(type, r.getId(), me.id()));
     }
 
     public void requireView(QmsRecord r) {

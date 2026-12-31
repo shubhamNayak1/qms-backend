@@ -12,4 +12,7 @@ public class QmsDepartmentActionItemRequest {
     private String    description;
     private LocalDate targetDate;
     private String    status;
+    private Boolean   mandatory;
+    /** What was done; needed to complete the action. */
+    private String    actionTaken;
 }

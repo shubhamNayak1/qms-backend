@@ -26,6 +26,8 @@ public final class CopyDtos {
     public record Replace(@NotNull(message = "Choose what happened to the old copy") CopyStatus outcome,
                           @NotBlank(message = "Write why the copy is replaced") @Size(max = 1000) String reason) {}
 
+    public record Reprint(@NotBlank(message = "Write why the copy is printed again") @Size(max = 900) String reason) {}
+
     public record Close(@NotNull(message = "Choose what happened to the copy") CopyStatus outcome,
                         @NotBlank(message = "Write a remark") @Size(max = 1000) String note) {}
 
@@ -45,7 +47,7 @@ public final class CopyDtos {
                        String issuedByName, LocalDateTime issuedAt, LocalDateTime receivedAt,
                        LocalDateTime recalledAt, String recallReason, LocalDate returnBy, boolean overdue,
                        LocalDateTime closedAt, String closedByName, String closingNote,
-                       String replaces, String replacedBy, String statement, Set<String> actions) {}
+                       String replaces, String replacedBy, String statement, int printCount, Set<String> actions) {}
 
     public record Request(Long id, Long documentId, String docNumber, String version, String title, DocumentStatus documentStatus,
                           Integer quantity, String department, String location, String reason, CopyRequest.Status status,

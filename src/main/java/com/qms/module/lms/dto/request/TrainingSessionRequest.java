@@ -37,6 +37,8 @@ public class TrainingSessionRequest {
 
     @Schema(description = "Override trainer for this session (defaults to program trainer)")
     private Long trainerId;
+    @Schema(description = "A trainer from the list of qualified trainers")
+    private Long qualifiedTrainerId;
     private String trainerName;
 
     @Schema(description = "Override coordinator for this session")

@@ -332,17 +332,20 @@ public class EnrollmentService {
     @Transactional
     public EnrollmentResponse grantWaiver(Long enrollmentId, WaiverRequest req) {
         Enrollment enrollment = findById(enrollmentId);
-        if (enrollment.getStatus() == EnrollmentStatus.COMPLETED
-                || enrollment.getStatus() == EnrollmentStatus.CANCELLED) {
-            throw AppException.badRequest(
-                    "Cannot waive a " + enrollment.getStatus() + " enrollment");
-        }
+        requireOpen(enrollment);
+        if (enrollment.getUserId().equals(currentUserId())) throw AppException.forbidden("You cannot excuse yourself from a training.");
         enrollment.setStatus(EnrollmentStatus.WAIVED);
         enrollment.setWaiverReason(req.getReason());
         enrollment.setWaivedByName(currentUsername());
         enrollment.setWaivedAt(LocalDateTime.now());
         log.info("Waiver granted for enrollmentId={} by {}", enrollmentId, currentUsername());
         return toResponse(enrollmentRepository.save(enrollment));
+    }
+
+    /** A failed training counts as open while there are exam tries left; everything finished stays as it is. */
+    private static void requireOpen(Enrollment e) {
+        if (!Retraining.OPEN.contains(e.getStatus()) && e.getStatus() != EnrollmentStatus.FAILED)
+            throw AppException.badRequest("This training is finished and can no longer be changed.");
     }
 
     // ── Cancel ───────────────────────────────────────────────
@@ -354,12 +357,13 @@ public class EnrollmentService {
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(enrollment)))
                 .build());
-        if (enrollment.getStatus() == EnrollmentStatus.COMPLETED
-                || enrollment.getStatus() == EnrollmentStatus.CANCELLED) {
-            throw AppException.badRequest("Cannot cancel a " + enrollment.getStatus() + " enrollment");
-        }
+        requireOpen(enrollment);
+        if (reason == null || reason.isBlank()) throw AppException.badRequest("Give a reason.");
+        if (enrollment.getUserId().equals(currentUserId())) throw AppException.forbidden("You cannot cancel your own training.");
         enrollment.setStatus(EnrollmentStatus.CANCELLED);
-        enrollment.setAssignmentReason(reason);
+        enrollment.setCancelReason(reason.trim());
+        enrollment.setCancelledByName(currentUsername());
+        enrollment.setCancelledAt(LocalDateTime.now());
         log.info("Enrollment {} cancelled", enrollmentId);
         return toResponse(enrollmentRepository.save(enrollment));
     }
@@ -445,12 +449,15 @@ public class EnrollmentService {
                 .attemptsUsed(e.getAttemptsUsed()).lastScore(e.getLastScore())
                 .assignedByName(e.getAssignedByName()).assignmentReason(e.getAssignmentReason())
                 .waiverReason(e.getWaiverReason()).waivedByName(e.getWaivedByName())
+                .cancelReason(e.getCancelReason()).cancelledByName(e.getCancelledByName())
                 .attendanceMarked(e.getAttendanceMarked())
                 .attendanceDate(e.getAttendanceDate())
                 .complianceSubmittedAt(e.getComplianceSubmittedAt())
                 .complianceReviewedAt(e.getComplianceReviewedAt())
                 .complianceReviewedBy(e.getComplianceReviewedBy())
                 .retrainingOfEnrollmentId(e.getRetrainingOfEnrollmentId())
+                .coachingOpen(Boolean.TRUE.equals(e.getCoachingNeeded()) && e.getCoachedAt() == null)
+                .coachedAt(e.getCoachedAt()).coachedBy(e.getCoachedBy()).coachingNote(e.getCoachingNote())
                 .overdue(e.isOverdue()).compliant(e.isCompliant())
                 .createdAt(e.getCreatedAt()).updatedAt(e.getUpdatedAt())
                 .build();

@@ -36,7 +36,7 @@ public enum QmsAction {
     QA_COMPLETE_ATTACHMENTS      ("QA % Complete Attachments", Reach.ALL, CAPA, DEVIATION, INCIDENT, CHANGE_CONTROL),
     DEPT_VERIFICATION            ("Department % Verification", Reach.DEPARTMENT, CAPA, DEVIATION, INCIDENT),
     QA_VERIFICATION              ("QA % Verification", Reach.ALL, CHANGE_CONTROL),
-    QA_VERIFICATION_REVIEW       ("QA % Verification Review", Reach.ALL, CAPA),
+    QA_VERIFICATION_REVIEW       ("QA % Verification Review", Reach.ALL, CAPA, DEVIATION, INCIDENT),
     HEAD_QA_CLOSURE              ("Head QA % Closure", Reach.ALL),
     DEPT_EFFECTIVENESS_SUBMIT    ("Department % Effectiveness Submit", Reach.DEPARTMENT, CAPA),
     QA_EFFECTIVENESS_REVIEW      ("QA % Effectiveness Review", Reach.ALL, CAPA),

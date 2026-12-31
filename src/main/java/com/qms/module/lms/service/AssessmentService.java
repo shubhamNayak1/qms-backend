@@ -35,6 +35,7 @@ import java.util.*;
 public class AssessmentService {
 
     private final AssessmentAttemptRepository    attemptRepository;
+    private final Retraining retraining;
     private final AssessmentQuestionRepository   questionRepository;
     private final EnrollmentRepository           enrollmentRepository;
     private final EnrollmentService              enrollmentService;
@@ -63,6 +64,9 @@ public class AssessmentService {
             throw AppException.badRequest("Cannot start assessment for a " + enrollment.getStatus() + " enrollment");
         }
 
+        if (Boolean.TRUE.equals(enrollment.getCoachingNeeded()) && enrollment.getCoachedAt() == null) {
+            throw AppException.badRequest("A one-to-one session with your trainer or department head comes first. They write it down under Training.");
+        }
         enrollmentService.requireReadyForExam(enrollment);
 
         // Block if already an active attempt
@@ -210,7 +214,7 @@ public class AssessmentService {
                 if (totalAttempts >= enrollment.getProgram().getMaxAttempts()) {
                     enrollment.setStatus(EnrollmentStatus.RETRAINING);
                     enrollmentRepository.saveAndFlush(enrollment);   // before the new one: only one open training per person and course
-                    createRetrainingEnrollment(enrollment);
+                    retraining.repeat(enrollment, "Exam not passed in the allowed number of tries").setCoachingNeeded(true);
                     log.info("Max attempts exhausted for enrollmentId={} — retraining created", enrollmentId);
                 } else {
                     enrollment.setStatus(EnrollmentStatus.FAILED);
@@ -322,7 +326,7 @@ public class AssessmentService {
             if (totalAttempts >= enrollment.getProgram().getMaxAttempts()) {
                 enrollment.setStatus(EnrollmentStatus.RETRAINING);
                 enrollmentRepository.saveAndFlush(enrollment);   // before the new one: only one open training per person and course
-                createRetrainingEnrollment(enrollment);
+                retraining.repeat(enrollment, "Exam not passed in the allowed number of tries").setCoachingNeeded(true);
             } else {
                 enrollment.setStatus(EnrollmentStatus.FAILED);
                 enrollmentRepository.save(enrollment);
@@ -339,28 +343,6 @@ public class AssessmentService {
     public List<AssessmentAttemptResponse> getAttemptsByEnrollment(Long enrollmentId) {
         return attemptRepository.findByEnrollment_IdOrderByAttemptNumberDesc(enrollmentId)
                 .stream().map(this::toResponse).toList();
-    }
-
-    // ── Retraining creation ───────────────────────────────────
-
-    private void createRetrainingEnrollment(Enrollment failed) {
-        Enrollment retraining = Enrollment.builder()
-                .userId(failed.getUserId())
-                .userName(failed.getUserName())
-                .userEmail(failed.getUserEmail())
-                .userDepartment(failed.getUserDepartment())
-                .program(failed.getProgram())
-                .status(EnrollmentStatus.ALLOCATED)
-                .retrainingOfEnrollmentId(failed.getId())
-                .assignedByName("SYSTEM")
-                .assignmentReason("Auto-retraining: exam max attempts exhausted")
-                .dueDate(failed.getProgram().getCompletionDeadlineDays() != null
-                        ? LocalDate.now().plusDays(failed.getProgram().getCompletionDeadlineDays())
-                        : null)
-                .progressPercent(0)
-                .attemptsUsed(0)
-                .build();
-        enrollmentRepository.save(retraining);
     }
 
     // ── Auto-grading ──────────────────────────────────────────

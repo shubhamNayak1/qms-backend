@@ -28,7 +28,7 @@ public class Equipment extends BaseEntity {
     private Criticality criticality = Criticality.MEDIUM;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 20)
+    @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
     private Status status = Status.IN_SERVICE;
 

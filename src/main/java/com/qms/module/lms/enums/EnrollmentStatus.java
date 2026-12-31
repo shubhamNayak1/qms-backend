@@ -29,5 +29,8 @@ public enum EnrollmentStatus {
     RETRAINING,
     EXPIRED,
     WAIVED,
-    CANCELLED
+    CANCELLED;
+
+    /** No longer asked of the person: cancelled, or a newer training of the same course took its place. Not counted in any rate. */
+    public boolean isReplaced() { return this == CANCELLED || this == EXPIRED || this == RETRAINING; }
 }

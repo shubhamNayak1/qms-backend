@@ -43,14 +43,14 @@ public class ClassroomController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','TRAINING_MANAGER','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("@trainingPlanAccess.plan()")
     @Operation(summary = "Create a classroom")
     public ResponseEntity<ApiResponse<ClassroomResponse>> create(@Valid @RequestBody ClassroomRequest req) {
         return ApiResponse.created("Classroom created", service.create(req));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','TRAINING_MANAGER','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("@trainingPlanAccess.plan()")
     @Operation(summary = "Update a classroom")
     public ResponseEntity<ApiResponse<ClassroomResponse>> update(
             @PathVariable Long id, @Valid @RequestBody ClassroomRequest req) {

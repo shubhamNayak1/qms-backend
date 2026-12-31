@@ -104,7 +104,7 @@ public class TrainingProgramService {
                 .assessmentRequired(examEnabled)
                 .estimatedDurationMinutes(req.getEstimatedDurationMinutes())
                 .certificateValidityYears(req.getCertificateValidityYears())
-                .refresherIntervalMonths(req.getRefresherIntervalMonths())
+                .refresherIntervalMonths(req.getRefresherIntervalMonths() != null && req.getRefresherIntervalMonths() > 0 ? req.getRefresherIntervalMonths() : null)
                 .completionDeadlineDays(req.getCompletionDeadlineDays())
                 .passScore(req.getPassScore() != null ? req.getPassScore() : 80)
                 .maxAttempts(req.getMaxAttempts() != null ? req.getMaxAttempts() : 3)
@@ -157,7 +157,7 @@ public class TrainingProgramService {
         }
         if (req.getEstimatedDurationMinutes()   != null) p.setEstimatedDurationMinutes(req.getEstimatedDurationMinutes());
         if (req.getCertificateValidityYears()   != null) p.setCertificateValidityYears(req.getCertificateValidityYears());
-        if (req.getRefresherIntervalMonths()    != null) p.setRefresherIntervalMonths(req.getRefresherIntervalMonths());
+        if (req.getRefresherIntervalMonths()    != null) p.setRefresherIntervalMonths(req.getRefresherIntervalMonths() > 0 ? req.getRefresherIntervalMonths() : null);
         if (req.getCompletionDeadlineDays()     != null) p.setCompletionDeadlineDays(req.getCompletionDeadlineDays());
         if (req.getPassScore()                  != null) {
             p.setPassScore(req.getPassScore());
@@ -395,8 +395,8 @@ public class TrainingProgramService {
         // COMPLETED + legacy ENROLLED, so allocated / in-progress trainees
         // were missing and the rate disagreed with the counts.)
         long pid = p.getId() != null ? p.getId() : 0L;
-        long totalEnrollments = enrollmentRepository.countByProgram_IdAndStatusNotAndIsDeletedFalse(
-                pid, com.qms.module.lms.enums.EnrollmentStatus.CANCELLED);
+        long totalEnrollments = enrollmentRepository.countByProgram_IdAndStatusNotInAndIsDeletedFalse(
+                pid, java.util.Arrays.stream(com.qms.module.lms.enums.EnrollmentStatus.values()).filter(com.qms.module.lms.enums.EnrollmentStatus::isReplaced).toList());
         long completed = enrollmentRepository.countByProgram_IdAndStatusAndIsDeletedFalse(
                 pid, com.qms.module.lms.enums.EnrollmentStatus.COMPLETED)
                 + enrollmentRepository.countByProgram_IdAndStatusAndIsDeletedFalse(
