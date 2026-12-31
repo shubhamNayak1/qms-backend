@@ -59,7 +59,7 @@ public class AuditLogController {
             - All failures: `?outcome=FAILURE`
             - One user's actions: `?userId=42`
             - CAPA module activity: `?module=CAPA`
-            - Login failures in a date range: `?action=LOGIN_FAILED&from=2024-01-01T00:00:00`
+            - Login failures in a date range: `?action=LOGIN&outcome=FAILURE&from=2024-01-01T00:00:00`
             - Only the customer's own users: `?vendor=false`; only BaserasTech support: `?vendor=true`
             - All changes to a specific record: `?entityType=Capa&entityId=17`
             """
@@ -215,7 +215,7 @@ public class AuditLogController {
         req.setUserId(userId);
         req.setPage(page);
         req.setSize(size);
-        // We filter for both LOGIN and LOGIN_FAILED via the module, not here —
+        // We filter for successful and failed sign-ins (LOGIN, by outcome) via the module, not here —
         // the full search works fine; the endpoint is a convenience alias.
         return ApiResponse.ok(auditLogService.search(req));
     }

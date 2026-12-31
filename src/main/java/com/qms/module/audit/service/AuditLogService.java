@@ -238,8 +238,8 @@ public class AuditLogService {
         long totalEvents   = auditLogRepository.countByOutcomeSince(AuditOutcome.SUCCESS, since)
                            + auditLogRepository.countByOutcomeSince(AuditOutcome.FAILURE, since);
         long failures      = auditLogRepository.countByOutcomeSince(AuditOutcome.FAILURE, since);
-        long loginEvents   = auditLogRepository.countByActionSince(AuditAction.LOGIN, since);
-        long loginFailures = auditLogRepository.countByActionSince(AuditAction.LOGIN_FAILED, since);
+        long loginEvents   = auditLogRepository.countByActionAndOutcomeSince(AuditAction.LOGIN, AuditOutcome.SUCCESS, since);
+        long loginFailures = auditLogRepository.countByActionAndOutcomeSince(AuditAction.LOGIN, AuditOutcome.FAILURE, since);
 
         List<Object[]> byModule = auditLogRepository.countByModuleSince(since);
         Map<String, Long> moduleBreakdown = byModule.stream()

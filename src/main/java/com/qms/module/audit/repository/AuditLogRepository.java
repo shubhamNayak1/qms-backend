@@ -31,9 +31,11 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long>, JpaSp
 
     // ─── Aggregations for dashboard ───────────────────────
 
-    @Query("SELECT COUNT(a) FROM AuditLog a WHERE a.action = :action AND a.timestamp >= :since")
-    long countByActionSince(@Param("action") AuditAction action,
-                            @Param("since")  LocalDateTime since);
+    /** Sign-ins are stored as LOGIN; the outcome says whether they succeeded. */
+    @Query("SELECT COUNT(a) FROM AuditLog a WHERE a.action = :action AND a.outcome = :outcome AND a.timestamp >= :since")
+    long countByActionAndOutcomeSince(@Param("action")  AuditAction action,
+                                      @Param("outcome") AuditOutcome outcome,
+                                      @Param("since")   LocalDateTime since);
 
     @Query("SELECT COUNT(a) FROM AuditLog a WHERE a.outcome = :outcome AND a.timestamp >= :since")
     long countByOutcomeSince(@Param("outcome") AuditOutcome outcome,
@@ -76,7 +78,7 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long>, JpaSp
     /** All failed login attempts since a given time — used for brute-force detection. */
     @Query("""
             SELECT a FROM AuditLog a
-            WHERE a.action = 'LOGIN_FAILED'
+            WHERE a.action = 'LOGIN' AND a.outcome = 'FAILURE'
               AND a.ipAddress = :ip
               AND a.timestamp >= :since
             """)

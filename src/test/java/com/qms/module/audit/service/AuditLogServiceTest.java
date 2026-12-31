@@ -205,10 +205,10 @@ class AuditLogServiceTest {
         void calculatesFailureRate() {
             LocalDateTime since = LocalDateTime.now().minusDays(30);
 
-            when(auditLogRepository.countByOutcomeSince(AuditOutcome.SUCCESS, any())).thenReturn(80L);
-            when(auditLogRepository.countByOutcomeSince(AuditOutcome.FAILURE, any())).thenReturn(20L);
-            when(auditLogRepository.countByActionSince(AuditAction.LOGIN,        any())).thenReturn(50L);
-            when(auditLogRepository.countByActionSince(AuditAction.LOGIN_FAILED, any())).thenReturn(10L);
+            when(auditLogRepository.countByOutcomeSince(eq(AuditOutcome.SUCCESS), any())).thenReturn(80L);
+            when(auditLogRepository.countByOutcomeSince(eq(AuditOutcome.FAILURE), any())).thenReturn(20L);
+            when(auditLogRepository.countByActionAndOutcomeSince(eq(AuditAction.LOGIN), eq(AuditOutcome.SUCCESS), any())).thenReturn(50L);
+            when(auditLogRepository.countByActionAndOutcomeSince(eq(AuditAction.LOGIN), eq(AuditOutcome.FAILURE), any())).thenReturn(10L);
             when(auditLogRepository.countByModuleSince(any())).thenReturn(List.of());
 
             AuditStatsResponse stats = auditLogService.getStats(since);
@@ -217,6 +217,8 @@ class AuditLogServiceTest {
             assertThat(stats.getSuccessEvents()).isEqualTo(80L);
             assertThat(stats.getFailureEvents()).isEqualTo(20L);
             assertThat(stats.getFailureRate()).isEqualTo(20.0);
+            assertThat(stats.getLoginEvents()).isEqualTo(50L);
+            assertThat(stats.getLoginFailures()).isEqualTo(10L);
             assertThat(stats.getLoginFailureRate()).isEqualTo(16.67);
         }
 
@@ -224,7 +226,7 @@ class AuditLogServiceTest {
         @DisplayName("uses last 30 days when since is null")
         void usesDefaultPeriodWhenSinceIsNull() {
             when(auditLogRepository.countByOutcomeSince(any(), any())).thenReturn(0L);
-            when(auditLogRepository.countByActionSince(any(), any())).thenReturn(0L);
+            when(auditLogRepository.countByActionAndOutcomeSince(any(), any(), any())).thenReturn(0L);
             when(auditLogRepository.countByModuleSince(any())).thenReturn(List.of());
 
             AuditStatsResponse stats = auditLogService.getStats(null);
@@ -239,7 +241,7 @@ class AuditLogServiceTest {
         @DisplayName("handles zero events without division-by-zero")
         void handlesZeroEvents() {
             when(auditLogRepository.countByOutcomeSince(any(), any())).thenReturn(0L);
-            when(auditLogRepository.countByActionSince(any(), any())).thenReturn(0L);
+            when(auditLogRepository.countByActionAndOutcomeSince(any(), any(), any())).thenReturn(0L);
             when(auditLogRepository.countByModuleSince(any())).thenReturn(List.of());
 
             AuditStatsResponse stats = auditLogService.getStats(null);
