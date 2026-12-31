@@ -38,11 +38,11 @@ public class SiteController {
     public ResponseEntity<ApiResponse<Site>> get(@PathVariable Long id) { return ApiResponse.ok(service.get(id)); }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<Site>> save(@RequestBody Site req) { return ApiResponse.ok(service.save(req)); }
 
     @PostMapping("/{siteId}/users/{userId}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Grant a cross-site reporting role")
     public ResponseEntity<ApiResponse<UserSite>> grant(@PathVariable Long userId,
                                                        @PathVariable Long siteId,
@@ -53,7 +53,7 @@ public class SiteController {
     }
 
     @PostMapping("/{siteId}/users/{userId}/revoke")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<Void>> revoke(@PathVariable Long userId, @PathVariable Long siteId) {
         service.revoke(userId, siteId);
         return ApiResponse.noContent("Revoked");

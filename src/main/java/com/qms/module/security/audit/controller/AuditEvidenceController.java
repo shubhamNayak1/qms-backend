@@ -1,5 +1,7 @@
 package com.qms.module.security.audit.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.security.audit.service.AuditEvidenceService;
 import com.qms.module.user.entity.User;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @Tag(name = "Audit · Inspector Evidence Bundle")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class AuditEvidenceController {
 
     private final AuditEvidenceService service;

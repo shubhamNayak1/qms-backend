@@ -59,7 +59,7 @@ public class LmsComplianceController {
     }
 
     @GetMapping("/user/{userId}/score")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.mayReadUser(#userId)")
     @Operation(summary = "Per-user compliance score (0-100) for the Profile page")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> userScore(
             @PathVariable Long userId) {

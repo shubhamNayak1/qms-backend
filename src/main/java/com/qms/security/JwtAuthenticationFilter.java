@@ -1,5 +1,6 @@
 package com.qms.security;
 
+import com.qms.module.user.service.UserSessionService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,6 +24,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final CustomUserDetailsService userDetailsService;
+    private final UserSessionService sessions;
 
     private static final String BEARER_PREFIX = "Bearer ";
 
@@ -41,8 +43,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     return;
                 }
 
+                String session = jwtTokenProvider.getSessionKey(jwt);
+                if (!sessions.use(session)) {   // signed out, password changed, or ended by an administrator
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+
                 String username = jwtTokenProvider.getUsernameFromToken(jwt);
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+                if (!userDetails.isEnabled()) {   // switched off since signing in: treated as not signed in
+                    log.warn("Rejected a request of switched-off user {}", username);
+                    filterChain.doFilter(request, response);
+                    return;
+                }
 
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(
@@ -52,6 +65,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         new WebAuthenticationDetailsSource().buildDetails(request));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
+                request.setAttribute(UserSessionService.KEY, session);
                 log.debug("Set authentication for user: {}", username);
             }
         } catch (Exception ex) {

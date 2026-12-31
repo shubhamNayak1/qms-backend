@@ -1,5 +1,6 @@
 package com.qms.module.security.device.service;
 
+import com.qms.common.exception.AppException;
 import com.qms.module.audit.entity.RecordChangeLog;
 import com.qms.module.audit.service.RecordChangeLogService;
 import com.qms.module.notification.service.EmailNotificationService;
@@ -106,22 +107,21 @@ public class DeviceRecognitionService {
         return deviceRepo.findAllByUserIdAndIsDeletedFalseOrderByLastSeenAtDesc(userId);
     }
 
+    private KnownDevice own(Long userId, Long deviceId) {
+        return deviceRepo.findById(deviceId).filter(d -> d.getUserId().equals(userId))
+                .orElseThrow(() -> AppException.notFound("Device", deviceId));
+    }
+
     @Transactional
     public void setTrusted(Long userId, Long deviceId, boolean trusted) {
-        KnownDevice d = deviceRepo.findById(deviceId).orElseThrow();
-        if (!d.getUserId().equals(userId)) {
-            throw new IllegalStateException("Device does not belong to the caller.");
-        }
+        KnownDevice d = own(userId, deviceId);
         d.setTrusted(trusted);
         deviceRepo.save(d);
     }
 
     @Transactional
     public void forget(Long userId, Long deviceId) {
-        KnownDevice d = deviceRepo.findById(deviceId).orElseThrow();
-        if (!d.getUserId().equals(userId)) {
-            throw new IllegalStateException("Device does not belong to the caller.");
-        }
+        KnownDevice d = own(userId, deviceId);
         d.setIsDeleted(true);
         deviceRepo.save(d);
     }

@@ -53,13 +53,13 @@ public class NotificationPrefController {
     }
 
     @GetMapping("/depts/{deptId}/prefs")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN') or @orgSecurity.isCurrentUserHodOf(#deptId)")
     public ResponseEntity<ApiResponse<List<NotificationPref>>> deptPrefs(@PathVariable Long deptId) {
         return ApiResponse.ok(prefService.listForDept(deptId));
     }
 
     @PutMapping("/depts/{deptId}/prefs/{eventCode}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN') or @orgSecurity.isCurrentUserHodOf(#deptId)")
     @Operation(summary = "Set a dept-wide default for one event code — HOD only")
     public ResponseEntity<ApiResponse<NotificationPref>> setDept(
             @PathVariable Long deptId, @PathVariable String eventCode,

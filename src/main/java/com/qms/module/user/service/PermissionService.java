@@ -31,12 +31,16 @@ public class PermissionService {
 
     private final PermissionRepository permissionRepository;
     private final UserMapper           userMapper;
+    private final com.qms.common.product.Products products;
 
     // ─── Queries ─────────────────────────────────────────────
 
     public PageResponse<PermissionResponse> getAll(String module, String search,
                                                     int page, int size) {
         Specification<Permission> spec = PermissionSpecification.filter(module, search);
+        List<Long> hidden = permissionRepository.findAll().stream()
+                .filter(p -> !products.allowsPermission(p.getModule(), p.getName())).map(Permission::getId).toList();
+        if (!hidden.isEmpty()) spec = spec.and((root, query, cb) -> cb.not(root.get("id").in(hidden)));
 
         var pageResult = permissionRepository.findAll(spec,
                 PageRequest.of(page, size, Sort.by("module", "name")));
@@ -52,6 +56,7 @@ public class PermissionService {
     public List<PermissionResponse> getAllFlat() {
         return permissionRepository.findAll()
                 .stream()
+                .filter(p -> products.allowsPermission(p.getModule(), p.getName()))
                 .map(userMapper::toPermissionResponse)
                 .toList();
     }

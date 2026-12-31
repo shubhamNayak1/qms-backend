@@ -54,6 +54,8 @@ public class PageDesign {
 
     private final PdfText text = new PdfText();
 
+    public String signedNote() { return templates.signedNote(); }
+
     /** @param pages so many pages at the front carry the design */
     public record Designed(byte[] pdf, int pages) {}
 
@@ -214,7 +216,7 @@ public class PageDesign {
         List<ApprovalPage.Signature> signed = signatures(doc);
         boolean any = signed.stream().anyMatch(s -> s.when() != null);
         return new ApprovalPage.Content(templates.companyName(), type.getName(), doc.getTitle(), facts, null, signed,
-                any ? "Signed electronically in the QMS." : null);
+                any ? signedNote() : null);
     }
 
     List<ApprovalPage.Signature> signatures(Document doc) {

@@ -26,25 +26,25 @@ public class DsarController {
     private final DsarService service;
 
     @GetMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('DPO')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN') or hasAuthority('DPO')")
     public ResponseEntity<ApiResponse<List<DsarRequest>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('DPO')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN') or hasAuthority('DPO')")
     public ResponseEntity<ApiResponse<DsarRequest>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('DPO')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN') or hasAuthority('DPO')")
     public ResponseEntity<ApiResponse<DsarRequest>> create(@RequestBody DsarRequest req) {
         return ApiResponse.created("DSAR request filed", service.create(req));
     }
 
     @PostMapping("/{id}/triage")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('DPO')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN') or hasAuthority('DPO')")
     public ResponseEntity<ApiResponse<DsarRequest>> triage(
             @PathVariable Long id,
             @RequestBody Map<String, Object> body) {
@@ -60,7 +60,7 @@ public class DsarController {
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('DPO')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN') or hasAuthority('DPO')")
     public ResponseEntity<ApiResponse<DsarRequest>> reject(
             @PathVariable Long id,
             @RequestBody Map<String, String> body) {
@@ -68,7 +68,7 @@ public class DsarController {
     }
 
     @PostMapping(value = "/{id}/fulfill-access", produces = "application/zip")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('DPO')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN') or hasAuthority('DPO')")
     @Operation(summary = "Build the subject-access ZIP, mark the request COMPLETED")
     public ResponseEntity<byte[]> fulfillAccess(@PathVariable Long id) {
         byte[] zip = service.fulfillAccess(id);

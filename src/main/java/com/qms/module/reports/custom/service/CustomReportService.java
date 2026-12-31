@@ -1,5 +1,6 @@
 package com.qms.module.reports.custom.service;
 
+import com.qms.common.product.Products;
 import com.qms.common.enums.AuditAction;
 import com.qms.common.enums.AuditModule;
 import com.qms.common.exception.AppException;
@@ -42,6 +43,7 @@ public class CustomReportService {
     private final AuditLogService        audit;
     private final OrgSecurityService     orgSecurity;
     private final ReportSources          sources;
+    private final Products               products;
     private final com.qms.module.user.repository.UserRepository userRepository;
 
     // ── Field catalog ──────────────────────────────────────────
@@ -54,13 +56,12 @@ public class CustomReportService {
         for (ReportSources.Source src : ReportSources.all()) {
             var scope = sources.scope(src, caller);
             if (scope.isEmpty()) continue;   // caller may not use this report type
+            Map<String, List<String>> values;
+            try { values = compiler.distinctValues(src, scope.get()); }
+            catch (Exception ex) { values = Map.of(); }
             List<CustomReportFieldsResponse.Column> cols = new ArrayList<>();
             for (ReportSources.Col c : src.columns().values()) {
-                List<String> options = null;
-                if (c.pick()) {
-                    try { options = compiler.distinctValues(src, c, scope.get()); }
-                    catch (Exception ex) { options = List.of(); }
-                }
+                List<String> options = c.pick() ? values.getOrDefault(c.key(), List.of()) : null;
                 cols.add(CustomReportFieldsResponse.Column.builder()
                         .key(c.key()).label(c.label()).type(c.type().name()).options(options).build());
             }
@@ -81,6 +82,7 @@ public class CustomReportService {
     /** The caller's row rule for this spec's source; 403 when they may not use it. */
     private ReportSources.Scope scopeFor(SavedReportSpec spec) {
         ReportSources.Source src = compiler.source(spec);
+        products.requireArea(src.key());
         return sources.scope(src, sources.caller())
                 .orElseThrow(() -> AppException.forbidden("You don't have access to " + src.label() + " reports."));
     }
@@ -98,7 +100,7 @@ public class CustomReportService {
             String n = ((u.getFirstName() == null ? "" : u.getFirstName()) + " " + (u.getLastName() == null ? "" : u.getLastName())).trim();
             names.put(u.getId(), n.isEmpty() ? u.getUsername() : n);
         });
-        return rows.stream().map(r -> {
+        return rows.stream().filter(this::isHere).map(r -> {
             CustomReportDto d = CustomReportDto.of(r, compiler.parse(r.getDefinition()));
             d.setOwnerName(names.getOrDefault(r.getOwnerId(), r.getCreatedBy()));
             d.setCanEdit(superAdmin || uid.equals(r.getOwnerId()));
@@ -110,6 +112,18 @@ public class CustomReportService {
     public CustomReportDto get(Long id) {
         CustomReport r = loadForRead(id);
         return CustomReportDto.of(r, compiler.parse(r.getDefinition()));
+    }
+
+    /** A report about a product that is off stays saved, but is not listed or run. */
+    private boolean isHere(CustomReport r) {
+        var src = ReportSources.get(compiler.parse(r.getDefinition()).getSource());
+        return src == null || products.hasArea(src.key());
+    }
+
+    /** The same for a report someone gets by subscription. */
+    @Transactional(readOnly = true)
+    public boolean isHere(Long reportId) {
+        return reportId == null || repo.findById(reportId).map(this::isHere).orElse(true);
     }
 
     // ── Save (create or update) ────────────────────────────────

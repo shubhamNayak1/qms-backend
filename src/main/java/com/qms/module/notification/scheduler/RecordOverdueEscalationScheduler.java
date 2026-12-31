@@ -1,5 +1,7 @@
 package com.qms.module.notification.scheduler;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.module.notification.repository.EmailDeliveryLogRepository;
 import com.qms.module.notification.service.EmailNotificationService;
 import com.qms.module.user.entity.User;
@@ -41,6 +43,7 @@ import java.util.Map;
 @Slf4j
 @Component
 @RequiredArgsConstructor
+@PartOf(Product.QMS)
 public class RecordOverdueEscalationScheduler {
 
     private static final Map<String, String> TABLES = Map.of(

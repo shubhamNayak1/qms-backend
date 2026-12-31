@@ -856,6 +856,7 @@ public class DocumentService {
         }
         if (maySeeSource(doc)) can.add("source");
         if (permissions.maySeeHistory(doc)) can.add("history");
+        if (permissions.maySeeCopies(doc)) can.add("copies");
         return can;
     }
 

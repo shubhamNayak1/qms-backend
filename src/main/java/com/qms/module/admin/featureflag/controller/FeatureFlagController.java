@@ -37,6 +37,7 @@ public class FeatureFlagController {
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     @Operation(summary = "Create / update a feature flag; every write is captured in the audit trail")
     public ResponseEntity<ApiResponse<FeatureFlag>> save(@RequestBody FlagChangeRequest req) {
+        if (req.flag() == null) throw com.qms.common.exception.AppException.badRequest("The feature flag is missing.");
         return ApiResponse.ok(service.save(req.flag(), req.reason()));
     }
 

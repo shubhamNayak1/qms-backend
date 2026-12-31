@@ -4,7 +4,11 @@ import com.qms.common.enums.AuditAction;
 import com.qms.common.enums.AuditModule;
 import com.qms.common.enums.AuditOutcome;
 import com.qms.module.audit.entity.AuditLog;
+import com.qms.module.user.entity.User;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDateTime;
@@ -15,11 +19,17 @@ public final class AuditLogSpecification {
 
     private AuditLogSpecification() {}
 
+    private static <T> Subquery<T> vendors(CriteriaQuery<?> query, String field, Class<T> type) {
+        Subquery<T> sub = query.subquery(type);
+        Root<User> user = sub.from(User.class);
+        return sub.select(user.get(field)).where(user.get("isSystem").in(true));
+    }
+
     public static Specification<AuditLog> filter(Long userId, String username,
                                                   AuditAction action, AuditModule module,
                                                   String entityType, Long entityId,
                                                   AuditOutcome outcome, String ipAddress,
-                                                  LocalDateTime from, LocalDateTime to) {
+                                                  LocalDateTime from, LocalDateTime to, Boolean vendor) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
@@ -27,6 +37,15 @@ public final class AuditLogSpecification {
             // user. Actions by system/bootstrap accounts (SUPER_ADMIN) used to
             // be filtered out here, which hid administrator activity from
             // inspectors. They are now always listed.
+
+            // The support account can be shown apart, but is never left out unasked.
+            if (vendor != null) {
+                Predicate byId   = root.get("userId").in(vendors(query, "id", Long.class));
+                Predicate byName = root.get("username").in(vendors(query, "username", String.class));
+                predicates.add(vendor ? cb.or(byId, byName)
+                        : cb.and(cb.or(cb.isNull(root.get("userId")), cb.not(byId)),
+                                 cb.or(cb.isNull(root.get("username")), cb.not(byName))));
+            }
 
             if (userId != null) {
                 predicates.add(cb.equal(root.get("userId"), userId));

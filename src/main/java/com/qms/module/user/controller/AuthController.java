@@ -55,7 +55,7 @@ public class AuthController {
         summary = "Authenticate and obtain JWT tokens",
         description = """
             Accepts username **or** email + password.
-            Returns an access token (15 min) and a refresh token (7 days).
+            Returns an access token and a refresh token of one session.
             Account is locked for 30 min after 5 consecutive failures.
             """
     )
@@ -82,7 +82,7 @@ public class AuthController {
         description = """
             Issues a new access + refresh token pair. The old refresh token is
             invalidated immediately (token rotation). Reuse of a rotated token
-            invalidates all sessions for the user.
+            ends the session.
             """
     )
     public ResponseEntity<ApiResponse<TokenResponse>> refresh(
@@ -95,10 +95,9 @@ public class AuthController {
     // ─────────────────────────────────────────────────────────
     @PostMapping("/logout")
     @Operation(
-        summary = "Logout — invalidate refresh token",
+        summary = "Logout — end this session",
         description = """
-            Clears the stored refresh token hash on the server side.
-            The short-lived access token will expire on its own (15 min).
+            Ends this session on the server: both of its tokens stop working.
             The client should discard both tokens immediately.
             """
     )

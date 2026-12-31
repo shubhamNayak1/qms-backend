@@ -1,5 +1,7 @@
 package com.qms.module.reports.bi;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Component
 @RequiredArgsConstructor
+@PartOf(Product.QMS)
 public class BiRefreshRunner {
 
     @PersistenceContext

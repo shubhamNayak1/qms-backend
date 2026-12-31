@@ -31,7 +31,7 @@ public class ProgramAssessmentController {
                description = """
                    Returns the assessment attached to this program, including all questions
                    with their correct answers. **Manager/trainer role only — do not expose to trainees.**
-                   If no assessment exists yet and the program has examEnabled=true, one is auto-created.
+                   If the program has none yet, an empty one without an id is returned; saving a setting or question creates it.
                    """)
     public ResponseEntity<ApiResponse<AssessmentDetailResponse>> getAssessment(
             @PathVariable Long programId) {

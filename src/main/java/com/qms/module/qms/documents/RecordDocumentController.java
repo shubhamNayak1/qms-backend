@@ -1,5 +1,7 @@
 package com.qms.module.qms.documents;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.enums.QmsRecordType;
 import com.qms.common.response.ApiResponse;
 import jakarta.validation.Valid;
@@ -16,6 +18,7 @@ import java.util.List;
 @RequestMapping("/api/v1/qms/record-documents")
 @RequiredArgsConstructor
 @PreAuthorize("isAuthenticated()")
+@PartOf({Product.QMS, Product.DMS})
 public class RecordDocumentController {
 
     private final RecordDocumentService service;

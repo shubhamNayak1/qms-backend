@@ -60,6 +60,7 @@ public class AuditLogController {
             - One user's actions: `?userId=42`
             - CAPA module activity: `?module=CAPA`
             - Login failures in a date range: `?action=LOGIN_FAILED&from=2024-01-01T00:00:00`
+            - Only the customer's own users: `?vendor=false`; only BaserasTech support: `?vendor=true`
             - All changes to a specific record: `?entityType=Capa&entityId=17`
             """
     )
@@ -72,6 +73,7 @@ public class AuditLogController {
             @RequestParam(required = false) Long       entityId,
             @RequestParam(required = false) AuditOutcome outcome,
             @RequestParam(required = false) String     ipAddress,
+            @RequestParam(required = false) Boolean    vendor,
             @RequestParam(required = false)
                 @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required = false)
@@ -87,7 +89,7 @@ public class AuditLogController {
         req.setEntityType(entityType);
         req.setEntityId(entityId);
         req.setOutcome(outcome);
-        req.setIpAddress(ipAddress);
+        req.setIpAddress(ipAddress); req.setVendor(vendor);
         req.setFrom(from);
         req.setTo(to);
         req.setPage(page);
@@ -111,6 +113,7 @@ public class AuditLogController {
             @RequestParam(required = false) Long       entityId,
             @RequestParam(required = false) AuditOutcome outcome,
             @RequestParam(required = false) String     ipAddress,
+            @RequestParam(required = false) Boolean    vendor,
             @RequestParam(required = false)
                 @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required = false)
@@ -118,7 +121,7 @@ public class AuditLogController {
         AuditSearchRequest req = new AuditSearchRequest();
         req.setUserId(userId); req.setUsername(username); req.setAction(action);
         req.setModule(module); req.setEntityType(entityType); req.setEntityId(entityId);
-        req.setOutcome(outcome); req.setIpAddress(ipAddress);
+        req.setOutcome(outcome); req.setIpAddress(ipAddress); req.setVendor(vendor);
         req.setFrom(from); req.setTo(to);
         byte[] body = auditLogService.exportCsv(req);
         String filename = "audit-" + java.time.LocalDate.now() + ".csv";

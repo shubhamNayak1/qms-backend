@@ -51,7 +51,7 @@ public class EmailNotificationService {
     // now; daily / weekly queue instead and the scheduler flushes.
     private final EmailDigestService           digest;
 
-    @Value("${qms.email.app-name:Baseras QMS}")
+    @Value("${qms.email.app-name:#{@products.appName()}}")
     private String appName;
 
     @Value("${qms.email.base-url:https://qms.baserastech.com}")

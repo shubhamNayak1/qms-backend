@@ -26,9 +26,8 @@ import java.util.Map;
 public class QmsRecordCommentController {
 
     private final QmsRecordCommentService service;
-
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsRecordGate.mayOpen(#recordType, #recordId)")
     public ResponseEntity<ApiResponse<List<QmsRecordComment>>> list(
             @PathVariable String recordType,
             @PathVariable Long   recordId) {
@@ -36,7 +35,7 @@ public class QmsRecordCommentController {
     }
 
     @PostMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsRecordGate.mayOpen(#recordType, #recordId)")
     public ResponseEntity<ApiResponse<QmsRecordComment>> post(
             @PathVariable String recordType,
             @PathVariable Long   recordId,

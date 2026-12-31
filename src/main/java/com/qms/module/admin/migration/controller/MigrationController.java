@@ -1,5 +1,7 @@
 package com.qms.module.admin.migration.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.admin.migration.entity.MigrationJob;
 import com.qms.module.admin.migration.entity.MigrationRow;
@@ -21,26 +23,27 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Admin · Data migration")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class MigrationController {
 
     private final MigrationService service;
 
     @GetMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<List<MigrationJob>>> list() { return ApiResponse.ok(service.list()); }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<MigrationJob>> get(@PathVariable Long id) { return ApiResponse.ok(service.get(id)); }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<MigrationJob>> create(@RequestBody MigrationJob req) {
         return ApiResponse.created("Migration job created", service.create(req));
     }
 
     @PostMapping(value = "/{id}/upload", consumes = "multipart/form-data")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Upload CSV; rows persisted + job → VALIDATED")
     public ResponseEntity<ApiResponse<MigrationJob>> upload(@PathVariable Long id,
                                                             @RequestParam("file") MultipartFile file) throws IOException {
@@ -48,14 +51,14 @@ public class MigrationController {
     }
 
     @PostMapping("/{id}/run")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Run import — per-row REQUIRES_NEW tx. Ends COMPLETED/PARTIAL/FAILED.")
     public ResponseEntity<ApiResponse<MigrationJob>> run(@PathVariable Long id) {
         return ApiResponse.ok(service.runImport(id));
     }
 
     @GetMapping("/{id}/rows")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<List<MigrationRow>>> rows(@PathVariable Long id) {
         return ApiResponse.ok(service.rows(id));
     }

@@ -22,13 +22,13 @@ public class IpWhitelistController {
     private final IpWhitelistService service;
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<IpWhitelistRule>>> list() {
         return ApiResponse.ok(service.listAll());
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<IpWhitelistRule>> save(@RequestBody IpWhitelistRule req) {
         return ApiResponse.ok(service.save(req));
     }

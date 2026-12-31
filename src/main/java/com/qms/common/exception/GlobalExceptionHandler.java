@@ -16,6 +16,8 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Slf4j
 @RestControllerAdvice
@@ -53,6 +55,67 @@ public class GlobalExceptionHandler {
         }
         return ApiResponse.error(HttpStatus.BAD_REQUEST, "The request body could not be read.");
     }
+
+    /** A value in the address or form that is missing or not of the right kind: 400 with its name, not 500. */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Object>> handleWrongKind(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
+        Class<?> wanted = ex.getRequiredType();
+        String allowed = wanted != null && wanted.isEnum()
+                ? " Allowed: " + java.util.Arrays.toString(wanted.getEnumConstants()) + "." : "";
+        return ApiResponse.error(HttpStatus.BAD_REQUEST,
+                "'" + ex.getValue() + "' is not allowed for " + ex.getName() + "." + allowed);
+    }
+
+    @ExceptionHandler(org.springframework.web.bind.ServletRequestBindingException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMissing(org.springframework.web.bind.ServletRequestBindingException ex) {
+        String name = ex instanceof org.springframework.web.bind.MissingServletRequestParameterException p ? p.getParameterName() : null;
+        return ApiResponse.error(HttpStatus.BAD_REQUEST, name != null ? "'" + name + "' is missing." : "The request is not complete.");
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.support.MissingServletRequestPartException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMissingPart(
+            org.springframework.web.multipart.support.MissingServletRequestPartException ex) {
+        return ApiResponse.error(HttpStatus.BAD_REQUEST, "'" + ex.getRequestPartName() + "' is missing.");
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex) {
+        return ApiResponse.error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "This kind of content is not accepted here.");
+    }
+
+    /** A value our own code refused, or a word that is none of an enum's; anything else stays an unexpected error. */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiResponse<Object>> handleRefusedValue(IllegalArgumentException ex, HttpServletRequest req) {
+        String msg = ex.getMessage() == null ? "" : ex.getMessage();
+        if (msg.startsWith("No enum constant ")) {
+            return ApiResponse.error(HttpStatus.BAD_REQUEST, "'" + msg.substring(msg.lastIndexOf('.') + 1) + "' is not a known value.");
+        }
+        StackTraceElement[] at = ex.getStackTrace();
+        if (at.length > 0 && at[0].getClassName().startsWith("com.qms.") && !msg.isBlank()) {
+            return ApiResponse.error(HttpStatus.BAD_REQUEST, msg);
+        }
+        return handleGeneric(ex, req);
+    }
+
+    /** The database refused the change: say what is wrong with it, and keep the details in the log. */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Object>> handleIntegrity(
+            org.springframework.dao.DataIntegrityViolationException ex, HttpServletRequest req) {
+        log.error("Change refused by the database on {}: {}", req.getRequestURI(), ex.getMessage(), ex);
+        String detail = String.valueOf(ex.getMostSpecificCause().getMessage());
+        String state = ex.getMostSpecificCause() instanceof java.sql.SQLException sql ? sql.getSQLState() : null;
+        if ("23505".equals(state)) return ApiResponse.error(HttpStatus.CONFLICT, "This already exists, so it was not saved again.");
+        if ("23502".equals(state)) {
+            Matcher m = NULL_COLUMN.matcher(detail);
+            return ApiResponse.error(HttpStatus.BAD_REQUEST,
+                    (m.find() ? "'" + m.group(1).replace('_', ' ') + "'" : "A value") + " is required.");
+        }
+        if ("22001".equals(state)) return ApiResponse.error(HttpStatus.BAD_REQUEST, "One of the texts is too long.");
+        return ApiResponse.error(HttpStatus.BAD_REQUEST, "The change does not fit the data it belongs to, so it was not saved.");
+    }
+
+    private static final Pattern NULL_COLUMN = Pattern.compile("null value in column \"([^\"]+)\"");
 
     /** No endpoint at this path for any method: 404, not 500 (a DELETE gets the no-delete message). */
     @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)

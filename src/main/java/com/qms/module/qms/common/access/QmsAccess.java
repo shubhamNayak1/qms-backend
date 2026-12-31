@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -73,9 +74,21 @@ public class QmsAccess {
                 + " for this. An admin can give it in Admin > Permissions.");
     }
 
+    /** Whether the person may see quality records at all, of any kind. */
+    public boolean seesAny() {
+        QmsActor me = me();
+        return me.systemAccount() || QmsAction.recordTypes().stream().anyMatch(t -> me.has(t, QmsAction.VIEW));
+    }
+
     // ── Seeing a record ───────────────────────────────────────
 
     public boolean canView(QmsRecord r) { return canView(me(), r); }
+
+    /** {@link #canView} for many records: the person is read once. */
+    public Predicate<QmsRecord> viewer() {
+        QmsActor me = me();
+        return r -> canView(me, r);
+    }
 
     private boolean canView(QmsActor me, QmsRecord r) {
         QmsRecordType type = r.getRecordType();

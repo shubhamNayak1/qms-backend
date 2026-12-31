@@ -4,10 +4,10 @@ import com.qms.module.lms.entity.ComplianceReview;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
-import java.util.Optional;
+import java.util.List;
 
 @Repository
 public interface ComplianceReviewRepository extends JpaRepository<ComplianceReview, Long> {
 
-    Optional<ComplianceReview> findBySubmission_Id(Long submissionId);
+    List<ComplianceReview> findBySubmission_IdOrderByIdAsc(Long submissionId);
 }

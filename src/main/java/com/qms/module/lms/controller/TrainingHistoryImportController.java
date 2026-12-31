@@ -26,7 +26,7 @@ public class TrainingHistoryImportController {
     private final TrainingHistoryImportService service;
 
     @PostMapping("/import/{userId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','TRAINING_MANAGER','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','HR_MANAGER','TRAINING_MANAGER','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "Import pre-system training history for a user",
                description = """
                    Creates one COMPLETED enrollment per record with

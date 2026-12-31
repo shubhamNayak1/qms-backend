@@ -5,7 +5,6 @@ import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Component;
 
@@ -48,18 +47,16 @@ public class JwtTokenProvider {
 
     // ===== Token generation =====
 
-    public String generateAccessToken(Authentication authentication) {
-        UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
-        return buildToken(userPrincipal, accessExpiryMs);
+    /** @param sessionKey the sign-in this token belongs to; ending that session ends the token */
+    public String generateAccessToken(UserPrincipal userPrincipal, String sessionKey) {
+        return buildToken(userPrincipal, sessionKey, accessExpiryMs);
     }
 
-    public String generateAccessToken(UserPrincipal userPrincipal) {
-        return buildToken(userPrincipal, accessExpiryMs);
-    }
-
-    public String generateRefreshToken(UserPrincipal userPrincipal) {
+    public String generateRefreshToken(UserPrincipal userPrincipal, String sessionKey, String refreshKey) {
         return Jwts.builder()
+                .id(sessionKey)
                 .subject(userPrincipal.getUsername())
+                .claim("refreshKey", refreshKey)
                 .claim("type", "refresh")
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + refreshExpiryMs))
@@ -67,12 +64,13 @@ public class JwtTokenProvider {
                 .compact();
     }
 
-    private String buildToken(UserPrincipal principal, long expirationMs) {
+    private String buildToken(UserPrincipal principal, String sessionKey, long expirationMs) {
         String roles = principal.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .collect(Collectors.joining(","));
 
         return Jwts.builder()
+                .id(sessionKey)
                 .subject(principal.getUsername())
                 .claim("userId", principal.getId())
                 .claim("email", principal.getEmail())
@@ -88,6 +86,15 @@ public class JwtTokenProvider {
 
     public String getUsernameFromToken(String token) {
         return parseClaims(token).getSubject();
+    }
+
+    /** The sign-in session of a token; null for a token from before sessions were kept. */
+    public String getSessionKey(String token) {
+        return parseClaims(token).getId();
+    }
+
+    public String getRefreshKey(String token) {
+        return parseClaims(token).get("refreshKey", String.class);
     }
 
     public Long getUserIdFromToken(String token) {

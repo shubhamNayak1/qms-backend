@@ -1,5 +1,7 @@
 package com.qms.module.reports.service;
 
+import java.util.List;
+import com.qms.common.product.Products;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qms.common.enums.AuditAction;
 import com.qms.common.enums.AuditModule;
@@ -47,6 +49,7 @@ public class ReportManagerService {
     private final DynamicExcelExporter       excelExporter;
     private final CsvExporter               csvExporter;
     private final ObjectMapper               objectMapper;
+    private final Products                   products;
 
     @Value("${reports.storage.path:./report-files}")
     private String storagePath;
@@ -57,6 +60,7 @@ public class ReportManagerService {
              entityType = "SavedReport", description = "Dynamic report created and executed")
     @Transactional
     public ReportResponse create(CreateReportRequest req) {
+        requireHere(req.getModule());
         ModuleFieldRegistry.validateFields(req.getModule(), req.getDimensions(), req.getMetrics());
 
         SavedReport report = SavedReport.builder()
@@ -152,19 +156,20 @@ public class ReportManagerService {
 
     public PageResponse<ReportResponse> listAll(int page, int size) {
         return PageResponse.of(
-                reportRepository.findByIsDeletedFalseOrderByCreatedAtDesc(
-                        PageRequest.of(page, size)).map(this::toResponse));
+                reportRepository.findByModuleInAndIsDeletedFalseOrderByCreatedAtDesc(
+                        modules(), PageRequest.of(page, size)).map(this::toResponse));
     }
 
     public PageResponse<ReportResponse> listByCurrentUser(int page, int size) {
         Long userId = currentUserId();
         if (userId == null) return listAll(page, size);
         return PageResponse.of(
-                reportRepository.findByCreatedByUserIdAndIsDeletedFalseOrderByCreatedAtDesc(
-                        userId, PageRequest.of(page, size)).map(this::toResponse));
+                reportRepository.findByCreatedByUserIdAndModuleInAndIsDeletedFalseOrderByCreatedAtDesc(
+                        userId, modules(), PageRequest.of(page, size)).map(this::toResponse));
     }
 
     public PageResponse<ReportResponse> listByModule(ReportModule module, int page, int size) {
+        requireHere(module);
         return PageResponse.of(
                 reportRepository.findByModuleAndIsDeletedFalseOrderByCreatedAtDesc(
                         module, PageRequest.of(page, size)).map(this::toResponse));
@@ -207,6 +212,7 @@ public class ReportManagerService {
     // ── Fields Metadata ───────────────────────────────────────
 
     public ModuleFieldsResponse getModuleFields(ReportModule module) {
+        requireHere(module);
         return ModuleFieldsResponse.builder()
                 .module(module)
                 .dimensions(ModuleFieldRegistry.dimensionsFor(module).stream()
@@ -299,10 +305,19 @@ public class ReportManagerService {
     // ── Helpers ───────────────────────────────────────────────
 
     private SavedReport findById(Long id) {
-        return reportRepository.findById(id)
+        SavedReport report = reportRepository.findById(id)
                 .filter(r -> !Boolean.TRUE.equals(r.getIsDeleted()))
                 .orElseThrow(() -> AppException.notFound("Report", id));
+        requireHere(report.getModule());
+        return report;
     }
+
+    /** The report areas of this installation. */
+    private List<ReportModule> modules() {
+        return java.util.Arrays.stream(ReportModule.values()).filter(m -> products.hasArea(m.name())).toList();
+    }
+
+    private void requireHere(ReportModule module) { if (module != null) products.requireArea(module.name()); }
 
     private ReportResponse toResponse(SavedReport r) {
         return ReportResponse.builder()

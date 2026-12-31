@@ -1,5 +1,8 @@
 package com.qms.module.user.mapper;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import java.util.LinkedHashSet;
+import com.qms.common.product.Products;
 import com.qms.module.user.dto.response.PermissionResponse;
 import com.qms.module.user.dto.response.RoleResponse;
 import com.qms.module.user.dto.response.UserResponse;
@@ -24,7 +27,10 @@ import java.util.stream.Collectors;
     unmappedTargetPolicy = ReportingPolicy.IGNORE,
     nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE
 )
-public interface UserMapper {
+public abstract class UserMapper {
+
+    @Autowired
+    protected Products products;
 
     // ─── Permission ─────────────────────────────────────────
 
@@ -35,9 +41,15 @@ public interface UserMapper {
     @Mapping(target = "description", source = "description")
     @Mapping(target = "createdAt",   source = "createdAt")
     @Mapping(target = "createdBy",   source = "createdBy")
-    PermissionResponse toPermissionResponse(Permission permission);
+    public abstract PermissionResponse toPermissionResponse(Permission permission);
 
-    Set<PermissionResponse> toPermissionResponses(Set<Permission> permissions);
+    /** Without the permissions of products this installation does not have. */
+    Set<PermissionResponse> toPermissionResponses(Set<Permission> permissions) {
+        return permissions == null ? null : permissions.stream().filter(this::isHere).map(this::toPermissionResponse)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private boolean isHere(Permission p) { return products == null || products.allowsPermission(p.getModule(), p.getName()); }
 
     // ─── Role ───────────────────────────────────────────────
 
@@ -51,7 +63,7 @@ public interface UserMapper {
     @Mapping(target = "updatedAt",   source = "updatedAt")
     @Mapping(target = "createdBy",   source = "createdBy")
     @Mapping(target = "userCount",   ignore = true)  // populated by service
-    RoleResponse toRoleResponse(Role role);
+    public abstract RoleResponse toRoleResponse(Role role);
 
     // ─── User ───────────────────────────────────────────────
 
@@ -85,16 +97,17 @@ public interface UserMapper {
     @Mapping(target = "departmentName",   ignore = true)  // resolved in service
     @Mapping(target = "hasActiveLicense", ignore = true)  // resolved in service
     @Mapping(target = "licenseCode",      ignore = true)  // resolved in service
-    UserResponse toUserResponse(User user);
+    public abstract UserResponse toUserResponse(User user);
 
     @AfterMapping
-    default void enrichUserResponse(User user, @MappingTarget UserResponse.UserResponseBuilder resp) {
+    void enrichUserResponse(User user, @MappingTarget UserResponse.UserResponseBuilder resp) {
         // Computed full name
         resp.fullName(user.getFullName());
 
         // Flat set of all permission names across all roles
         Set<String> perms = user.getRoles().stream()
                 .flatMap(r -> r.getPermissions().stream())
+                .filter(this::isHere)
                 .map(Permission::getName)
                 .collect(Collectors.toSet());
         resp.permissions(perms);
@@ -104,12 +117,12 @@ public interface UserMapper {
     }
 
     @AfterMapping
-    default void enrichRoleResponse(Role role, @MappingTarget RoleResponse.RoleResponseBuilder resp) {
+    void enrichRoleResponse(Role role, @MappingTarget RoleResponse.RoleResponseBuilder resp) {
         resp.disabled(Boolean.TRUE.equals(role.getIsDeleted()));
     }
 
     @AfterMapping
-    default void enrichPermissionResponse(Permission permission, @MappingTarget PermissionResponse.PermissionResponseBuilder resp) {
+    void enrichPermissionResponse(Permission permission, @MappingTarget PermissionResponse.PermissionResponseBuilder resp) {
         resp.disabled(Boolean.TRUE.equals(permission.getIsDeleted()));
     }
 }

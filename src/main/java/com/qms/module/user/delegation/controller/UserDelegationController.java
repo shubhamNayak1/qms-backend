@@ -44,7 +44,7 @@ public class UserDelegationController {
     }
 
     @GetMapping("/active-for/{grantorId}")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     @Operation(summary = "Resolve who is currently acting for the given grantor at a scope")
     public ResponseEntity<ApiResponse<Optional<Long>>> active(
             @PathVariable Long grantorId,

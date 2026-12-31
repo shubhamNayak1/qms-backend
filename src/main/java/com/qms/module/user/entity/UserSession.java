@@ -1,6 +1,7 @@
 package com.qms.module.user.entity;
 
 import com.qms.common.base.BaseEntity;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -20,8 +21,14 @@ public class UserSession extends BaseEntity {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
+    @JsonIgnore
     @Column(name = "session_key", nullable = false, unique = true, length = 80)
     private String sessionKey;
+
+    /** The one refresh token of this session that may still be used. */
+    @JsonIgnore
+    @Column(name = "refresh_key", length = 80)
+    private String refreshKey;
 
     @Column(name = "device_label", length = 120)
     private String deviceLabel;

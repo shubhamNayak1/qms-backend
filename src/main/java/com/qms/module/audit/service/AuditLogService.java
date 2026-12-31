@@ -1,6 +1,7 @@
 package com.qms.module.audit.service;
 
 import com.qms.common.enums.AuditAction;
+import com.qms.common.util.PerRequest;
 import com.qms.common.util.ZoneIds;
 import com.qms.common.enums.AuditModule;
 import com.qms.common.enums.AuditOutcome;
@@ -129,7 +130,7 @@ public class AuditLogService {
 
     @Transactional(readOnly = true)
     public PageResponse<AuditLogResponse> search(AuditSearchRequest req) {
-        Specification<AuditLog> spec = AuditLogSpecification.filter(req.getUserId(),req.getUsername(),req.getAction(),req.getModule(),req.getEntityType(),req.getEntityId(),req.getOutcome(),req.getIpAddress(),ZoneIds.toServer(req.getFrom()),ZoneIds.toServer(req.getTo()));
+        Specification<AuditLog> spec = AuditLogSpecification.filter(req.getUserId(),req.getUsername(),req.getAction(),req.getModule(),req.getEntityType(),req.getEntityId(),req.getOutcome(),req.getIpAddress(),ZoneIds.toServer(req.getFrom()),ZoneIds.toServer(req.getTo()), req.getVendor());
         // 2026-09-21 — reverted M4 (2026-06-27) to newest-first for the
         // Audit Trail listing. The per-record "Status History" block on
         // each QMS record still reads chronologically top-to-bottom (a
@@ -167,13 +168,13 @@ public class AuditLogService {
         Specification<AuditLog> spec = AuditLogSpecification.filter(
                 req.getUserId(), req.getUsername(), req.getAction(), req.getModule(),
                 req.getEntityType(), req.getEntityId(), req.getOutcome(),
-                req.getIpAddress(), ZoneIds.toServer(req.getFrom()), ZoneIds.toServer(req.getTo()));
+                req.getIpAddress(), ZoneIds.toServer(req.getFrom()), ZoneIds.toServer(req.getTo()), req.getVendor());
         final int CAP = 50_000;
         var page = auditLogRepository.findAll(spec,
                 PageRequest.of(0, CAP, Sort.by("timestamp").descending().and(Sort.by("id").descending())));
 
         StringBuilder sb = new StringBuilder(1024);
-        sb.append("id,timestamp,username,userId,action,module,entityType,entityId,outcome,ipAddress,sessionId,description\n");
+        sb.append("id,timestamp,username,userId,action,module,entityType,entityId,outcome,ipAddress,sessionId,description,baserastechSupport\n");
         for (AuditLog l : page.getContent()) {
             sb.append(l.getId()).append(',')
               .append(csv(ZoneIds.atSite(l.getTimestamp()))).append(',')
@@ -186,7 +187,8 @@ public class AuditLogService {
               .append(csv(l.getOutcome())).append(',')
               .append(csv(l.getIpAddress())).append(',')
               .append(csv(l.getSessionId())).append(',')
-              .append(csv(l.getDescription()))
+              .append(csv(l.getDescription())).append(',')
+              .append(byVendor(l) ? "yes" : "no")
               .append('\n');
         }
         if (page.getTotalElements() > CAP) {
@@ -319,6 +321,12 @@ public class AuditLogService {
 
     // ─── Mapping ─────────────────────────────────────────────
 
+    /** Was this done by the BaserasTech support account? */
+    private boolean byVendor(AuditLog log) {
+        return PerRequest.get("vendor-accounts", auditLogRepository::findVendorAccounts).stream()
+                .anyMatch(v -> v.getId().equals(log.getUserId()) || v.getUsername().equals(log.getUsername()));
+    }
+
     AuditLogResponse toResponse(AuditLog log) {
         return AuditLogResponse.builder()
                 .id(log.getId())
@@ -330,6 +338,7 @@ public class AuditLogService {
                 // surface Role + Browser fields to the frontend Audit
                 // Trail table.
                 .userRole(log.getUserRole())
+                .vendor(byVendor(log) ? true : null)
                 .userAgent(log.getUserAgent())
                 .action(log.getAction())
                 .module(log.getModule())

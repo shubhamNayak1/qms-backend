@@ -23,7 +23,7 @@ public class QmsDashboardController {
     private final QmsDashboardService dashboardService;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     @Operation(
         summary = "Get the unified QMS dashboard",
         description = """

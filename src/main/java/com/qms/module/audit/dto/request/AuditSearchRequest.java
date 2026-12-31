@@ -36,6 +36,9 @@ public class AuditSearchRequest {
     @Schema(description = "Filter by operation outcome", example = "FAILURE")
     private AuditOutcome outcome;
 
+    @Schema(description = "true = only the BaserasTech support account, false = only the customer's own users, empty = everyone")
+    private Boolean vendor;
+
     @Schema(description = "Filter by client IP address", example = "192.168.1.100")
     private String ipAddress;
 

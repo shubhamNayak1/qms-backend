@@ -1,5 +1,6 @@
 package com.qms.module.lms.controller;
 
+import com.qms.common.product.ClientStaffOnly;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.lms.dto.request.AssessmentAnswerRequest;
 import com.qms.module.lms.dto.response.AssessmentAttemptResponse;
@@ -26,7 +27,7 @@ public class AssessmentController {
     private final AssessmentService assessmentService;
 
     @PostMapping("/start")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.check(#enrollmentId, authentication)")
     @Operation(summary = "Start a new assessment attempt",
                description = """
                    Creates a new attempt record and returns it.
@@ -41,7 +42,7 @@ public class AssessmentController {
     }
 
     @GetMapping("/questions")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.check(#enrollmentId, authentication)")
     @Operation(summary = "Questions for the active attempt (shuffled per TM-22)",
                description = """
                    Returns the question list for the taker, honouring the
@@ -56,7 +57,7 @@ public class AssessmentController {
     }
 
     @PostMapping("/submit")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.check(#enrollmentId, authentication)")
     @Operation(summary = "Submit assessment answers for grading",
                description = """
                    Provide a map of `questionId → answer`.
@@ -78,7 +79,7 @@ public class AssessmentController {
     }
 
     @GetMapping("/attempts")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.mayRead(#enrollmentId)")
     @Operation(summary = "Get all assessment attempts for this enrollment (most recent first)")
     public ResponseEntity<ApiResponse<List<AssessmentAttemptResponse>>> getAttempts(
             @PathVariable Long enrollmentId) {
@@ -89,6 +90,7 @@ public class AssessmentController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "Manually grade a PENDING_REVIEW attempt (SHORT_ANSWER questions)",
                description = "Provide a percentage score (0–100) and optional review comments.")
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<AssessmentAttemptResponse>> review(
             @PathVariable Long   enrollmentId,
             @PathVariable Long   attemptId,

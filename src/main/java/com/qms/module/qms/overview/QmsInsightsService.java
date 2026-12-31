@@ -1,40 +1,43 @@
-package com.qms.module.dashboard.insights;
+package com.qms.module.qms.overview;
 
-import com.qms.module.qms.common.access.QmsActor;
-import com.qms.module.qms.common.access.QmsAction;
-import com.qms.module.qms.common.access.QmsAccess;
 import com.qms.common.enums.QmsRecordType;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
 import com.qms.module.org.service.OrgSecurityService;
+import com.qms.module.qms.common.access.QmsAccess;
+import com.qms.module.qms.common.access.QmsAction;
+import com.qms.module.qms.common.access.QmsActor;
+import com.qms.module.dashboard.insights.CalendarSource;
 import com.qms.module.user.entity.User;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.sql.Date;
-import java.sql.Timestamp;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 
+import static com.qms.module.dashboard.insights.SqlValues.nz;
+import static com.qms.module.dashboard.insights.SqlValues.toDate;
+import static com.qms.module.dashboard.insights.CalendarSource.event;
+
 /**
- * Data behind the dashboard's insight charts and the personal calendar.
+ * Quality records on the dashboard: trends and key figures, the working facts
+ * per module list, and their dates on the calendar.
  *
- * Everything is read with native SQL over the five QMS record tables
- * (CAPA, Deviation, Incident, Market Complaint, Change Control), the
- * department comment / action-item tables, CAPA effectiveness checks and
- * LMS enrolments. A record's deadline is the approved extension date, else
- * its target completion / due date, else creation date + the module's
- * target-completion-days policy (tcd_policies).
+ * Read with plain SQL over the five record tables, the department comments and
+ * action items, and the CAPA effectiveness checks. A record's deadline is the
+ * approved extension date, else its target completion / due date, else creation
+ * date + the module's target-completion-days policy (tcd_policies).
  */
 @Service
+@Order(1)
 @RequiredArgsConstructor
-public class DashboardInsightsService {
+public class QmsInsightsService implements CalendarSource {
 
     private final EntityManager      em;
     private final OrgSecurityService orgSecurity;
@@ -234,45 +237,16 @@ public class DashboardInsightsService {
 
     // ── Calendar ───────────────────────────────────────────────────────
 
-    /**
-     * Open work with a date, scoped by who is asking:
-     * <ul>
-     *   <li>Admin (SUPER_ADMIN / ADMIN), QA head and site head: every deadline on the site.</li>
-     *   <li>HOD: everything their department owes or owns, plus their own.</li>
-     *   <li>Everyone: what touches them — records waiting on them, raised by
-     *       or assigned to them, their training, audits they lead, documents
-     *       they own or wrote, and department comments they must answer.</li>
-     * </ul>
-     * {@code mine} marks items that are the caller's own to act on or own.
-     */
-    @Transactional(readOnly = true)
-    public Map<String, Object> calendar() {
-        Scope s = scope();
-        User me = s.me();
-        LocalDate today = LocalDate.now();
-        boolean qaHead = orgSecurity.isUserQaHead(me);
-        boolean qaReviewer = orgSecurity.isUserQaReviewer(me);
+    /** Open records, department comments, action items and effectiveness checks with a date. */
+    @Override
+    public List<Map<String, Object>> events(View v) {
+        User me = v.me();
+        LocalDate today = v.today();
+        boolean viewAll = v.viewAll();
+        Set<Long> hodOf = v.hodOf();
         boolean deptReviewer = Boolean.TRUE.equals(me.getIsDeptReviewer());
-        // Site-wide view: admins, the QA head and the site head.
-        boolean viewAll = orgSecurity.isSuperAdmin() || qaHead || orgSecurity.isUserSiteHead(me)
-                || me.getRoles().stream().anyMatch(r -> Set.of("ADMIN", "SUPER_ADMIN", "QA_HEAD", "SITE_HEAD").contains(r.getName()));
-        Set<Long> hodOf = s.hodOfDepts();
         QmsActor ctx = access.me();
         QmsAccess.OpenWork openWork = access.openWork();
-        String calScope = viewAll ? "SITE" : !hodOf.isEmpty() ? "DEPARTMENT" : "PERSONAL";
-
-        // Department names the caller heads — documents carry a name, not an id.
-        Set<String> hodDeptNames = new HashSet<>();
-        if (!hodOf.isEmpty()) {
-            @SuppressWarnings("unchecked")
-            List<Object[]> dn = em.createNativeQuery(
-                    "SELECT name, code FROM departments WHERE id IN (:ids)").setParameter("ids", hodOf).getResultList();
-            for (Object[] d : dn) {
-                if (d[0] != null) hodDeptNames.add(((String) d[0]).trim().toLowerCase());
-                if (d[1] != null) hodDeptNames.add(((String) d[1]).trim().toLowerCase());
-            }
-        }
-
         List<Map<String, Object>> events = new ArrayList<>();
 
         // 1 · Open records.
@@ -371,7 +345,7 @@ public class DashboardInsightsService {
              WHERE a.is_deleted = FALSE AND a.status = 'PENDING' AND c.is_deleted = FALSE""").getResultList();
         for (Object[] a : eff) {
             Long d = a[7] == null ? null : ((Number) a[7]).longValue();
-            boolean mine = qaHead || qaReviewer || me.getId().equals(a[5] == null ? null : ((Number) a[5]).longValue());
+            boolean mine = v.qaHead() || v.qaReviewer() || me.getId().equals(a[5] == null ? null : ((Number) a[5]).longValue());
             boolean team = d != null && hodOf.contains(d);
             if (!mine && !team && !viewAll) continue;
             Map<String, Object> e = event("EC-" + a[0], toDate(a[4]), "EFFECTIVENESS",
@@ -383,108 +357,8 @@ public class DashboardInsightsService {
             events.add(e);
         }
 
-        // 4 · Training due — mine; the team's for an HOD; everyone's for an admin.
-        List<Map<String, Object>> teamMembers = new ArrayList<>();
-        if (!hodOf.isEmpty()) {
-            @SuppressWarnings("unchecked")
-            List<Object[]> members = em.createNativeQuery("""
-                SELECT u.id, u.first_name, u.last_name, u.username, u.designation
-                  FROM users u WHERE u.is_deleted = FALSE AND u.is_active = TRUE
-                   AND u.department_id IN (:depts) AND u.id <> :me ORDER BY u.first_name""")
-                    .setParameter("depts", hodOf).setParameter("me", me.getId()).getResultList();
-            for (Object[] m : members) {
-                String name = (nz((String) m[1]) + " " + nz((String) m[2])).trim();
-                teamMembers.add(Map.of("id", ((Number) m[0]).longValue(),
-                        "name", name.isEmpty() ? m[3] : name, "designation", nz((String) m[4])));
-            }
-        }
-        String trWho = viewAll ? "" : !hodOf.isEmpty()
-                ? " AND (e.user_id = :me OR u.department_id IN (:depts))" : " AND e.user_id = :me";
-        jakarta.persistence.Query tq = em.createNativeQuery("""
-            SELECT e.id, e.user_id, e.user_name, e.due_date, p.title, e.status, u.department_id, u.department
-              FROM lms_enrollments e JOIN lms_programs p ON p.id = e.program_id
-              LEFT JOIN users u ON u.id = e.user_id
-             WHERE e.is_deleted = FALSE AND e.due_date IS NOT NULL
-               AND e.status IN ('ENROLLED','ALLOCATED','IN_PROGRESS','RETRAINING','FAILED')""" + trWho);
-        if (!viewAll) tq.setParameter("me", me.getId());
-        if (!viewAll && !hodOf.isEmpty()) tq.setParameter("depts", hodOf);
-        @SuppressWarnings("unchecked")
-        List<Object[]> tr = tq.getResultList();
-        for (Object[] t : tr) {
-            boolean mine = me.getId().equals(((Number) t[1]).longValue());
-            Map<String, Object> e = event("TR-" + t[0], toDate(t[3]), mine ? "TRAINING" : "TEAM_TRAINING",
-                    "Training · " + nz((String) t[4]),
-                    mine ? "Complete your training" : nz((String) t[2]) + " must complete", mine, today);
-            e.put("ownerName", t[2]);
-            e.put("department", t[7]);
-            events.add(e);
-        }
-
-        // 5 · Audits on the programme — lead auditor; QA and admin see all.
-        @SuppressWarnings("unchecked")
-        List<Object[]> au = em.createNativeQuery("""
-            SELECT a.id, a.record_number, a.title, a.audit_type, a.scheduled_date, a.status, a.lead_auditor_id, a.lead_auditor_name
-              FROM qms_audit_schedule a
-             WHERE a.is_deleted = FALSE AND a.status IN ('PLANNED','IN_PROGRESS') AND a.scheduled_date IS NOT NULL""")
-                .getResultList();
-        for (Object[] a : au) {
-            boolean lead = a[6] != null && me.getId().equals(((Number) a[6]).longValue());
-            if (!lead && !viewAll && !qaHead && !qaReviewer) continue;
-            String type = a[3] == null ? "" : ((String) a[3]).replace('_', ' ').toLowerCase();
-            Map<String, Object> e = event("AU-" + a[0], toDate(a[4]), "AUDIT",
-                    "Audit · " + nz((String) a[2]),
-                    (lead ? "You lead this " : "Lead " + nz((String) a[7]) + " · ") + type + " audit"
-                            + ("IN_PROGRESS".equals(a[5]) ? " · in progress" : ""),
-                    lead, today);
-            e.put("recordNumber", a[1]);
-            e.put("ownerName", a[7]);
-            e.put("link", "AUDIT");
-            events.add(e);
-        }
-
-        // 6 · Document periodic reviews — owner / author; the department's
-        //     for an HOD; every effective document for an admin.
-        @SuppressWarnings("unchecked")
-        List<Object[]> docs = em.createNativeQuery("""
-            SELECT d.id, d.doc_number, d.title, d.review_date, d.owner_id, d.author_id, d.owner_name, d.department
-              FROM dms_documents d
-             WHERE d.is_deleted = FALSE AND d.status = 'EFFECTIVE' AND d.review_date IS NOT NULL
-               AND d.review_date <= :horizon""")
-                .setParameter("horizon", today.plusYears(1)).getResultList();
-        for (Object[] d : docs) {
-            Long owner = d[4] == null ? null : ((Number) d[4]).longValue();
-            Long author = d[5] == null ? null : ((Number) d[5]).longValue();
-            boolean mine = me.getId().equals(owner) || (owner == null && me.getId().equals(author));
-            boolean team = d[7] != null && hodDeptNames.contains(((String) d[7]).trim().toLowerCase());
-            if (!mine && !team && !viewAll) continue;
-            Map<String, Object> e = event("DOC-" + d[0], toDate(d[3]), "DOC_REVIEW",
-                    "Document review · " + d[1] + " " + nz((String) d[2]),
-                    mine ? "Periodic review of a document you own" : "Owner " + nz((String) d[6]), mine, today);
-            e.put("recordNumber", d[1]);
-            e.put("ownerName", d[6]);
-            e.put("department", d[7]);
-            e.put("link", "DOCUMENT");
-            e.put("documentId", ((Number) d[0]).longValue());
-            events.add(e);
-        }
-
-        // A comment request or action item may have no target date; it has no place on a calendar.
-        events.removeIf(e -> e.get("date") == null);
-        events.sort(Comparator.comparing((Map<String, Object> e) -> (String) e.get("date")));
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("scope", calScope);
-        out.put("isHod", !hodOf.isEmpty());
-        out.put("isAdmin", viewAll);
-        out.put("teamMembers", teamMembers);
-        out.put("departments", events.stream().map(e -> (String) e.get("department"))
-                .filter(Objects::nonNull).filter(n -> !n.isBlank()).distinct().sorted().toList());
-        out.put("events", events);
-        return out;
+        return events;
     }
-
-    // ── helpers ───────────────────────────────────────────────────────
-
 
     // ── Who acts next ──────────────────────────────────────────────────
 
@@ -561,106 +435,9 @@ public class DashboardInsightsService {
         return out;
     }
 
-
-    // ── Team training (HOD) ────────────────────────────────────────────
-
-    /**
-     * Training status of the members of the departments the caller heads:
-     * one row per member (assigned / completed / overdue / due soon) and
-     * the open assignments themselves. Empty with isHod=false otherwise.
-     */
-    @Transactional(readOnly = true)
-    public Map<String, Object> teamTraining() {
-        Scope s = scope();
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("isHod", !s.hodOfDepts().isEmpty());
-        if (s.hodOfDepts().isEmpty()) {
-            out.put("members", List.of());
-            out.put("items", List.of());
-            return out;
-        }
-        LocalDate today = LocalDate.now();
-        @SuppressWarnings("unchecked")
-        List<Object[]> users = em.createNativeQuery("""
-            SELECT u.id, u.first_name, u.last_name, u.username, u.designation
-              FROM users u WHERE u.is_deleted = FALSE AND u.is_active = TRUE
-               AND u.department_id IN (:depts) AND u.id <> :me ORDER BY u.first_name""")
-                .setParameter("depts", s.hodOfDepts()).setParameter("me", s.me().getId()).getResultList();
-        Map<Long, Map<String, Object>> members = new LinkedHashMap<>();
-        for (Object[] u : users) {
-            Map<String, Object> m = new LinkedHashMap<>();
-            String name = (nz((String) u[1]) + " " + nz((String) u[2])).trim();
-            m.put("id", ((Number) u[0]).longValue());
-            m.put("name", name.isEmpty() ? u[3] : name);
-            m.put("designation", nz((String) u[4]));
-            m.put("assigned", 0L); m.put("completed", 0L); m.put("open", 0L);
-            m.put("overdue", 0L); m.put("dueSoon", 0L);
-            members.put(((Number) u[0]).longValue(), m);
-        }
-        List<Map<String, Object>> items = new ArrayList<>();
-        if (!members.isEmpty()) {
-            @SuppressWarnings("unchecked")
-            List<Object[]> rows = em.createNativeQuery("""
-                SELECT e.id, e.user_id, p.title, p.code, e.status, e.due_date, e.progress_percent, p.is_mandatory
-                  FROM lms_enrollments e JOIN lms_programs p ON p.id = e.program_id
-                 WHERE e.is_deleted = FALSE AND e.status <> 'CANCELLED' AND e.user_id IN (:users)
-                 ORDER BY e.due_date NULLS LAST""")
-                    .setParameter("users", members.keySet()).getResultList();
-            for (Object[] r : rows) {
-                Long uid = ((Number) r[1]).longValue();
-                Map<String, Object> m = members.get(uid);
-                String status = (String) r[4];
-                LocalDate due = toDate(r[5]);
-                boolean done = "COMPLETED".equals(status) || "WAIVED".equals(status);
-                boolean late = !done && due != null && due.isBefore(today);
-                boolean soon = !done && due != null && !due.isBefore(today) && !due.isAfter(today.plusDays(14));
-                m.merge("assigned", 1L, (a, b) -> (Long) a + (Long) b);
-                if (done) m.merge("completed", 1L, (a, b) -> (Long) a + (Long) b);
-                else m.merge("open", 1L, (a, b) -> (Long) a + (Long) b);
-                if (late) m.merge("overdue", 1L, (a, b) -> (Long) a + (Long) b);
-                if (soon) m.merge("dueSoon", 1L, (a, b) -> (Long) a + (Long) b);
-                if (!done) {
-                    Map<String, Object> it = new LinkedHashMap<>();
-                    it.put("id", ((Number) r[0]).longValue());
-                    it.put("userId", uid);
-                    it.put("userName", m.get("name"));
-                    it.put("programTitle", r[2]);
-                    it.put("programCode", r[3]);
-                    it.put("status", status);
-                    it.put("dueDate", due == null ? null : due.toString());
-                    it.put("daysLeft", due == null ? null : ChronoUnit.DAYS.between(today, due));
-                    it.put("overdue", late);
-                    it.put("progress", r[6] == null ? 0 : ((Number) r[6]).intValue());
-                    it.put("mandatory", Boolean.TRUE.equals(r[7]));
-                    items.add(it);
-                }
-            }
-        }
-        members.values().forEach(m -> {
-            long a = (Long) m.get("assigned"), c = (Long) m.get("completed");
-            m.put("compliance", a == 0 ? null : Math.round(c * 1000.0 / a) / 10.0);
-        });
-        out.put("members", new ArrayList<>(members.values()));
-        out.put("items", items);
-        return out;
-    }
-
     private jakarta.persistence.Query bound(jakarta.persistence.Query q, Scope s) { bindScope(q, s); return q; }
 
-    private static Map<String, Object> event(String id, LocalDate date, String kind, String title,
-                                             String subtitle, boolean mine, LocalDate today) {
-        Map<String, Object> e = new LinkedHashMap<>();
-        e.put("id", id);
-        e.put("date", date == null ? null : date.toString());
-        e.put("kind", kind);
-        e.put("title", title);
-        e.put("subtitle", subtitle);
-        e.put("mine", mine);
-        e.put("overdue", date != null && date.isBefore(today));
-        return e;
-    }
-
-    static String waitingOn(String type, String status) {
+    private static String waitingOn(String type, String status) {
         return switch (status) {
             case "DRAFT", "REOPENED" -> "initiator";
             case "PENDING_REVIEW" -> "peer review";
@@ -687,20 +464,6 @@ public class DashboardInsightsService {
                 .setParameter("id", ((Number) id).longValue()).getResultList();
         return n.isEmpty() ? type : (String) n.get(0);
     }
-
-    private static LocalDate toDate(Object o) {
-        if (o == null) return null;
-        if (o instanceof Date d) return d.toLocalDate();
-        if (o instanceof Timestamp t) return t.toLocalDateTime().toLocalDate();
-        if (o instanceof java.time.LocalDate l) return l;
-        if (o instanceof java.time.LocalDateTime l) return l.toLocalDate();
-        if (o instanceof java.time.Instant i) return i.atZone(java.time.ZoneId.systemDefault()).toLocalDate();
-        if (o instanceof java.time.OffsetDateTime odt) return odt.toLocalDate();
-        if (o instanceof BigDecimal) return null;
-        return LocalDate.parse(o.toString().substring(0, 10));
-    }
-
-    private static String nz(String s) { return s == null ? "" : s; }
 
     private static String stripHtml(String s) {
         String t = s.replaceAll("<[^>]*>", " ").replace("&nbsp;", " ").replaceAll("\\s+", " ").trim();

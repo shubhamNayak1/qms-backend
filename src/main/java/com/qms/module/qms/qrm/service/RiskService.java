@@ -32,6 +32,7 @@ public class RiskService {
 
     private static final DateTimeFormatter RN_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
+    private final com.qms.module.qms.common.service.RecordNumberGenerator numbers;
     private final RiskRepository        riskRepo;
     private final RiskControlRepository controlRepo;
     private final RiskReviewRepository  reviewRepo;
@@ -216,6 +217,7 @@ public class RiskService {
 
     private String nextRiskNumber(LocalDate today) {
         String prefix = "RISK-" + RN_FMT.format(today) + "-";
+        numbers.oneAtATime("risk");
         long seq = riskRepo.countByRiskNumberStartingWith(prefix) + 1;
         return String.format("%s%04d", prefix, seq);
     }

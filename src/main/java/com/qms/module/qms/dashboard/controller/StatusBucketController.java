@@ -22,7 +22,7 @@ public class StatusBucketController {
     private final StatusBucketService service;
 
     @GetMapping("/buckets/{recordType}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     @Operation(summary = "Status-bucket counts for one record type (CAPA / DEVIATION / ...)")
     public ResponseEntity<ApiResponse<Map<String, Long>>> forOne(
             @PathVariable String recordType,
@@ -31,7 +31,7 @@ public class StatusBucketController {
     }
 
     @GetMapping("/buckets")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     @Operation(summary = "Status-bucket counts for all 5 QMS record types in one call")
     public ResponseEntity<ApiResponse<Map<String, Map<String, Long>>>> all(
             @RequestParam(defaultValue = "mine") String scope) {

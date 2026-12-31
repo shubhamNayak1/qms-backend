@@ -30,19 +30,19 @@ public class EmailTemplateController {
     private final EmailTemplateService service;
 
     @GetMapping("/templates")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     public ResponseEntity<ApiResponse<List<EmailTemplate>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/templates/{code}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     public ResponseEntity<ApiResponse<EmailTemplate>> get(@PathVariable String code) {
         return ApiResponse.ok(service.byCode(code));
     }
 
     @PutMapping("/templates/{code}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<EmailTemplate>> upsert(@PathVariable String code,
                                                              @RequestBody EmailTemplate body) {
         body.setCode(code);
@@ -57,13 +57,13 @@ public class EmailTemplateController {
     }
 
     @PutMapping("/branding")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<EmailBranding>> saveBranding(@RequestBody EmailBranding req) {
         return ApiResponse.ok(service.saveBranding(req));
     }
 
     @PostMapping("/templates/{code}/preview")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     @Operation(summary = "Render a template with the given variables (no send)")
     public ResponseEntity<ApiResponse<EmailTemplateService.Rendered>> preview(
             @PathVariable String code,

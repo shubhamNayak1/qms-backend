@@ -35,13 +35,13 @@ public class AprController {
     private final AprService service;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<Apr>>> list(@RequestParam(required = false) String product) {
         return ApiResponse.ok(service.list(product));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<Apr>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }

@@ -1,5 +1,6 @@
 package com.qms.module.notification.service;
 
+import com.qms.common.product.Products;
 import com.qms.common.exception.AppException;
 import com.qms.module.notification.entity.EmailBranding;
 import com.qms.module.notification.entity.EmailTemplate;
@@ -31,12 +32,13 @@ public class EmailTemplateService {
 
     private final EmailTemplateRepository templateRepo;
     private final EmailBrandingRepository brandingRepo;
+    private final Products                products;
 
     // ── Templates CRUD ──
 
     @Transactional(readOnly = true)
     public List<EmailTemplate> list() {
-        return templateRepo.findAllByIsDeletedFalseOrderByCodeAsc();
+        return templateRepo.findAllByIsDeletedFalseOrderByCodeAsc().stream().filter(t -> products.hasArea(t.getCode())).toList();
     }
 
     @Transactional(readOnly = true)
@@ -65,7 +67,7 @@ public class EmailTemplateService {
     public EmailBranding getBranding() {
         return brandingRepo.findById(DEFAULT_TENANT).orElseGet(() -> EmailBranding.builder()
                 .tenantKey(DEFAULT_TENANT)
-                .fromName("Baseras QMS")
+                .fromName(products.appName())
                 .headerColor("#1976d2")
                 .updatedAt(LocalDateTime.now())
                 .build());

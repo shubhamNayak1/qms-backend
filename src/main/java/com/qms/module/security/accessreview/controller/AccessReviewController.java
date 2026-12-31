@@ -34,38 +34,38 @@ public class AccessReviewController {
     // Cycles ────────────────────────────────────────────────
 
     @GetMapping("/cycles")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<AccessReviewCycle>>> listCycles() {
         return ApiResponse.ok(service.listCycles());
     }
 
     @GetMapping("/cycles/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<AccessReviewCycle>> getCycle(@PathVariable Long id) {
         return ApiResponse.ok(service.getCycle(id));
     }
 
     @PostMapping("/cycles")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<AccessReviewCycle>> createCycle(@RequestBody AccessReviewCycle req) {
         return ApiResponse.created("Cycle created", service.createCycle(req));
     }
 
     @PostMapping("/cycles/{id}/open")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Generate lines and set cycle to OPEN")
     public ResponseEntity<ApiResponse<AccessReviewCycle>> open(@PathVariable Long id) {
         return ApiResponse.ok("Cycle opened", service.openCycle(id));
     }
 
     @PostMapping("/cycles/{id}/close")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<AccessReviewCycle>> close(@PathVariable Long id) {
         return ApiResponse.ok("Cycle closed", service.closeCycle(id));
     }
 
     @GetMapping("/cycles/{id}/summary")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<Map<String, Long>>> summary(@PathVariable Long id) {
         return ApiResponse.ok(service.summary(id));
     }
@@ -73,7 +73,7 @@ public class AccessReviewController {
     // Lines ─────────────────────────────────────────────────
 
     @GetMapping("/cycles/{id}/lines")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<AccessReviewLine>>> lines(@PathVariable Long id) {
         return ApiResponse.ok(service.linesFor(id));
     }
@@ -87,7 +87,7 @@ public class AccessReviewController {
     }
 
     @PostMapping("/lines/{lineId}/attest")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER') or @accessReviewService.isReviewerOf(#lineId)")
     public ResponseEntity<ApiResponse<AccessReviewLine>> attest(
             @PathVariable Long lineId,
             @RequestBody Map<String, String> body) {
@@ -103,7 +103,7 @@ public class AccessReviewController {
     // Effective permissions viewer (block #6) ────────────────
 
     @GetMapping("/effective-permissions/{userId}")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     @Operation(summary = "Resolve union + per-role breakdown of permissions for a user")
     public ResponseEntity<ApiResponse<EffectivePermissionsService.EffectivePermissionsDto>> eff(
             @PathVariable Long userId) {

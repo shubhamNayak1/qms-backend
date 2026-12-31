@@ -54,7 +54,7 @@ public class CertificateController {
     }
 
     @GetMapping("/enrollment/{enrollmentId}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.mayRead(#enrollmentId)")
     @Operation(summary = "Get the certificate issued for a specific enrollment")
     public ResponseEntity<ApiResponse<CertificateResponse>> getByEnrollment(
             @PathVariable Long enrollmentId) {

@@ -68,6 +68,8 @@ public class UserService {
     private final com.qms.module.qms.common.service.EsignatureService esignatureService;
     // Phase 4 Stage 9B — honour the min_username_length admin setting.
     private final com.qms.module.security.settings.service.SecuritySettingsService securitySettings;
+    private final com.qms.common.product.Products products;
+    private final UserSessionService sessions;
 
     // ─── Queries ─────────────────────────────────────────────
 
@@ -147,6 +149,7 @@ public class UserService {
         passwordPolicyService.enforcePolicy(req.getPassword());
 
         Set<Role> roles = resolveRoles(req.getRoleIds());
+        VendorAccount.requireMayGive(roles, Set.of());
 
         String passwordHash = passwordEncoder.encode(req.getPassword());
 
@@ -191,9 +194,11 @@ public class UserService {
     @Transactional
     public UserResponse update(Long id, UpdateUserRequest req) {
         User user = findById(id);
+        VendorAccount.requireEditable(user);
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(userMapper.toUserResponse(user)))
                 .build());
+        requireMayChange(user, req);
 
         if (req.getEmployeeId() != null
                 && !req.getEmployeeId().equals(user.getEmployeeId())
@@ -221,9 +226,36 @@ public class UserService {
         }
         if (req.getEmployeeId()       != null) user.setEmployeeId(req.getEmployeeId());
         if (req.getProfilePictureUrl() != null) user.setProfilePictureUrl(req.getProfilePictureUrl());
-        if (req.getIsActive()         != null) user.setIsActive(req.getIsActive());
+        if (req.getIsActive()         != null) {
+            user.setIsActive(req.getIsActive());
+            if (!req.getIsActive()) sessions.revokeAllForUser(id, "SWITCHED_OFF");
+        }
 
         return enrich(userMapper.toUserResponse(userRepository.save(user)));
+    }
+
+    /** Without the right to edit users, a person may only change their own name, initials, phone and picture. */
+    private void requireMayChange(User user, UpdateUserRequest req) {
+        var me = orgSecurityService.currentUser().map(User::getId).orElse(null);
+        if (Boolean.FALSE.equals(req.getIsActive())) requireNotMe(user.getId());
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean editor = auth != null && auth.getAuthorities().stream().map(Object::toString)
+                .anyMatch(a -> a.equals("USER_UPDATE") || a.equals("ROLE_SUPER_ADMIN"));
+        if (editor || !user.getId().equals(me)) return;   // others are refused before they get here
+        if (differs(req.getDepartment(), user.getDepartment()) || differs(req.getDepartmentId(), user.getDepartmentId())
+                || differs(req.getIsDeptReviewer(), user.getIsDeptReviewer()) || differs(req.getIsQaReviewer(), user.getIsQaReviewer())
+                || differs(req.getDesignation(), user.getDesignation()) || differs(req.getEmployeeId(), user.getEmployeeId())
+                || differs(req.getJoiningDate(), user.getJoiningDate()) || differs(req.getIsActive(), user.getIsActive()))
+            throw AppException.forbidden("You can change only your name, initials, phone and picture. Ask an administrator for the rest.");
+    }
+
+    private static boolean differs(Object wanted, Object now) {
+        return wanted != null && !wanted.equals(now);
+    }
+
+    private void requireNotMe(Long id) {
+        if (orgSecurityService.currentUser().map(User::getId).filter(id::equals).isPresent())
+            throw AppException.badRequest("You cannot switch off your own account.");
     }
 
     /**
@@ -235,7 +267,9 @@ public class UserService {
     @Transactional
     public UserResponse assignRoles(Long userId, AssignRolesRequest req) {
         User user = findById(userId);
+        VendorAccount.requireEditable(user);
         Set<Role> newRoles = resolveRoles(req.getRoleIds());
+        VendorAccount.requireMayGive(newRoles, user.getRoles());
 
         user.clearRoles();
         newRoles.forEach(user::addRole);
@@ -278,6 +312,7 @@ public class UserService {
         // Record new hash in history + prune old entries
         passwordPolicyService.recordPasswordHistory(userId, newHash);
 
+        sessions.revokeAllExcept(userId, UserSessionService.currentKey(), "PASSWORD_CHANGED");
         log.info("Password changed for user '{}'", user.getUsername());
     }
 
@@ -287,6 +322,7 @@ public class UserService {
     @Transactional
     public void adminResetPassword(Long userId, String newPassword) {
         User user = findById(userId);
+        VendorAccount.requireEditable(user);
 
         // Enforce password complexity rules — admin-set temp passwords must
         // also satisfy the active password policy.
@@ -301,16 +337,18 @@ public class UserService {
         userRepository.save(user);
 
         passwordPolicyService.recordPasswordHistory(userId, newHash);
+        sessions.revokeAllForUser(userId, "PASSWORD_RESET");
         log.info("Admin reset password for user '{}' — mustChangePassword set", user.getUsername());
     }
 
     @Transactional
     public void initiateForgotPassword(String email) {
-        User user = userRepository.findByEmailAndIsDeletedFalse(email)
-                .orElseThrow(() ->
-                        // Deliberately vague — don't reveal whether email exists
-                        AppException.notFound(
-                                "If that email is registered, a reset link will be sent."));
+        // The answer is the same either way, so nobody learns whether an address has an account.
+        User user = userRepository.findByEmailAndIsDeletedFalse(email).orElse(null);
+        if (user == null) {
+            log.info("Password reset asked for an address without an account");
+            return;
+        }
 
         String token = UUID.randomUUID().toString();
         // Store the plain UUID — it is already 128-bit random, so BCrypt provides no benefit
@@ -355,6 +393,7 @@ public class UserService {
 
         passwordPolicyService.recordPasswordHistory(user.getId(), newHash);
 
+        sessions.revokeAllForUser(user.getId(), "PASSWORD_RESET");
         log.info("Password successfully reset for '{}'", user.getUsername());
     }
 
@@ -391,7 +430,7 @@ public class UserService {
              description = "User account enabled")
     @Transactional
     public void activateUser(Long id) {
-        findById(id); // ensures user exists
+        VendorAccount.requireMaySwitch(findById(id));
         userRepository.updateActiveStatus(id, true);
         log.info("User id={} activated", id);
     }
@@ -401,8 +440,10 @@ public class UserService {
              description = "User account disabled")
     @Transactional
     public void deactivateUser(Long id) {
-        findById(id);
+        VendorAccount.requireMaySwitch(findById(id));
+        requireNotMe(id);
         userRepository.updateActiveStatus(id, false);
+        sessions.revokeAllForUser(id, "SWITCHED_OFF");
         log.info("User id={} deactivated", id);
     }
 
@@ -428,6 +469,7 @@ public class UserService {
                         if (req.getDepartment() == null || req.getDepartment().isBlank())
                             throw new IllegalArgumentException("department is required");
                         var u = findById(id);
+                        VendorAccount.requireEditable(u);
                         u.setDepartment(req.getDepartment());
                         userRepository.save(u);
                     }
@@ -437,6 +479,8 @@ public class UserService {
                         var u = findById(id);
                         var role = roleRepository.findByNameAndIsDeletedFalse(req.getRoleName())
                                 .orElseThrow(() -> new IllegalArgumentException("Unknown role: " + req.getRoleName()));
+                        VendorAccount.requireEditable(u);
+                        VendorAccount.requireMayGive(Set.of(role), u.getRoles());
                         u.getRoles().add(role);
                         userRepository.save(u);
                     }
@@ -457,6 +501,7 @@ public class UserService {
     @Transactional
     public void softDelete(Long id) {
         User user = findById(id);
+        VendorAccount.requireEditable(user);
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(userMapper.toUserResponse(user)))
                 .build());
@@ -523,6 +568,9 @@ public class UserService {
             moduleAccess.put(mod, permissionsByModule.keySet().stream()
                     .anyMatch(m -> m.equals(mod) || m.startsWith(mod + "_")));
         }
+        // The old "QMS" permissions open no record any more; only those of a record type do.
+        moduleAccess.put("QMS", Boolean.TRUE.equals(user.getIsSystem())
+                || permissionsByModule.keySet().stream().anyMatch(m -> m.startsWith("QMS_")));
 
         Set<String> roles = user.getRoles().stream()
                 .map(Role::getName)
@@ -562,6 +610,8 @@ public class UserService {
                 .permissionSet(permissionSet)
                 .permissionsByModule(permissionsByModule)
                 .moduleAccess(moduleAccess)
+                .qaHead(orgSecurityService.isUserQaHead(user))
+                .products(products.active())
                 .build();
     }
 

@@ -1,5 +1,6 @@
 package com.qms.module.notification.service;
 
+import com.qms.common.product.Products;
 import com.qms.common.crypto.SecretBox;
 import com.qms.common.exception.AppException;
 import com.qms.module.notification.entity.SmtpConfig;
@@ -42,6 +43,7 @@ public class SmtpConfigService {
 
     private final SmtpConfigRepository repository;
     private final SecretBox            secretBox;
+    private final Products products;
 
     @Transactional(readOnly = true)
     public SmtpConfig get() {
@@ -124,11 +126,11 @@ public class SmtpConfigService {
             String from = (row.getFromAddress() != null && !row.getFromAddress().isBlank())
                     ? row.getFromAddress()
                     : row.getUsername();
-            h.setFrom(from, row.getFromName() != null ? row.getFromName() : "Baseras QMS");
+            h.setFrom(from, row.getFromName() != null ? row.getFromName() : products.appName());
             h.setTo(to);
-            h.setSubject("[Baseras QMS] SMTP test");
+            h.setSubject("[" + products.appName() + "] SMTP test");
             h.setText(messageBody == null || messageBody.isBlank()
-                    ? "This is an SMTP connectivity test from the Baseras QMS admin console."
+                    ? "This is an SMTP connectivity test from the " + products.appName() + " admin console."
                     : messageBody);
             s.send(msg);
             outcome = "OK — sent to " + to;

@@ -32,7 +32,7 @@ public class SmtpEmailSender implements EmailSender {
     @Value("${qms.email.from:no-reply@baserastech.com}")
     private String fromAddress;
 
-    @Value("${qms.email.from-name:Baseras QMS}")
+    @Value("${qms.email.from-name:#{@products.appName()}}")
     private String fromName;
 
     @Override

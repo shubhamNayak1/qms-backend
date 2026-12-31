@@ -60,7 +60,7 @@ public class PermissionController {
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<java.util.Map<Long, List<com.qms.security.EffectivePermissions.HeldPosition>>>> positions() {
         java.util.Map<Long, List<com.qms.security.EffectivePermissions.HeldPosition>> out = new java.util.HashMap<>();
-        users.findAllByIsDeletedFalse().forEach(u -> {
+        users.findAllByIsSystemFalseAndIsDeletedFalse().forEach(u -> {
             var held = effectivePermissions.positionsOf(u);
             if (!held.isEmpty()) out.put(u.getId(), held);
         });

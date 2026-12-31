@@ -1,5 +1,7 @@
 package com.qms.module.reports.trends.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.reports.trends.dto.TrendResponse;
 import com.qms.module.reports.trends.service.TrendService;
@@ -20,12 +22,13 @@ import java.time.LocalDate;
 @RequiredArgsConstructor
 @Tag(name = "Reports · Trends")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class TrendController {
 
     private final TrendService service;
 
     @GetMapping("/{view}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     @Operation(summary = "Trend series for one of the 9 QMS sub-views",
             description = "view ∈ {capa, deviation, incident, change_control, market_complaint, "
                         + "audit_schedule, oos, oot, recall}. bucket ∈ {month, week}. "

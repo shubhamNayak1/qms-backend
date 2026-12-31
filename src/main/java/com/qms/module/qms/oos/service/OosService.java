@@ -51,6 +51,7 @@ public class OosService {
 
     private static final DateTimeFormatter RN_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
+    private final com.qms.module.qms.common.service.RecordNumberGenerator numbers;
     private final OosRepository     repo;
     private final OrgSecurityService orgSecurity;
 
@@ -199,6 +200,7 @@ public class OosService {
 
     private String nextRecordNumber(LocalDate today) {
         String prefix = "OOS-" + RN_FMT.format(today) + "-";
+        numbers.oneAtATime("oos");
         long seq = repo.countByRecordNumberStartingWith(prefix) + 1;
         return String.format("%s%04d", prefix, seq);
     }

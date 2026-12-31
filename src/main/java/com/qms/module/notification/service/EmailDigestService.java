@@ -1,5 +1,6 @@
 package com.qms.module.notification.service;
 
+import com.qms.common.product.Products;
 import com.qms.module.notification.entity.EmailDeliveryLog;
 import com.qms.module.notification.entity.EmailDeliveryLog.Outcome;
 import com.qms.module.notification.entity.EmailDigestQueueEntry;
@@ -53,9 +54,10 @@ public class EmailDigestService {
     private final UserDigestPrefRepository   prefRepo;
     private final EmailDeliveryLogRepository deliveryLog;
     private final UserRepository             userRepo;
+    private final Products                   products;
     private final EmailSender                sender;
 
-    @Value("${qms.email.app-name:Baseras QMS}")
+    @Value("${qms.email.app-name:#{@products.appName()}}")
     private String appName;
 
     public Frequency frequencyFor(Long userId) {
@@ -120,7 +122,8 @@ public class EmailDigestService {
 
     private void flushForUser(Long userId, Frequency cadence) {
         List<EmailDigestQueueEntry> pending =
-                queueRepo.findAllByUserIdAndSentAtIsNullOrderByQueuedAtAsc(userId);
+                queueRepo.findAllByUserIdAndSentAtIsNullOrderByQueuedAtAsc(userId).stream()
+                        .filter(e -> products.hasArea(e.getTemplateCode())).toList();
         if (pending.isEmpty()) return;
 
         User user = userRepo.findById(userId).orElse(null);

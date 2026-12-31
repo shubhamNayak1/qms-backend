@@ -27,7 +27,7 @@ import java.util.Set;
 public class PageLookService {
 
     /** The people who may change the PDF designs, see PdfTemplateController. */
-    private static final Set<String> DESIGNERS = Set.of("ROLE_SUPER_ADMIN", "ROLE_QA_MANAGER", "ROLE_QA_HEAD");
+    private static final Set<String> DESIGNERS = Set.of("ROLE_SUPER_ADMIN", "ROLE_ADMIN", "ROLE_QA_MANAGER", "ROLE_QA_HEAD");
 
     private final DmsSettingsRepository settings;
     private final PdfTemplateService    templates;

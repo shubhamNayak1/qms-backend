@@ -8,10 +8,8 @@ import java.util.List;
 
 @Repository
 public interface WorkflowTransitionRepository extends JpaRepository<WorkflowTransition, Long> {
-    /** Designer view: disabled transitions included (marked "disabled"); the runtime never uses this. */
+    /** Designer view: disabled transitions included (marked "disabled"); the runtime leaves those out. */
     List<WorkflowTransition> findAllByDefinitionIdOrderBySortOrderAsc(Long definitionId);
 
     List<WorkflowTransition> findAllByDefinitionIdAndIsDeletedFalseOrderBySortOrderAsc(Long definitionId);
-    List<WorkflowTransition> findAllByDefinitionIdAndFromStatusAndIsDeletedFalseOrderBySortOrderAsc(
-            Long definitionId, String fromStatus);
 }

@@ -38,7 +38,7 @@ public class OotController {
     // ── Rules ──
 
     @GetMapping("/rules")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<OotRule>>> listRules() {
         return ApiResponse.ok(service.listRules());
     }
@@ -53,7 +53,7 @@ public class OotController {
     // ── Ingest ──
 
     @PostMapping("/ingest")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
     @Operation(summary = "Submit an observed value; returns the fired signal or null.")
     public ResponseEntity<ApiResponse<OotSignal>> ingest(@RequestBody Map<String, Object> body) {
         String  product  = (String) body.get("productName");
@@ -73,7 +73,7 @@ public class OotController {
     // ── Signals ──
 
     @GetMapping("/signals")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<OotSignal>>> listSignals(
             @RequestParam(required = false) Long ruleId,
             @RequestParam(required = false, defaultValue = "false") boolean unack) {
@@ -81,7 +81,7 @@ public class OotController {
     }
 
     @PostMapping("/signals/{id}/ack")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
     public ResponseEntity<ApiResponse<OotSignal>> acknowledge(
             @PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
         String narrative = body == null ? null : (String) body.get("narrative");

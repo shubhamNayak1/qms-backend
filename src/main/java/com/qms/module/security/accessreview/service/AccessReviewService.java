@@ -177,11 +177,20 @@ public class AccessReviewService {
         }
         Long me = orgSecurity.currentUser().map(User::getId)
                 .orElseThrow(() -> AppException.forbidden("Not authenticated."));
+        if (me.equals(line.getUserId()))
+            throw AppException.forbidden("Somebody else must review your own access.");
         line.setReviewerId(me);
         line.setVerdict(verdict);
         line.setComment(comment);
         line.setReviewedAt(LocalDateTime.now());
         return lines.save(line);
+    }
+
+    /** Whether a line was given to the signed-in person to decide. */
+    @Transactional(readOnly = true)
+    public boolean isReviewerOf(Long lineId) {
+        return orgSecurity.currentUser().map(User::getId)
+                .flatMap(me -> lines.findByIdAndIsDeletedFalse(lineId).filter(l -> me.equals(l.getReviewerId()))).isPresent();
     }
 
     @Transactional(readOnly = true)

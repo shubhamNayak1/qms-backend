@@ -1,5 +1,6 @@
 package com.qms.module.dms.scheduler;
 
+import com.qms.common.product.PartOf;
 import com.qms.module.dms.service.storage.StorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,7 @@ import java.util.Optional;
 @Component
 @ConditionalOnProperty(name = "dms.storage.strategy", havingValue = "S3")
 @RequiredArgsConstructor
+@PartOf({})
 public class BucketQuotaScheduler {
 
     private final StorageService storageService;

@@ -7,6 +7,7 @@ import com.qms.module.user.dto.response.TokenResponse;
 import com.qms.module.user.entity.Permission;
 import com.qms.module.user.entity.Role;
 import com.qms.module.user.entity.User;
+import com.qms.module.user.entity.UserSession;
 import com.qms.module.user.repository.UserRepository;
 import com.qms.security.JwtTokenProvider;
 import com.qms.security.UserPrincipal;
@@ -46,6 +47,9 @@ class AuthServiceTest {
     @Mock private com.qms.module.security.device.service.DeviceRecognitionService deviceService;
     @Mock private com.qms.module.security.ipwhitelist.service.IpWhitelistService ipWhitelistService;
 
+    @Mock private UserSessionService sessions;
+    @Mock private PasswordPolicyService passwordPolicyService;
+    @Mock private com.qms.module.license.service.LicenseService licenseService;
     @InjectMocks
     private AuthService authService;
 
@@ -76,6 +80,7 @@ class AuthServiceTest {
                 .roles(new java.util.HashSet<>(Set.of(employeeRole)))
                 .build();
 
+        activeUser.setId(1L);
         userPrincipal = UserPrincipal.create(activeUser);
     }
 
@@ -95,11 +100,13 @@ class AuthServiceTest {
             when(auth.getPrincipal()).thenReturn(userPrincipal);
             when(userRepository.findByUsernameOrEmail("john.doe")).thenReturn(Optional.of(activeUser));
             when(authenticationManager.authenticate(any())).thenReturn(auth);
-            when(jwtTokenProvider.generateAccessToken(userPrincipal)).thenReturn("access.token.here");
-            when(jwtTokenProvider.generateRefreshToken(userPrincipal)).thenReturn("refresh.token.here");
+            when(licenseService.userHasActiveLicense(1L)).thenReturn(true);
+            when(sessions.open(eq(1L), any(), any(), any()))
+                    .thenReturn(UserSession.builder().sessionKey("s1").refreshKey("r1").build());
+            when(jwtTokenProvider.generateAccessToken(userPrincipal, "s1")).thenReturn("access.token.here");
+            when(jwtTokenProvider.generateRefreshToken(userPrincipal, "s1", "r1")).thenReturn("refresh.token.here");
             when(jwtTokenProvider.getAccessExpirySeconds()).thenReturn(900L);
             when(jwtTokenProvider.getRefreshExpirySeconds()).thenReturn(604800L);
-            when(passwordEncoder.encode("refresh.token.here")).thenReturn("$2a$12$refreshHash");
 
             TokenResponse result = authService.login(req, mock(HttpServletRequest.class));
 
@@ -109,7 +116,6 @@ class AuthServiceTest {
             assertThat(result.getUserId()).isEqualTo(1L);
             verify(userRepository).resetLockout(1L);
             verify(userRepository).updateLastLoginAt(eq(1L), any());
-            verify(userRepository).updateRefreshTokenHash(1L, "$2a$12$refreshHash");
         }
 
         @Test
@@ -178,27 +184,17 @@ class AuthServiceTest {
             RefreshTokenRequest req = new RefreshTokenRequest();
             req.setRefreshToken("valid.refresh.token");
 
-            activeUser.setRefreshTokenHash("$2a$12$storedRefreshHash");
-
-            when(jwtTokenProvider.validateToken("valid.refresh.token")).thenReturn(true);
-            when(jwtTokenProvider.getUsernameFromToken("valid.refresh.token")).thenReturn("john.doe");
-            when(jwtTokenProvider.getUserIdFromToken("valid.refresh.token")).thenReturn(1L);
+            refreshTokenOf("valid.refresh.token");
             when(jwtTokenProvider.getAccessExpirySeconds()).thenReturn(900L);
             when(jwtTokenProvider.getRefreshExpirySeconds()).thenReturn(604800L);
-            when(userRepository.findByIdAndIsDeletedFalse(1L)).thenReturn(Optional.of(activeUser));
-            when(passwordEncoder.matches("valid.refresh.token", "$2a$12$storedRefreshHash"))
-                    .thenReturn(true);
-            when(jwtTokenProvider.generateAccessToken(any(UserPrincipal.class)))
-                    .thenReturn("new.access.token");
-            when(jwtTokenProvider.generateRefreshToken(any(UserPrincipal.class)))
-                    .thenReturn("new.refresh.token");
-            when(passwordEncoder.encode("new.refresh.token")).thenReturn("$2a$12$newRefreshHash");
+            when(sessions.extend("s1", "r1")).thenReturn("r2");
+            when(jwtTokenProvider.generateAccessToken(any(UserPrincipal.class), eq("s1"))).thenReturn("new.access.token");
+            when(jwtTokenProvider.generateRefreshToken(any(UserPrincipal.class), eq("s1"), eq("r2"))).thenReturn("new.refresh.token");
 
             TokenResponse result = authService.refresh(req);
 
             assertThat(result.getAccessToken()).isEqualTo("new.access.token");
             assertThat(result.getRefreshToken()).isEqualTo("new.refresh.token");
-            verify(userRepository).updateRefreshTokenHash(1L, "$2a$12$newRefreshHash");
         }
 
         @Test
@@ -215,26 +211,25 @@ class AuthServiceTest {
         }
 
         @Test
-        @DisplayName("detects refresh token reuse and invalidates all sessions")
-        void refresh_detectsTokenReuse() {
+        @DisplayName("refuses a refresh token whose session ended")
+        void refresh_refusedWhenSessionEnded() {
             RefreshTokenRequest req = new RefreshTokenRequest();
             req.setRefreshToken("reused.refresh.token");
-
-            activeUser.setRefreshTokenHash("$2a$12$differentHash"); // hash of a different token
-
-            when(jwtTokenProvider.validateToken("reused.refresh.token")).thenReturn(true);
-            when(jwtTokenProvider.getUsernameFromToken("reused.refresh.token")).thenReturn("john.doe");
-            when(jwtTokenProvider.getUserIdFromToken("reused.refresh.token")).thenReturn(1L);
-            when(userRepository.findByIdAndIsDeletedFalse(1L)).thenReturn(Optional.of(activeUser));
-            when(passwordEncoder.matches("reused.refresh.token", "$2a$12$differentHash"))
-                    .thenReturn(false); // does NOT match → reuse detected
+            refreshTokenOf("reused.refresh.token");
+            when(sessions.extend("s1", "r1")).thenReturn(null);
 
             assertThatThrownBy(() -> authService.refresh(req))
                     .isInstanceOf(AppException.class)
                     .hasMessageContaining("invalid");
+        }
 
-            // All sessions invalidated
-            verify(userRepository).updateRefreshTokenHash(1L, null);
+        private void refreshTokenOf(String token) {
+            when(jwtTokenProvider.validateToken(token)).thenReturn(true);
+            when(jwtTokenProvider.getTokenType(token)).thenReturn("refresh");
+            when(jwtTokenProvider.getUsernameFromToken(token)).thenReturn("john.doe");
+            when(jwtTokenProvider.getSessionKey(token)).thenReturn("s1");
+            when(jwtTokenProvider.getRefreshKey(token)).thenReturn("r1");
+            when(userRepository.findByUsernameAndIsDeletedFalse("john.doe")).thenReturn(Optional.of(activeUser));
         }
     }
 
@@ -244,8 +239,8 @@ class AuthServiceTest {
     class LogoutTests {
 
         @Test
-        @DisplayName("clears refresh token hash on logout")
-        void logout_clearsRefreshToken() {
+        @DisplayName("ends the session on logout")
+        void logout_endsSession() {
             // Simulate authenticated context
             var auth = new UsernamePasswordAuthenticationToken(
                     userPrincipal, null, userPrincipal.getAuthorities());
@@ -254,7 +249,7 @@ class AuthServiceTest {
 
             authService.logout();
 
-            verify(userRepository).updateRefreshTokenHash(1L, null);
+            verify(sessions).endCurrent("LOGOUT");
         }
     }
 }

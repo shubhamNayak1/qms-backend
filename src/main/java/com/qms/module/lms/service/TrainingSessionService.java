@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -41,6 +42,7 @@ public class TrainingSessionService {
     private final TrainingAttendanceRepository attendanceRepository;
     private final EnrollmentRepository         enrollmentRepository;
     private final ClassroomRepository          classroomRepository;
+    private final EnrollmentService            enrollmentService;
 
     // ── Queries ──────────────────────────────────────────────
 
@@ -84,6 +86,7 @@ public class TrainingSessionService {
             if (resolvedMax == null) resolvedMax = classroom.getCapacity();
         }
 
+        requireTimes(req.getSessionDate(), req.getSessionEndDate(), req.getStartTime(), req.getEndTime());
         TrainingSession session = TrainingSession.builder()
                 .program(program)
                 .sessionDate(req.getSessionDate())
@@ -123,6 +126,7 @@ public class TrainingSessionService {
         if (req.getSessionEndDate()   != null) session.setSessionEndDate(req.getSessionEndDate());
         if (req.getStartTime()        != null) session.setStartTime(req.getStartTime());
         if (req.getEndTime()          != null) session.setEndTime(req.getEndTime());
+        requireTimes(session.getSessionDate(), session.getSessionEndDate(), session.getStartTime(), session.getEndTime());
         if (req.getVenue()            != null) session.setVenue(req.getVenue());
         if (req.getMeetingLink()      != null) session.setMeetingLink(req.getMeetingLink());
         if (req.getTrainerId()        != null) session.setTrainerId(req.getTrainerId());
@@ -145,6 +149,14 @@ public class TrainingSessionService {
         }
         if (req.getNotes() != null) session.setNotes(req.getNotes());
         return toResponse(sessionRepository.save(session));
+    }
+
+    private static void requireTimes(LocalDate from, LocalDate to, LocalTime start, LocalTime end) {
+        if (from != null && to != null && to.isBefore(from))
+            throw AppException.badRequest("The end date is before the session date.");
+        boolean oneDay = to == null || to.equals(from);
+        if (oneDay && start != null && end != null && !end.isAfter(start))
+            throw AppException.badRequest("The end time must be after the start time.");
     }
 
     private Classroom resolveClassroom(Long classroomId) {
@@ -263,6 +275,7 @@ public class TrainingSessionService {
                                 e.setAttendanceMarked(true);
                                 e.setAttendanceDate(attendance.getAttendanceDate());
                                 enrollmentRepository.save(e);
+                                enrollmentService.completeIfNothingFollows(e);   // all read before the class
                             }
                         });
             }

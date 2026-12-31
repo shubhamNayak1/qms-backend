@@ -1,5 +1,7 @@
 package com.qms.module.reports.bi;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -27,6 +29,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Tag(name = "Reports · BI")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class BiController {
 
     @PersistenceContext
@@ -42,7 +45,7 @@ public class BiController {
     }
 
     @GetMapping("/monthly")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     @Transactional(readOnly = true)
     @SuppressWarnings("unchecked")
     public ResponseEntity<ApiResponse<List<Object[]>>> monthly() {
@@ -53,7 +56,7 @@ public class BiController {
     }
 
     @GetMapping("/dept-load")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     @Transactional(readOnly = true)
     @SuppressWarnings("unchecked")
     public ResponseEntity<ApiResponse<List<Object[]>>> deptLoad() {
@@ -70,7 +73,7 @@ public class BiController {
      * over time (goal: shrinking HIGH/CRITICAL area month over month).
      */
     @GetMapping("/risk-trending")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     @Transactional(readOnly = true)
     @SuppressWarnings("unchecked")
     public ResponseEntity<ApiResponse<List<Object[]>>> riskTrending() {

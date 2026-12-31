@@ -50,9 +50,11 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     List<User> findAllByIsQaReviewerTrueAndIsDeletedFalse();
 
     // ─── System-user aware counts ────────────────────────────
-    // SUPER_ADMIN rows (is_system = true) are hidden from dashboards and
-    // audit — these counts exclude them.
-    List<User> findAllByIsDeletedFalse();
+    // SUPER_ADMIN rows (is_system = true) are left out of lists, choices
+    // and counts. What they did always stays in the audit trail.
+    List<User> findAllByIsSystemFalseAndIsDeletedFalse();
+
+    Optional<User> findFirstByIsSystemTrueAndIsDeletedFalseOrderByIdAsc();
 
     long countByIsSystemFalseAndIsDeletedFalse();
 
@@ -81,10 +83,6 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     // Enabling also clears the old soft-delete flag: users are never deleted, only disabled.
     @Query("UPDATE User u SET u.isActive = :active, u.isDeleted = CASE WHEN :active = true THEN false ELSE u.isDeleted END WHERE u.id = :id")
     void updateActiveStatus(@Param("id") Long id, @Param("active") boolean active);
-
-    @Modifying
-    @Query("UPDATE User u SET u.refreshTokenHash = :hash WHERE u.id = :id")
-    void updateRefreshTokenHash(@Param("id") Long id, @Param("hash") String hash);
 
     @Modifying
     @Query("UPDATE User u SET u.passwordHash = :hash, u.passwordChangedAt = :changedAt WHERE u.id = :id")

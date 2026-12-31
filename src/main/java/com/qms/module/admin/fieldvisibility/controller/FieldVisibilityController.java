@@ -1,5 +1,7 @@
 package com.qms.module.admin.fieldvisibility.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.admin.fieldvisibility.entity.FieldVisibility;
 import com.qms.module.admin.fieldvisibility.service.FieldVisibilityService;
@@ -20,18 +22,19 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Tag(name = "Admin · Field visibility")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class FieldVisibilityController {
 
     private final FieldVisibilityService service;
 
     @GetMapping("/{recordType}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<FieldVisibility>>> list(@PathVariable String recordType) {
         return ApiResponse.ok(service.listAll(recordType));
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<FieldVisibility>> save(@RequestBody FieldVisibility req) {
         return ApiResponse.ok(service.save(req));
     }

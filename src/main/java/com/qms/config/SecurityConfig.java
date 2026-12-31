@@ -4,6 +4,10 @@ import com.qms.security.JwtAuthEntryPoint;
 import com.qms.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
+import org.springframework.security.access.expression.method.DefaultMethodSecurityExpressionHandler;
+import org.springframework.security.access.expression.method.MethodSecurityExpressionHandler;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -31,6 +35,27 @@ public class SecurityConfig {
     private final UserDetailsService userDetailsService;
     private final com.qms.security.esign.SignatureGrantStore signatureGrantStore;
 
+    /**
+     * The roles in use stand above the older names many access rules were written with,
+     * so Head QA may do what a "QA manager" or "training manager" may, and an HOD what a department head may.
+     */
+    @Bean
+    static RoleHierarchy roleHierarchy() {
+        var h = new RoleHierarchyImpl();
+        h.setHierarchy(String.join("\n", java.util.stream.Stream.concat(
+                java.util.stream.Stream.of("QA_MANAGER", "TRAINING_MANAGER", "HR", "HR_MANAGER", "MANAGER",
+                        "TRAINER", "COORDINATOR", "DEPT_HEAD", "AUDITOR").map(r -> "ROLE_QA_HEAD > ROLE_" + r),
+                java.util.stream.Stream.of("ROLE_HOD > ROLE_DEPT_HEAD")).toList()));
+        return h;
+    }
+
+    @Bean
+    static MethodSecurityExpressionHandler methodSecurityExpressionHandler(RoleHierarchy hierarchy) {
+        var handler = new DefaultMethodSecurityExpressionHandler();
+        handler.setRoleHierarchy(hierarchy);
+        return handler;
+    }
+
     private static final String[] PUBLIC_URLS = {
             // Auth endpoints that do NOT require a token
             "/api/v1/auth/login",
@@ -43,6 +68,8 @@ public class SecurityConfig {
             // separate /api/v1/admin/security-settings GET; this is just
             // the scalars the login + forgot-password forms need.
             "/api/v1/admin/security-settings/public",
+            // The product name and the products that are on, for the sign-in page
+            "/api/v1/system/product",
             // Swagger / OpenAPI docs
             "/api-docs/**",
             "/v3/api-docs/**",

@@ -34,7 +34,7 @@ public class CapaEcController {
     }
 
     @GetMapping("/answers")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsRecordGate.mayOpenAssessment(#assessmentId)")
     @Operation(summary = "List answers for an assessment cycle (missing questions returned with answer=null)")
     public ResponseEntity<ApiResponse<List<CapaEcAnswerResponse>>> answers(
             @RequestParam Long assessmentId) {
@@ -51,7 +51,7 @@ public class CapaEcController {
     }
 
     @GetMapping("/complete")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsRecordGate.mayOpenAssessment(#assessmentId)")
     @Operation(summary = "True when every active question has an answer on this assessment cycle")
     public ResponseEntity<ApiResponse<Boolean>> complete(
             @RequestParam Long assessmentId) {

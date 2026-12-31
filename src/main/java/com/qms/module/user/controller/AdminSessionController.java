@@ -24,15 +24,16 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Tag(name = "Admin · sessions")
 @SecurityRequirement(name = "bearerAuth")
-@PreAuthorize("hasRole('SUPER_ADMIN')")
+@PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
 public class AdminSessionController {
 
     private final UserSessionService service;
 
     @GetMapping
     @Operation(summary = "List every active session across the tenant")
-    public ResponseEntity<ApiResponse<List<UserSession>>> allActive() {
-        return ApiResponse.ok(service.allActive());
+    public ResponseEntity<ApiResponse<List<UserSession>>> allActive(org.springframework.security.core.Authentication me) {
+        boolean support = me.getAuthorities().stream().anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority()));
+        return ApiResponse.ok(service.allActive(support));
     }
 
     @GetMapping("/user/{userId}")

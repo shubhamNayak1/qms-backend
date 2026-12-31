@@ -1,5 +1,7 @@
 package com.qms.module.notification.service;
 
+import com.qms.common.product.Product;
+import com.qms.common.product.Products;
 import com.qms.common.exception.AppException;
 import com.qms.module.notification.entity.InAppNotification;
 import com.qms.module.notification.entity.InAppNotification.Severity;
@@ -39,6 +41,7 @@ public class InAppNotificationService {
 
     private final InAppNotificationRepository repo;
     private final OrgSecurityService          orgSecurity;
+    private final Products                    products;
 
     // ── Writes ──
 
@@ -68,19 +71,25 @@ public class InAppNotificationService {
 
     // ── Reads ──
 
+    /** Only quality records write these messages (see QmsRecordNotifier), so without QMS there are none to show. */
+    private boolean here() { return products.isOn(Product.QMS); }
+
     @Transactional(readOnly = true)
     public long myUnreadCount() {
+        if (!here()) return 0;
         Long me = me();
         return repo.countByRecipientUserIdAndReadAtIsNullAndIsDeletedFalse(me);
     }
 
     @Transactional(readOnly = true)
     public List<InAppNotification> myUnread() {
+        if (!here()) return List.of();
         return repo.findTop50ByRecipientUserIdAndReadAtIsNullAndIsDeletedFalseOrderByCreatedAtDesc(me());
     }
 
     @Transactional(readOnly = true)
     public Page<InAppNotification> myAll(Pageable pageable) {
+        if (!here()) return Page.empty(pageable);
         return repo.findAllByRecipientUserIdAndIsDeletedFalseOrderByCreatedAtDesc(me(), pageable);
     }
 
