@@ -89,6 +89,9 @@ public class ProgramResponse {
         private Boolean isRequired;
         private Integer durationMinutes;
         private String  dmsDocNumber;
+        private Long    dmsDocumentId;
+        private String  contentUrl;
+        private String  inlineContent;
     }
 
     @Data @Builder

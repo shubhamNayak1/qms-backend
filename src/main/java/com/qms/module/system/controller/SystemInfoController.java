@@ -29,6 +29,9 @@ public class SystemInfoController {
     @Autowired(required = false)
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private com.qms.common.product.Products products;
+
     @Value("${spring.application.name:qms-backend}")
     private String appName;
 
@@ -52,9 +55,16 @@ public class SystemInfoController {
         out.put("version",       buildVersion);
         out.put("commit",        buildCommit);
         out.put("buildTime",     buildTime == null || buildTime.isBlank() ? "—" : buildTime);
+        out.put("products",      products.active());
         out.put("schemaVersion", latestSchemaVersion());
         out.put("database",      databaseLabel());
         return out;
+    }
+
+    @GetMapping("/product")
+    @Operation(summary = "What this installation is called and which products it has; readable before signing in")
+    public Map<String, Object> product() {
+        return Map.of("name", products.appName(), "products", products.active());
     }
 
     /** Latest Flyway migration applied, or "—" if we can't read the table. */

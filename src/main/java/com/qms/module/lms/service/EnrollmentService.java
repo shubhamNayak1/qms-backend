@@ -12,6 +12,7 @@ import com.qms.module.lms.entity.Enrollment;
 import com.qms.module.lms.entity.ProgramContent;
 import com.qms.module.lms.entity.TrainingProgram;
 import com.qms.module.lms.enums.EnrollmentStatus;
+import com.qms.module.lms.enums.TrainingType;
 import com.qms.module.lms.enums.ProgramStatus;
 import com.qms.module.lms.repository.ContentProgressRepository;
 import com.qms.module.lms.repository.EnrollmentRepository;
@@ -48,6 +49,7 @@ public class EnrollmentService {
     private final TrainingProgramRepository programRepository;
     private final ContentProgressRepository progressRepository;
     private final CertificateService        certificateService;
+    private final com.qms.module.user.repository.UserRepository userRepository;
     private final AuditValueSerializer      auditSerializer;
 
     // ── Queries ──────────────────────────────────────────────
@@ -141,6 +143,9 @@ public class EnrollmentService {
                     }
                 });
 
+        var trainee = userRepository.findByIdAndIsDeletedFalse(userId)
+                .orElseThrow(() -> AppException.notFound("User", userId));
+
         LocalDate deadline = dueDate;
         if (deadline == null && program.getCompletionDeadlineDays() != null) {
             deadline = LocalDate.now().plusDays(program.getCompletionDeadlineDays());
@@ -148,6 +153,9 @@ public class EnrollmentService {
 
         Enrollment enrollment = Enrollment.builder()
                 .userId(userId)
+                .userName(trainee.getFullName())
+                .userEmail(trainee.getEmail())
+                .userDepartment(trainee.getDepartment())
                 .program(program)
                 .status(EnrollmentStatus.ALLOCATED)
                 .dueDate(deadline)
@@ -216,9 +224,9 @@ public class EnrollmentService {
         assertNotTerminal(enrollment);
 
         // Start the enrollment if first time accessing
-        if (enrollment.getStatus() == EnrollmentStatus.ENROLLED) {
-            enrollment.setStatus(EnrollmentStatus.IN_PROGRESS);
-            enrollment.setStartedAt(LocalDateTime.now());
+        if (enrollment.getStatus() == EnrollmentStatus.ENROLLED
+                || enrollment.getStatus() == EnrollmentStatus.ALLOCATED && selfPaced(enrollment.getProgram())) {
+            begin(enrollment);
         }
 
         // Upsert ContentProgress
@@ -256,6 +264,58 @@ public class EnrollmentService {
         // Recalculate overall enrollment progress
         recalculateProgress(enrollment);
         return toResponseWithProgress(enrollmentRepository.save(enrollment));
+    }
+
+    /** Starts a training the trainee does on their own; a classroom training starts with the attendance. */
+    @Audited(action = AuditAction.TRAINING_STARTED, module = AuditModule.TRAINING, entityType = "Enrollment",
+             entityIdArgIndex = 0, description = "Self-study training started")
+    @Transactional
+    public EnrollmentResponse start(Long enrollmentId) {
+        Enrollment e = findById(enrollmentId);
+        if (e.getStatus() != EnrollmentStatus.ALLOCATED && e.getStatus() != EnrollmentStatus.ENROLLED)
+            throw AppException.badRequest("This training is already started.");
+        if (!selfPaced(e.getProgram()))
+            throw AppException.badRequest("This training starts when your attendance at a session is marked.");
+        begin(e);
+        return toResponseWithProgress(enrollmentRepository.save(e));
+    }
+
+    private static void begin(Enrollment e) {
+        e.setStatus(EnrollmentStatus.IN_PROGRESS);
+        e.setStartedAt(LocalDateTime.now());
+    }
+
+    /** Done alone: self-study, or a kind that needs no class and has no session planned. */
+    static boolean selfPaced(TrainingProgram p) {
+        return p.getTrainingType() == TrainingType.SELF
+                || p.getTrainingType() != TrainingType.SCHEDULED && p.getTrainingType() != TrainingType.INDUCTION
+                   && p.getSessions().isEmpty();
+    }
+
+    /** The exam comes after the class and after reading everything that must be read. */
+    void requireReadyForExam(Enrollment e) {
+        if ((e.getStatus() == EnrollmentStatus.ALLOCATED || e.getStatus() == EnrollmentStatus.ENROLLED) && !selfPaced(e.getProgram()))
+            throw AppException.badRequest("Your attendance must be marked before you can take the exam.");
+        if (!contentDone(e))
+            throw AppException.badRequest("Read all required training material before you take the exam.");
+    }
+
+    private boolean contentDone(Enrollment e) {
+        java.util.Set<Long> done = progressRepository.findByEnrollment_IdOrderByContent_DisplayOrderAsc(e.getId()).stream()
+                .filter(cp -> Boolean.TRUE.equals(cp.getIsCompleted())).map(cp -> cp.getContent().getId())
+                .collect(java.util.stream.Collectors.toSet());
+        return e.getProgram().getContents().stream().filter(ProgramContent::getIsRequired)
+                .allMatch(c -> done.contains(c.getId()));
+    }
+
+    /** Finishes a started training when all is read and neither an exam nor a review of an induction follows. */
+    void completeIfNothingFollows(Enrollment e) {
+        TrainingProgram p = e.getProgram();
+        boolean exam = Boolean.TRUE.equals(p.getAssessmentRequired()) || Boolean.TRUE.equals(p.getExamEnabled());
+        if (e.getStatus() == EnrollmentStatus.IN_PROGRESS && !exam && p.getTrainingType() != TrainingType.INDUCTION
+                && p.getContents().stream().anyMatch(ProgramContent::getIsRequired) && contentDone(e)) {
+            completeEnrollment(e, null);
+        }
     }
 
     // ── Waiver ───────────────────────────────────────────────
@@ -334,12 +394,7 @@ public class EnrollmentService {
         int percent = (int) Math.round(done * 100.0 / required.size());
         enrollment.setProgressPercent(Math.min(percent, 100));
 
-        // Auto-complete if no assessment required and all content done
-        if (percent >= 100
-                && !enrollment.getProgram().getAssessmentRequired()
-                && enrollment.getStatus() == EnrollmentStatus.IN_PROGRESS) {
-            completeEnrollment(enrollment, null);
-        }
+        completeIfNothingFollows(enrollment);
     }
 
     private void assertNotTerminal(Enrollment e) {
@@ -370,6 +425,12 @@ public class EnrollmentService {
                 .programId(e.getProgram() != null ? e.getProgram().getId() : null)
                 .programCode(e.getProgram() != null ? e.getProgram().getCode() : null)
                 .programTitle(e.getProgram() != null ? e.getProgram().getTitle() : null)
+                .trainingType(e.getProgram() != null ? e.getProgram().getTrainingType() : null)
+                .maxAttempts(e.getProgram() != null ? e.getProgram().getMaxAttempts() : null)
+                .examEnabled(e.getProgram() != null && Boolean.TRUE.equals(e.getProgram().getExamEnabled()))
+                .mandatory(e.getProgram() != null && Boolean.TRUE.equals(e.getProgram().getIsMandatory()))
+                .selfPaced(e.getProgram() != null && selfPaced(e.getProgram()))
+                .materials(e.getProgram() == null ? 0 : e.getProgram().getContents().size())
                 .status(e.getStatus()).dueDate(e.getDueDate())
                 .startedAt(e.getStartedAt()).completedAt(e.getCompletedAt())
                 .progressPercent(e.getProgressPercent())

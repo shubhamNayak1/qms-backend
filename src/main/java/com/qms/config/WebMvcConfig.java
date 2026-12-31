@@ -9,11 +9,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @lombok.RequiredArgsConstructor
 public class WebMvcConfig implements WebMvcConfigurer {
 
+    private final com.qms.common.product.ProductInterceptor products;
     private final com.qms.module.qms.common.access.QmsRecordViewInterceptor recordView;
 
     /** Nobody reaches anything on a QMS record they may not see. */
     @Override
     public void addInterceptors(org.springframework.web.servlet.config.annotation.InterceptorRegistry registry) {
+        registry.addInterceptor(products).addPathPatterns("/api/**");   // first: is the product there at all?
         registry.addInterceptor(recordView).addPathPatterns("/api/v1/qms/**", "/api/v1/audit/record/**");
     }
 

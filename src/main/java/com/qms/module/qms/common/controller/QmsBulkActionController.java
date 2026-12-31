@@ -28,7 +28,7 @@ public class QmsBulkActionController {
     private final QmsBulkActionService service;
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DEPT_HEAD')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
     @Operation(summary = "Run a bulk CLOSE / CANCEL / REASSIGN against many records in one call")
     public ResponseEntity<ApiResponse<BulkActionResult>> run(
             @PathVariable String recordType,

@@ -81,7 +81,7 @@ public class UserPermissionService {
              description = "User permission override granted / revoked")
     @Transactional
     public UserPermissionOverrideResponse upsert(Long userId, UserPermissionOverrideRequest req) {
-        requireUser(userId);
+        requireEditable(userId);
         Permission perm = permissionRepository.findById(req.getPermissionId())
                 .orElseThrow(() -> AppException.notFound("Permission", req.getPermissionId()));
         UserPermission.GrantType type;
@@ -112,7 +112,7 @@ public class UserPermissionService {
              description = "User permission override ended")
     @Transactional
     public void end(Long userId, Long permissionId) {
-        requireUser(userId);
+        requireEditable(userId);
         UserPermission row = userPermissionRepository.findByUserId(userId).stream()
                 .filter(r -> r.getPermissionId().equals(permissionId))
                 .findFirst()
@@ -127,6 +127,10 @@ public class UserPermissionService {
     private void requireUser(Long userId) {
         if (!userRepository.existsById(userId))
             throw AppException.notFound("User", userId);
+    }
+
+    private void requireEditable(Long userId) {
+        VendorAccount.requireEditable(userRepository.findById(userId).orElseThrow(() -> AppException.notFound("User", userId)));
     }
 
     private UserPermissionOverrideResponse toResponse(UserPermission row, Permission perm) {

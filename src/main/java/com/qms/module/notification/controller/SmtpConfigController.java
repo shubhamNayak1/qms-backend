@@ -70,7 +70,7 @@ public class SmtpConfigController {
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Get the current SMTP configuration (password is never returned)")
     public ResponseEntity<ApiResponse<SmtpResponse>> get() {
         SmtpConfig row = service.get();
@@ -78,7 +78,7 @@ public class SmtpConfigController {
     }
 
     @PutMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Upsert SMTP configuration")
     public ResponseEntity<ApiResponse<SmtpResponse>> save(@RequestBody SmtpSaveRequest req) {
         SmtpConfig input = SmtpConfig.builder()
@@ -97,7 +97,7 @@ public class SmtpConfigController {
     }
 
     @PostMapping("/test-send")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Send a one-off email using the saved SMTP config (updates lastTestAt/Result)")
     public ResponseEntity<ApiResponse<String>> test(@RequestBody TestSendRequest req) {
         return ApiResponse.ok(service.testSend(req.getTo(), req.getMessage()));

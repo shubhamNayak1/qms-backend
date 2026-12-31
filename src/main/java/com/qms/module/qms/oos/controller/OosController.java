@@ -36,33 +36,33 @@ public class OosController {
     private final OosService service;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<OosResponse>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<OosResponse>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
 
     @PostMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
     @Operation(summary = "Create a new OOS (DRAFT)")
     public ResponseEntity<ApiResponse<OosResponse>> create(@RequestBody OosRequest req) {
         return ApiResponse.created("OOS created", service.create(req));
     }
 
     @PostMapping("/{id}/submit")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
     @Operation(summary = "Submit DRAFT → PENDING_INVESTIGATION (starts Phase IA)")
     public ResponseEntity<ApiResponse<OosResponse>> submit(@PathVariable Long id) {
         return ApiResponse.ok(service.submit(id));
     }
 
     @PostMapping("/{id}/advance")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
     @Operation(summary = "Record the current-phase narrative and advance (or terminate via outcome)")
     public ResponseEntity<ApiResponse<OosResponse>> advance(
             @PathVariable Long id, @RequestBody OosPhaseAdvanceRequest req) {

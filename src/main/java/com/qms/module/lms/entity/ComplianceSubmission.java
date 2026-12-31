@@ -5,6 +5,8 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * A trainee's compliance evidence submission after completing the training.
@@ -18,7 +20,7 @@ import java.time.LocalDateTime;
  *
  * Relationships:
  *   One ComplianceSubmission → One Enrollment
- *   One ComplianceSubmission → One ComplianceReview (created on review)
+ *   One ComplianceSubmission → Many ComplianceReviews (one per review)
  */
 @Entity
 @Table(
@@ -80,9 +82,11 @@ public class ComplianceSubmission {
 
     // ── Review ────────────────────────────────────────────────
 
-    @OneToOne(mappedBy = "submission", cascade = CascadeType.ALL,
-              orphanRemoval = true, fetch = FetchType.LAZY)
-    private ComplianceReview review;
+    /** Every review, oldest first; an induction has three. */
+    @OneToMany(mappedBy = "submission", fetch = FetchType.LAZY)
+    @OrderBy("id")
+    @Builder.Default
+    private List<ComplianceReview> reviews = new ArrayList<>();
 
     @PrePersist  private void onCreate() { submittedAt = LocalDateTime.now(); }
     @PreUpdate   private void onUpdate() { updatedAt   = LocalDateTime.now(); }

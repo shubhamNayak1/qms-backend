@@ -12,6 +12,9 @@ spring:
     hibernate:
       ddl-auto: update      # local dev only — auto-sync schema changes
     open-in-view: false
+    properties:
+      hibernate:
+        default_batch_fetch_size: 50   # load roles, approvals etc. of a list together, not one by one
 
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
@@ -43,6 +46,8 @@ jwt:
   refresh-token-expiry-ms: 604800000
 # ===== FILE STORAGE =====
 app:
+  # What this customer bought: DMS, LMS and QMS, alone or together. Restart after changing it.
+  products: ${APP_PRODUCTS:DMS,LMS,QMS}
   file:
     upload-dir: ${FILE_UPLOAD_DIR:./uploads}
   cors:

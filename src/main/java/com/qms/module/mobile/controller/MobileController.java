@@ -27,6 +27,8 @@ public class MobileController {
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Register or refresh this install's push token")
     public ResponseEntity<ApiResponse<MobileDevice>> register(@RequestBody RegisterRequest req) {
+        if (req.deviceId() == null || req.deviceId().isBlank())
+            throw com.qms.common.exception.AppException.badRequest("The device id is missing.");
         return ApiResponse.ok(service.register(req.deviceId(), req.platform(), req.pushToken(),
                 req.appVersion(), req.osVersion(), req.locale()));
     }

@@ -1,5 +1,7 @@
 package com.qms.module.reports.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.reports.dto.request.ExportRequest;
 import com.qms.module.reports.dto.response.QmsDashboardResponse;
@@ -26,6 +28,7 @@ import java.time.format.DateTimeFormatter;
 @Tag(name = "Reports — Dashboard",
      description = "Unified QMS executive dashboard — aggregates all modules into one API response")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class DashboardController {
 
     private final ReportService  reportService;

@@ -1,5 +1,7 @@
 package com.qms.module.user.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.user.dto.request.TcdPolicyRequest;
 import com.qms.module.user.dto.response.TcdPolicyResponse;
@@ -32,6 +34,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "TCD Policy", description = "Manage per-module target closure days")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class TcdPolicyController {
 
     private final TcdPolicyService service;

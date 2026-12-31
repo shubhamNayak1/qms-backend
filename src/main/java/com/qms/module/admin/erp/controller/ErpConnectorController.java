@@ -35,13 +35,13 @@ public class ErpConnectorController {
     private final ErpConnectorService service;
 
     @GetMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<List<ErpConnector>>> listAll() {
         return ApiResponse.ok(service.listAll());
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Upsert by code. credentialRef stays a REFERENCE only — the "
                        + "actual secret lives in the Render env, never in the DB.")
     public ResponseEntity<ApiResponse<ErpConnector>> save(@RequestBody ErpConnector req) {
@@ -51,7 +51,7 @@ public class ErpConnectorController {
     // Never deleted: switch it off with enabled=false through the save endpoint.
 
     @PostMapping("/{id}/ping")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER','QA_HEAD')")
     @Operation(summary = "Round-trip a lightweight call to the configured ERP endpoint and "
                        + "stamp lastPing* on the row.")
     public ResponseEntity<ApiResponse<ErpConnector>> ping(@PathVariable Long id) {

@@ -1,5 +1,6 @@
 package com.qms.module.security.accessreview.service;
 
+import com.qms.common.product.Products;
 import com.qms.common.exception.AppException;
 import com.qms.module.user.entity.Permission;
 import com.qms.module.user.entity.Role;
@@ -26,6 +27,7 @@ import java.util.*;
 public class EffectivePermissionsService {
 
     private final UserRepository users;
+    private final Products products;
     private final com.qms.security.EffectivePermissions effective;
 
     @Transactional(readOnly = true)
@@ -38,7 +40,7 @@ public class EffectivePermissionsService {
         for (Role r : u.getRoles()) {
             Set<String> perms = new TreeSet<>();
             for (Permission p : r.getPermissions()) {
-                perms.add(p.getName());
+                if (products.allowsPermission(p.getModule(), p.getName())) perms.add(p.getName());
             }
             rows.add(RoleRow.builder()
                     .roleId(r.getId())

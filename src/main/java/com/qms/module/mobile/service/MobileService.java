@@ -1,5 +1,7 @@
 package com.qms.module.mobile.service;
 
+import com.qms.common.product.Product;
+import com.qms.common.product.Products;
 import com.qms.common.exception.AppException;
 import com.qms.common.util.ZoneIds;
 import com.qms.module.mobile.dto.MobileInboxItem;
@@ -42,6 +44,7 @@ public class MobileService {
 
     private final MobileDeviceRepository deviceRepo;
     private final OrgSecurityService     orgSecurity;
+    private final Products               products;
 
     // ── Device registry ──
 
@@ -85,6 +88,7 @@ public class MobileService {
     @Transactional(readOnly = true)
     @SuppressWarnings("unchecked")
     public List<MobileInboxItem> inbox() {
+        if (!products.isOn(Product.QMS)) return List.of();   // lists quality records only
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
 

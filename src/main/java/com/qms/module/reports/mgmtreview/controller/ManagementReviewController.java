@@ -1,5 +1,7 @@
 package com.qms.module.reports.mgmtreview.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.reports.mgmtreview.entity.ManagementReview;
 import com.qms.module.reports.mgmtreview.service.ManagementReviewService;
@@ -28,18 +30,19 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Reports · Management Review")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class ManagementReviewController {
 
     private final ManagementReviewService service;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_HEAD','QA_MANAGER','SITE_HEAD') or hasAuthority('REPORT_VIEW')")
     public ResponseEntity<ApiResponse<List<ManagementReview>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_HEAD','QA_MANAGER','SITE_HEAD') or hasAuthority('REPORT_VIEW')")
     public ResponseEntity<ApiResponse<ManagementReview>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
@@ -55,7 +58,7 @@ public class ManagementReviewController {
     }
 
     @GetMapping("/{id}/download")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_HEAD','QA_MANAGER','SITE_HEAD') or hasAuthority('REPORT_VIEW')")
     public ResponseEntity<byte[]> download(@PathVariable Long id) {
         var row = service.get(id);
         byte[] body = service.downloadPdf(id);

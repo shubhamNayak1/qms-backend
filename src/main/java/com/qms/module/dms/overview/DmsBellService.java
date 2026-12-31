@@ -20,7 +20,9 @@ import com.qms.module.notification.dto.NotificationSeverity;
 import com.qms.module.dms.change.ChangeDtos;
 import com.qms.module.dms.change.ChangeRequest;
 import com.qms.module.dms.change.ChangeService;
+import com.qms.module.notification.service.BellSource;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,8 +33,9 @@ import java.util.stream.Collectors;
 
 /** Documents that wait for the signed-in person. Worked out live, so an item goes away once it is done. */
 @Service
+@Order(2)
 @RequiredArgsConstructor
-public class DmsBellService {
+public class DmsBellService implements BellSource {
 
     private static final int WARN_DAYS = 30;
 
@@ -47,8 +50,11 @@ public class DmsBellService {
     private final Dependents                    dependents;
     private final com.qms.module.dms.reading.ReadingService reading;
 
+    @Override
     @Transactional(readOnly = true)
-    public List<NotificationItem> items(Long me, LocalDate today) {
+    public List<NotificationItem> items(Reader reader) {
+        Long me = reader.id();
+        LocalDate today = reader.today();
         List<NotificationItem> out = new ArrayList<>();
         List<Document> all = documents.findAll(access.readableSpec()).stream()
                 .filter(d -> !Boolean.TRUE.equals(d.getIsDeleted())).toList();

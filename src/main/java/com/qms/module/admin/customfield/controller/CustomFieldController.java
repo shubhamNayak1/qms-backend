@@ -1,5 +1,7 @@
 package com.qms.module.admin.customfield.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.admin.customfield.entity.CustomFieldDefinition;
 import com.qms.module.admin.customfield.service.CustomFieldService;
@@ -41,6 +43,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Tag(name = "Admin · Custom fields")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class CustomFieldController {
 
     private final CustomFieldService service;
@@ -48,13 +51,13 @@ public class CustomFieldController {
     // ── Definitions ──
 
     @GetMapping("/definitions")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<CustomFieldDefinition>>> listAll() {
         return ApiResponse.ok(service.listAll());
     }
 
     @GetMapping("/definitions/{recordType}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<CustomFieldDefinition>>> listForType(@PathVariable String recordType) {
         return ApiResponse.ok(service.listFor(recordType));
     }
@@ -67,7 +70,7 @@ public class CustomFieldController {
     }
 
     @PostMapping("/definitions")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Create / update a custom field definition")
     public ResponseEntity<ApiResponse<CustomFieldDefinition>> save(@RequestBody CustomFieldDefinition req) {
         return ApiResponse.ok(service.saveDefinition(req));
@@ -76,7 +79,7 @@ public class CustomFieldController {
     // ── Values (per-record) ──
 
     @GetMapping("/values/{recordType}/{recordId}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsRecordGate.mayOpen(#recordType, #recordId)")
     public ResponseEntity<ApiResponse<Map<String, String>>> load(@PathVariable String recordType,
                                                                    @PathVariable Long recordId) {
         return ApiResponse.ok(service.load(recordType, recordId));

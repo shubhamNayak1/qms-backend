@@ -29,7 +29,7 @@ public class DmsPeople {
     private final UserDelegationRepository delegations;
 
     public List<User> active() {
-        return users.findAllByIsDeletedFalse().stream()
+        return users.findAllByIsSystemFalseAndIsDeletedFalse().stream()
                 .filter(u -> Boolean.TRUE.equals(u.getIsActive()))
                 .sorted(Comparator.comparing(DmsPeople::nameOf, String.CASE_INSENSITIVE_ORDER))
                 .toList();
@@ -41,7 +41,7 @@ public class DmsPeople {
 
     public Optional<User> findActive(Long id) {
         return id == null ? Optional.empty()
-                : users.findByIdAndIsDeletedFalse(id).filter(u -> Boolean.TRUE.equals(u.getIsActive()));
+                : users.findByIdAndIsDeletedFalse(id).filter(u -> Boolean.TRUE.equals(u.getIsActive()) && !Boolean.TRUE.equals(u.getIsSystem()));
     }
 
     /** Everyone this person decides for right now: themselves, and people who delegated their approvals to them. */

@@ -50,6 +50,7 @@ public class AuthService {
     private final com.qms.module.security.ipwhitelist.service.IpWhitelistService ipWhitelistService;
 
     private final LoginAttemptService loginAttempts;
+    private final UserSessionService sessions;
 
     // ─── Login ───────────────────────────────────────────────
 
@@ -193,14 +194,10 @@ public class AuthService {
                         principal.getUsername(), remoteIp, e.getMessage());
             }
 
-            // Issue tokens
-            String accessToken  = jwtTokenProvider.generateAccessToken(principal);
-            String refreshToken = jwtTokenProvider.generateRefreshToken(principal);
-
-            // Store BCrypt hash of refresh token for secure rotation validation
-            userRepository.updateRefreshTokenHash(
-                    principal.getId(),
-                    passwordEncoder.encode(refreshToken));
+            // Issue tokens, both tied to this sign-in
+            var session = sessions.open(principal.getId(), null, remoteIp, http.getHeader("User-Agent"));
+            String accessToken  = jwtTokenProvider.generateAccessToken(principal, session.getSessionKey());
+            String refreshToken = jwtTokenProvider.generateRefreshToken(principal, session.getSessionKey(), session.getRefreshKey());
 
             log.info("Login successful: user='{}' (id={})", principal.getUsername(), principal.getId());
             return buildTokenResponse(principal, accessToken, refreshToken);
@@ -272,7 +269,7 @@ public class AuthService {
     @Audited(action = AuditAction.TOKEN_REFRESHED, module = AuditModule.AUTH,
              entityType = "User", captureNewValue = false,
              description = "Token refresh")
-    @Transactional
+    @Transactional(noRollbackFor = AppException.class)
     public TokenResponse refresh(RefreshTokenRequest req) {
         String token = req.getRefreshToken();
 
@@ -281,31 +278,25 @@ public class AuthService {
         }
 
         String username = jwtTokenProvider.getUsernameFromToken(token);
-        Long   userId   = jwtTokenProvider.getUserIdFromToken(token);
 
-        User user = userRepository.findByIdAndIsDeletedFalse(userId)
+        if (!"refresh".equals(jwtTokenProvider.getTokenType(token))) throw AppException.invalidToken();
+
+        User user = userRepository.findByUsernameAndIsDeletedFalse(username)
                 .orElseThrow(() -> AppException.unauthorized("User not found for refresh token"));
 
         if (!user.getIsActive()) {
             throw AppException.accountDisabled();
         }
 
-        // Validate the refresh token against the stored hash (rotation check)
-        if (user.getRefreshTokenHash() == null
-                || !passwordEncoder.matches(token, user.getRefreshTokenHash())) {
-            // Token has already been rotated — potential reuse attack
-            log.warn("Refresh token reuse detected for user '{}'", username);
-            userRepository.updateRefreshTokenHash(userId, null); // invalidate all sessions
-            throw AppException.invalidToken();
-        }
+        String session = jwtTokenProvider.getSessionKey(token);
+        String refreshKey = sessions.extend(session, jwtTokenProvider.getRefreshKey(token));
+        if (refreshKey == null) throw AppException.invalidToken();   // signed out since, or an old token
 
         UserPrincipal principal = UserPrincipal.create(user);
 
         // Rotate: issue new token pair
-        String newAccessToken  = jwtTokenProvider.generateAccessToken(principal);
-        String newRefreshToken = jwtTokenProvider.generateRefreshToken(principal);
-
-        userRepository.updateRefreshTokenHash(userId, passwordEncoder.encode(newRefreshToken));
+        String newAccessToken  = jwtTokenProvider.generateAccessToken(principal, session);
+        String newRefreshToken = jwtTokenProvider.generateRefreshToken(principal, session, refreshKey);
 
         log.debug("Tokens rotated for user '{}'", username);
         return buildTokenResponse(principal, newAccessToken, newRefreshToken);
@@ -320,8 +311,7 @@ public class AuthService {
     public void logout() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
-            // Invalidate refresh token — access token is short-lived and expires naturally
-            userRepository.updateRefreshTokenHash(principal.getId(), null);
+            sessions.endCurrent("LOGOUT");   // both tokens of this sign-in stop working
             log.info("User '{}' logged out", principal.getUsername());
         }
         SecurityContextHolder.clearContext();

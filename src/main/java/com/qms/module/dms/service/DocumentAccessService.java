@@ -44,6 +44,7 @@ public class DocumentAccessService {
     private final DmsAccess            permissions;
     private final DepartmentRepository departmentRepository;
     private final com.qms.security.EffectivePermissions effective;
+    private final com.qms.common.product.Products products;
 
     /** What approvers and publishers work on. */
     private static final Set<DocumentStatus> DECIDING = Set.of(DocumentStatus.UNDER_REVIEW, DocumentStatus.APPROVED);
@@ -56,7 +57,7 @@ public class DocumentAccessService {
 
     public Viewer currentViewer() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) return Viewer.nobody();
+        if (auth == null || !auth.isAuthenticated() || !on()) return Viewer.nobody();
         boolean superAdmin = orgSecurity.isSuperAdmin();
 
         Optional<User> me = orgSecurity.currentUser();
@@ -117,6 +118,7 @@ public class DocumentAccessService {
      * The link itself is no secret; the title of a protected document is.
      */
     public boolean canSeeTitle(Document doc) {
+        if (!on()) return false;
         return doc.getAccessLevel() == null || doc.getAccessLevel() == AccessLevel.PUBLIC
                 || doc.getAccessLevel() == AccessLevel.RESTRICTED || canRead(doc);
     }
@@ -170,6 +172,9 @@ public class DocumentAccessService {
     public Specification<Document> readableSpec() {
         return readableSpec(currentViewer());
     }
+
+    /** Without DMS in this installation nobody reads documents, also not through a link or the search. */
+    private boolean on() { return products.isOn(com.qms.common.product.Product.DMS); }
 
     private static void addLabel(Set<String> out, String label) {
         if (label != null && !label.isBlank()) out.add(label.trim().toLowerCase(Locale.ROOT));

@@ -24,13 +24,13 @@ public class SupplierController {
     private final SupplierService service;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<Supplier>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<Supplier>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
@@ -43,7 +43,7 @@ public class SupplierController {
     }
 
     @GetMapping("/{id}/qualifications")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<SupplierQualification>>> qualifications(@PathVariable Long id) {
         return ApiResponse.ok(service.qualifications(id));
     }

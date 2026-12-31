@@ -150,7 +150,7 @@ public class DocumentFiles {
                 new String[]{"Effective since", doc.getEffectiveDate() == null ? "Not set" : DAY.format(doc.getEffectiveDate())},
                 new String[]{"Fingerprint of the original (SHA-256)", String.valueOf(c.getSourceChecksum())});
         return receipts.draw("Certified true copy", doc.getTitle(), facts, c.getStatement(),
-                List.of(new Receipt.Line("Compared and certified by", receipts.name(c.getIssuedByName()), TIME.format(c.getIssuedAt()))), "Signed electronically in the QMS.");
+                List.of(new Receipt.Line("Compared and certified by", receipts.name(c.getIssuedByName()), TIME.format(c.getIssuedAt()))), design.signedNote());
     }
 
     public byte[] copies(Document doc, List<DocumentCopy> copies) {

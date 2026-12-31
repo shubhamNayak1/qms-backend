@@ -1,21 +1,17 @@
 package com.qms.security;
 
-import com.qms.module.org.entity.Department;
-import com.qms.module.org.enums.DepartmentType;
-import com.qms.module.org.repository.DepartmentRepository;
-import com.qms.module.org.repository.SiteRepository;
 import com.qms.module.user.entity.Permission;
 import com.qms.module.user.entity.Role;
 import com.qms.module.user.entity.User;
-import com.qms.module.user.entity.UserPermission;
 import com.qms.module.user.repository.PermissionRepository;
 import com.qms.module.user.repository.UserPermissionRepository;
+import com.qms.module.user.repository.UserPermissionRepository.Right;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,9 +25,8 @@ class EffectivePermissionsTest {
 
     private final UserPermissionRepository personal = mock(UserPermissionRepository.class);
     private final PermissionRepository permissions = mock(PermissionRepository.class);
-    private final DepartmentRepository departments = mock(DepartmentRepository.class);
-    private final SiteRepository sites = mock(SiteRepository.class);
-    private final EffectivePermissions effective = new EffectivePermissions(personal, permissions, departments, sites);
+    private final List<Right> rights = new ArrayList<>();
+    private final EffectivePermissions effective = new EffectivePermissions(personal, permissions, new com.qms.common.product.Products("DMS,LMS,QMS"));
 
     private final User user = new User();
 
@@ -41,9 +36,7 @@ class EffectivePermissionsTest {
         Role role = new Role();
         role.setPermissions(Set.of(permission(1L, "CAPA_VIEW")));
         user.setRoles(Set.of(role));
-        when(sites.findFirstByIsDeletedFalseOrderByIdAsc()).thenReturn(Optional.empty());
-        when(permissions.findAllById(any())).thenReturn(List.of(
-                permission(1L, "CAPA_VIEW"), permission(2L, "CAPA_REJECT"), permission(3L, "CAPA_DEPT_APPROVAL")));
+        when(personal.findRights(Set.of(9L))).thenReturn(rights);
         when(permissions.findNamesByRolesAndModules(eq(Set.of("HOD")), anyCollection()))
                 .thenReturn(Set.of("CAPA_DEPT_APPROVAL"));
     }
@@ -55,20 +48,17 @@ class EffectivePermissionsTest {
         return p;
     }
 
-    private static UserPermission setting(Long id, UserPermission.GrantType type, LocalDateTime expires) {
-        UserPermission up = new UserPermission();
-        up.setPermissionId(id);
-        up.setGrantType(type);
-        up.setExpiresAt(expires);
-        return up;
+    private void has(String kind, String name, String deptType, LocalDateTime expires) {
+        Right r = mock(Right.class);
+        when(r.getKind()).thenReturn(kind);
+        when(r.getName()).thenReturn(name);
+        when(r.getDeptType()).thenReturn(deptType);
+        when(r.getExpiresAt()).thenReturn(expires);
+        rights.add(r);
     }
 
     private void headsADepartment() {
-        Department d = new Department();
-        d.setId(2L);
-        d.setName("Production");
-        d.setDeptType(DepartmentType.STANDARD);
-        when(departments.findAllByHodUserIdAndIsDeletedFalse(9L)).thenReturn(List.of(d));
+        has("HEAD", "Production", "STANDARD", null);
     }
 
     @Test
@@ -83,18 +73,27 @@ class EffectivePermissionsTest {
     @Test
     void aPersonalSettingAddsAndABlockWinsOverRoleAndPosition() {
         headsADepartment();
-        when(personal.findByUserId(9L)).thenReturn(List.of(
-                setting(2L, UserPermission.GrantType.GRANT, null),
-                setting(1L, UserPermission.GrantType.REVOKE, null),
-                setting(3L, UserPermission.GrantType.REVOKE, null)));
+        has("GRANT", "CAPA_REJECT", null, null);
+        has("REVOKE", "CAPA_VIEW", null, null);
+        has("REVOKE", "CAPA_DEPT_APPROVAL", null, null);
         assertThat(effective.of(user)).containsExactly("CAPA_REJECT");
     }
 
     @Test
+    void everyPositionBringsItsRole() {
+        user.setIsDeptReviewer(true);
+        user.setIsQaReviewer(true);
+        has("HEAD", "Quality", "QA", null);
+        has("OWN", "Quality", "QA", null);
+        has("SITE", "Plant", null, null);
+        assertThat(effective.positionsOf(user)).extracting(EffectivePermissions.HeldPosition::roleName)
+                .containsExactly("HOD", "QA_HEAD", "REVIEWER", "QA", "SITE_HEAD");
+    }
+
+    @Test
     void anEndedSettingNoLongerCounts() {
-        when(personal.findByUserId(9L)).thenReturn(List.of(
-                setting(2L, UserPermission.GrantType.GRANT, LocalDateTime.now().minusMinutes(1)),
-                setting(1L, UserPermission.GrantType.REVOKE, LocalDateTime.now().minusMinutes(1))));
+        has("GRANT", "CAPA_REJECT", null, LocalDateTime.now().minusMinutes(1));
+        has("REVOKE", "CAPA_VIEW", null, LocalDateTime.now().minusMinutes(1));
         assertThat(effective.of(user)).containsExactly("CAPA_VIEW");
     }
 }

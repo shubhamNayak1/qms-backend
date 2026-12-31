@@ -1,5 +1,6 @@
 package com.qms.module.admin.pdftemplate;
 
+import com.qms.common.product.Products;
 import com.qms.module.admin.pdftemplate.entity.PdfTemplate;
 import com.qms.module.admin.pdftemplate.repository.PdfTemplateRepository;
 import com.qms.module.admin.pdftemplate.service.PdfTemplateService;
@@ -17,11 +18,19 @@ import static org.mockito.Mockito.*;
 class DocumentDesignTest {
 
     private final PdfTemplateRepository repo = mock(PdfTemplateRepository.class);
-    private final PdfTemplateService service = new PdfTemplateService(repo, null, null);
+    private final PdfTemplateService service = new PdfTemplateService(repo, null, null, new Products("DMS,LMS,QMS"));
     private final PdfTemplate common = PdfTemplate.builder().module("COMMON").headerLeft("{company}").footerLeft("Confidential").footerCenter("Printed by {user}").build();
     private final PdfTemplate own = PdfTemplate.builder().module("DOCUMENTS").headerLeft("{record}").footerCenter("Seen by {user}").build();
 
     @BeforeEach void setUp() { when(repo.findByModuleAndIsDeletedFalse("COMMON")).thenReturn(Optional.of(common)); }
+
+    @Test void anInstallationWithoutQualityManagementShowsItsOwnName() {
+        common.setFooterLeft("Generated via Baseras QMS.");
+        PdfTemplateService dms = new PdfTemplateService(repo, null, null, new Products("DMS"));
+        assertThat(dms.resolve("COMMON").getFooterLeft()).isEqualTo("Generated via Baseras DMS.");
+        assertThat(common.getFooterLeft()).as("the stored text stays").isEqualTo("Generated via Baseras QMS.");
+        assertThat(service.resolve("COMMON").getFooterLeft()).isEqualTo("Generated via Baseras QMS.");
+    }
 
     @Test void theSharedFooterDoesNotRepeatWhoPrintedIt() {
         assertThat(service.documentDesign().getHeaderLeft()).isEqualTo("{company}");

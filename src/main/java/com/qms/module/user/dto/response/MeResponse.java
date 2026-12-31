@@ -75,4 +75,10 @@ public class MeResponse {
      *   { "QMS": true, "DMS": true, "LMS": true, "REPORT": false, "AUDIT": false }
      */
     private Map<String, Boolean> moduleAccess;
+
+    /** Head of QA by role or by heading a QA department. */
+    private boolean qaHead;
+
+    /** The products of this installation, e.g. ["DMS", "QMS"]. */
+    private java.util.Set<com.qms.common.product.Product> products;
 }

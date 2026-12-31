@@ -35,7 +35,7 @@ public class UserController {
     // GET /api/v1/users
     // ─────────────────────────────────────────────────────────
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER') or hasAnyAuthority('USER_CREATE','USER_UPDATE','USER_DELETE','USER_MANAGE_ROLES')")
     @Operation(summary = "List all users",
                description = "Paginated, filterable by search term, department, and active status.")
     public ResponseEntity<ApiResponse<PageResponse<UserResponse>>> getAll(
@@ -95,7 +95,7 @@ public class UserController {
     // PUT /api/v1/users/{id}
     // ─────────────────────────────────────────────────────────
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('USER_VIEW') or #id == authentication.principal.id or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('USER_UPDATE') or #id == authentication.principal.id or hasRole('SUPER_ADMIN')")
     @Operation(summary = "Update user profile",
                description = "Null fields are ignored. Use PATCH /users/{id}/roles to change roles.")
     public ResponseEntity<ApiResponse<UserResponse>> update(

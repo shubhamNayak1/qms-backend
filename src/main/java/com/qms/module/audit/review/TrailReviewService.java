@@ -63,7 +63,7 @@ public class TrailReviewService {
     /** The same rows the audit trail shows for these filters. */
     private static Specification<AuditLog> matching(Sign s, String username, AuditOutcome outcome) {
         return AuditLogSpecification.filter(null, username, s.action(), s.module(), null, null, outcome, null,
-                ZoneIds.toServer(s.from().atStartOfDay()), ZoneIds.toServer(s.to().plusDays(1).atStartOfDay().minusNanos(1000)));
+                ZoneIds.toServer(s.from().atStartOfDay()), ZoneIds.toServer(s.to().plusDays(1).atStartOfDay().minusNanos(1000)), null);
     }
 
     private static String nameOf(User u) { return u.getFullName() == null || u.getFullName().isBlank() ? u.getUsername() : u.getFullName(); }

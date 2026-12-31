@@ -47,6 +47,7 @@ public class MigrationService {
 
     private static final DateTimeFormatter JN_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
 
+    private final com.qms.module.qms.common.service.RecordNumberGenerator numbers;
     private final MigrationJobRepository jobRepo;
     private final MigrationRowRepository rowRepo;
     private final OrgSecurityService     orgSecurity;
@@ -192,6 +193,7 @@ public class MigrationService {
 
     private String nextJobNumber(LocalDate today) {
         String prefix = "MIG-" + JN_FMT.format(today) + "-";
+        numbers.oneAtATime("migration");
         long seq = jobRepo.countByJobNumberStartingWith(prefix) + 1;
         return String.format("%s%04d", prefix, seq);
     }

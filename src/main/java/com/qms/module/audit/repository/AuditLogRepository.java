@@ -92,4 +92,9 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long>, JpaSp
     @Modifying
     @Query("DELETE FROM AuditLog a WHERE a.id IN :ids")
     void deleteByIds(@Param("ids") List<Long> ids);
+
+    interface VendorAccountRow { Long getId(); String getUsername(); }
+
+    @Query("SELECT u.id AS id, u.username AS username FROM User u WHERE u.isSystem = true")
+    List<VendorAccountRow> findVendorAccounts();
 }

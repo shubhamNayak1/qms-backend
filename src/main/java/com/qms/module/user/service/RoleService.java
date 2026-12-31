@@ -36,6 +36,7 @@ public class RoleService {
     private final RoleRepository       roleRepository;
     private final PermissionRepository permissionRepository;
     private final UserMapper           userMapper;
+    private final com.qms.common.product.Products products;
 
     // ─── Queries ─────────────────────────────────────────────
 
@@ -99,6 +100,8 @@ public class RoleService {
     public RoleResponse update(Long id, CreateRoleRequest req) {
         Role role = findById(id);
 
+        if (Boolean.TRUE.equals(role.getIsSystemRole()) && req.getName() != null && !role.getName().equals(req.getName()))
+            throw AppException.badRequest("The name of a built-in role cannot be changed. Change its display name instead.");
         if (!role.getName().equals(req.getName())
                 && roleRepository.existsByNameAndIsDeletedFalse(req.getName())) {
             throw AppException.conflict("Role name '" + req.getName() + "' is already taken");
@@ -122,7 +125,13 @@ public class RoleService {
     public RoleResponse assignPermissions(Long roleId, AssignPermissionsRequest req) {
         Role role = findById(roleId);
 
-        Set<Permission> newPermissions = resolvePermissions(req.getPermissionIds());
+        Set<Permission> newPermissions = new java.util.HashSet<>(resolvePermissions(req.getPermissionIds()));
+
+        // Permissions of a product that is off are not shown, so the caller can't have meant to take them away.
+        role.getPermissions().stream().filter(p -> !products.allowsPermission(p.getModule(), p.getName()))
+                .forEach(newPermissions::add);
+
+        requireAdminKeepsControl(role, newPermissions);
 
         // Clear and replace — cleaner than diffing
         role.getPermissions().clear();
@@ -202,6 +211,18 @@ public class RoleService {
         role.setIsDeleted(false);
         roleRepository.save(role);
         log.info("Role enabled: {} (id={})", role.getName(), id);
+    }
+
+    /** Without these nobody at the customer could give a right back. */
+    private static final Set<String> ADMIN_CORE = Set.of("ROLE_VIEW", "ROLE_MANAGE", "PERM_VIEW", "PERM_MANAGE",
+            "USER_VIEW", "USER_UPDATE", "USER_MANAGE_ROLES");
+
+    private static void requireAdminKeepsControl(Role role, Set<Permission> wanted) {
+        if (!"ADMIN".equals(role.getName())) return;
+        List<String> lost = role.getPermissions().stream().filter(p -> ADMIN_CORE.contains(p.getName()) && !wanted.contains(p))
+                .map(Permission::getName).sorted().toList();
+        if (!lost.isEmpty()) throw AppException.badRequest("The Administrator role must keep " + String.join(", ", lost)
+                + ". Without them nobody could manage users and permissions any more.");
     }
 
     // ─── Internal helpers ────────────────────────────────────

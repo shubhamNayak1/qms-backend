@@ -39,8 +39,9 @@ public class ProgramAssessmentService {
     // ── Get full assessment (managers only — includes correct answers) ──
 
     public AssessmentDetailResponse getAssessment(Long programId) {
-        Assessment assessment = findOrCreateAssessment(programId);
-        return toDetailResponse(assessment);
+        // Looking never creates one: it is saved with the first setting or question.
+        return assessmentRepository.findByProgram_Id(programId).map(this::toDetailResponse)
+                .orElseGet(() -> buildDetailResponse(emptyAssessment(program(programId)), List.of()));
     }
 
     // ── Create / update assessment metadata ────────────────────
@@ -171,16 +172,8 @@ public class ProgramAssessmentService {
     @Transactional
     public Assessment findOrCreateAssessment(Long programId) {
         return assessmentRepository.findByProgram_Id(programId).orElseGet(() -> {
-            TrainingProgram program = programRepository.findByIdAndIsDeletedFalse(programId)
-                    .orElseThrow(() -> AppException.notFound("Training Program", programId));
-
-            Assessment assessment = Assessment.builder()
-                    .program(program)
-                    .title(program.getTitle() + " — Assessment")
-                    .passScore(program.getPassScore() != null ? program.getPassScore() : 80)
-                    .randomiseQuestions(false)
-                    .randomiseAnswers(false)
-                    .build();
+            TrainingProgram program = program(programId);
+            Assessment assessment = emptyAssessment(program);
 
             // Mark program as exam-enabled if it wasn't already
             if (!Boolean.TRUE.equals(program.getExamEnabled())) {
@@ -193,6 +186,21 @@ public class ProgramAssessmentService {
             log.info("Auto-created Assessment for programId={}", programId);
             return saved;
         });
+    }
+
+    private TrainingProgram program(Long programId) {
+        return programRepository.findByIdAndIsDeletedFalse(programId)
+                .orElseThrow(() -> AppException.notFound("Training Program", programId));
+    }
+
+    private static Assessment emptyAssessment(TrainingProgram program) {
+        return Assessment.builder()
+                .program(program)
+                .title(program.getTitle() + " — Assessment")
+                .passScore(program.getPassScore() != null ? program.getPassScore() : 80)
+                .randomiseQuestions(false)
+                .randomiseAnswers(false)
+                .build();
     }
 
     // ── Helper: questions for trainee (no correct answers) ────

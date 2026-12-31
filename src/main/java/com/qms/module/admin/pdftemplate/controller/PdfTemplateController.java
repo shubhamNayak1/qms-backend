@@ -1,5 +1,6 @@
 package com.qms.module.admin.pdftemplate.controller;
 
+import com.qms.common.product.Products;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.admin.pdftemplate.entity.PdfTemplate;
 import com.qms.module.admin.pdftemplate.service.PdfTemplateService;
@@ -27,11 +28,12 @@ import java.util.List;
 public class PdfTemplateController {
 
     private final PdfTemplateService service;
+    private final Products products;
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER','QA_HEAD')")
     public ResponseEntity<ApiResponse<List<PdfTemplate>>> listAll() {
-        return ApiResponse.ok(service.listAll());
+        return ApiResponse.ok(service.listAll().stream().filter(t -> products.hasArea(t.getModule())).toList());
     }
 
     @GetMapping("/{module}")
@@ -41,8 +43,9 @@ public class PdfTemplateController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER','QA_HEAD')")
     public ResponseEntity<ApiResponse<PdfTemplate>> save(@RequestBody PdfTemplate req) {
+        products.requireArea(req.getModule());
         return ApiResponse.ok(service.save(req));
     }
 
@@ -51,13 +54,14 @@ public class PdfTemplateController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<List<java.util.Map<String, String>>>> areas() {
         return ApiResponse.ok(PdfTemplateService.AREAS.stream()
+                .filter(products::hasArea)
                 .map(k -> java.util.Map.of("key", k, "label", PdfTemplateService.areaLabel(k)))
                 .toList());
     }
 
     /** A two-page sample PDF built from the posted (possibly unsaved) settings. */
     @PostMapping("/sample")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER','QA_HEAD')")
     public ResponseEntity<byte[]> sample(@RequestBody PdfTemplate req) {
         byte[] pdf = service.sample(req);
         return ResponseEntity.ok()

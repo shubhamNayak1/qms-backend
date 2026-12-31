@@ -1,5 +1,7 @@
 package com.qms.module.qms.common.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.qms.common.dto.response.CcDocumentLinkResponse;
 import com.qms.module.qms.common.service.CcDocumentLinkService;
@@ -24,6 +26,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Change Control Document Links")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf({Product.QMS, Product.DMS})
 public class CcDocumentLinkController {
 
     private final CcDocumentLinkService linkService;

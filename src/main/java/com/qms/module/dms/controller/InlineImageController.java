@@ -1,5 +1,6 @@
 package com.qms.module.dms.controller;
 
+import com.qms.common.product.PartOf;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.dms.service.InlineImages;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,6 +25,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Tag(name = "DMS Inline Images", description = "Upload and serve pictures inside rich-text fields")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf({})
 public class InlineImageController {
 
     private final InlineImages images;

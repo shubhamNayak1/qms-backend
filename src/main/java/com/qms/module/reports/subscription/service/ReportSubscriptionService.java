@@ -1,5 +1,7 @@
 package com.qms.module.reports.subscription.service;
 
+import com.qms.common.product.Product;
+import com.qms.common.product.Products;
 import com.qms.common.exception.AppException;
 import com.qms.common.util.ZoneIds;
 import com.qms.module.notification.service.EmailNotificationService;
@@ -55,6 +57,7 @@ public class ReportSubscriptionService {
     private final ManagementReviewService          mgmtReview;
     private final CustomReportService              customReports;
     private final EmailNotificationService         emails;
+    private final Products                         products;
 
     @Value("${qms.email.base-url:https://qms.baserastech.com}")
     private String baseUrl;
@@ -65,7 +68,7 @@ public class ReportSubscriptionService {
     public List<ReportSubscription> listMine() {
         Long me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required.")).getId();
-        return subs.findAllByUserIdAndIsDeletedFalseOrderByIdDesc(me);
+        return subs.findAllByUserIdAndIsDeletedFalseOrderByIdDesc(me).stream().filter(this::isHere).toList();
     }
 
     @Transactional(readOnly = true)
@@ -78,6 +81,7 @@ public class ReportSubscriptionService {
 
     @Transactional
     public ReportSubscription save(ReportSubscription req) {
+        if (req.getCadence() == null) throw AppException.badRequest("Choose how often the report is sent.");
         Long me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required.")).getId();
         ReportSubscription row = req.getId() == null ? new ReportSubscription()
@@ -104,6 +108,7 @@ public class ReportSubscriptionService {
         row.setNextDueAt(computeNextDue(row, LocalDateTime.now(ZoneIds.app())));
 
         validate(row);
+        if (!isHere(row)) throw Products.missing(Product.QMS);
         return subs.save(row);
     }
 
@@ -126,6 +131,12 @@ public class ReportSubscriptionService {
         return run;
     }
 
+    /** Whether the report is about a product this installation has. A saved report checks that itself when it runs. */
+    private boolean isHere(ReportSubscription sub) {
+        return sub.getReportKind() == ReportSubscription.ReportKind.SAVED_REPORT
+                ? customReports.isHere(sub.getSavedReportId()) : products.isOn(Product.QMS);
+    }
+
     // ── Scheduler entry point ──
 
     /**
@@ -137,6 +148,7 @@ public class ReportSubscriptionService {
         List<ReportSubscription> due = subs.findAllByEnabledTrueAndIsDeletedFalseAndNextDueAtLessThanEqual(at);
         int ok = 0;
         for (ReportSubscription sub : due) {
+            if (!isHere(sub)) continue;   // waits until its product is switched on again
             try {
                 runOne(sub.getId(), at);
                 ok++;

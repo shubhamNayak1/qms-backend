@@ -39,6 +39,7 @@ public class RecallService {
 
     private static final DateTimeFormatter RN_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
+    private final com.qms.module.qms.common.service.RecordNumberGenerator numbers;
     private final RecallRepository       recallRepo;
     private final RecallBatchRepository  batchRepo;
     private final RecallNoticeRepository noticeRepo;
@@ -175,6 +176,7 @@ public class RecallService {
 
     private String nextRecallNumber(LocalDate today) {
         String prefix = "REC-" + RN_FMT.format(today) + "-";
+        numbers.oneAtATime("recall");
         long seq = recallRepo.countByRecallNumberStartingWith(prefix) + 1;
         return String.format("%s%04d", prefix, seq);
     }

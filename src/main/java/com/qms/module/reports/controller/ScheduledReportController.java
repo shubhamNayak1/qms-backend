@@ -28,7 +28,7 @@ public class ScheduledReportController {
     private final ScheduledReportService service;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     public ResponseEntity<ApiResponse<List<ScheduledReport>>> list() {
         return ApiResponse.ok(service.list());
     }
@@ -41,7 +41,7 @@ public class ScheduledReportController {
     }
 
     @GetMapping("/{id}/runs")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny() or hasAuthority('REPORT_VIEW')")
     @Operation(summary = "Last 50 run history rows for a schedule (newest first)")
     public ResponseEntity<ApiResponse<List<ScheduledReportRun>>> runs(@PathVariable Long id) {
         return ApiResponse.ok(service.runs(id));

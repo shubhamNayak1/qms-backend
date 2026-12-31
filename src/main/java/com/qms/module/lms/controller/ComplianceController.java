@@ -1,5 +1,6 @@
 package com.qms.module.lms.controller;
 
+import com.qms.common.product.ClientStaffOnly;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.lms.dto.request.ComplianceReviewRequest;
 import com.qms.module.lms.dto.request.ComplianceSubmissionRequest;
@@ -30,7 +31,7 @@ public class ComplianceController {
     // ── Step 6: Trainee submits compliance ───────────────────
 
     @PostMapping("/submit")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.check(#enrollmentId, authentication)")
     @Operation(summary = "Submit compliance evidence (Step 6)",
                description = """
                    Trainee submits after completing the training:
@@ -46,7 +47,7 @@ public class ComplianceController {
     }
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.mayRead(#enrollmentId)")
     @Operation(summary = "Get compliance submission for this enrollment")
     public ResponseEntity<ApiResponse<ComplianceSubmissionResponse>> get(
             @PathVariable Long enrollmentId) {
@@ -68,6 +69,7 @@ public class ComplianceController {
                    - Enrollment moves to FAILED
                    - A new ALLOCATED retraining enrollment is automatically created
                    """)
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<ComplianceSubmissionResponse>> coordinatorReview(
             @PathVariable Long enrollmentId,
             @Valid @RequestBody ComplianceReviewRequest req) {
@@ -87,6 +89,7 @@ public class ComplianceController {
                    **APPROVED** → PENDING_QA_APPROVAL
                    **REJECTED** → FAILED + retraining created
                    """)
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<ComplianceSubmissionResponse>> hrReview(
             @PathVariable Long enrollmentId,
             @Valid @RequestBody ComplianceReviewRequest req) {
@@ -108,6 +111,7 @@ public class ComplianceController {
 
                    Optionally include TNI data (job description, gaps, recommendations) in the request body.
                    """)
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<ComplianceSubmissionResponse>> qaApprove(
             @PathVariable Long enrollmentId,
             @Valid @RequestBody ComplianceReviewRequest req,

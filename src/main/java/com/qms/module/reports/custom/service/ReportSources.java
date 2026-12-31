@@ -1,5 +1,6 @@
 package com.qms.module.reports.custom.service;
 
+import com.qms.common.product.Products;
 import com.qms.module.dms.service.DocumentAccessService;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.user.entity.User;
@@ -53,6 +54,7 @@ public class ReportSources {
     private final OrgSecurityService orgSecurity;
     private final DocumentAccessService documentAccess;
     private final JdbcTemplate jdbc;
+    private final Products products;
 
     // ── Source catalogue ──────────────────────────────────────────────────
     private static final Map<String, Source> SOURCES = new LinkedHashMap<>();
@@ -423,7 +425,18 @@ public class ReportSources {
      * Row rule for this caller on this source, or empty when the caller may
      * not use the source at all.
      */
+    /** Leaves out the permissions of products this installation does not have. */
+    private Scope permissionsHere() {
+        List<Object> hidden = new ArrayList<>();
+        jdbc.query("SELECT module, name FROM permissions", rs -> {
+            if (!products.allowsPermission(rs.getString(1), rs.getString(2))) hidden.add(rs.getString(2));
+        });
+        return hidden.isEmpty() ? Scope.all()
+                : new Scope("permission_code NOT IN (" + String.join(", ", Collections.nCopies(hidden.size(), "?")) + ")", hidden);
+    }
+
     public Optional<Scope> scope(Source s, Caller c) {
+        if (!products.hasArea(s.key())) return Optional.empty();
         switch (s.key()) {
             case "QMS":
                 return Optional.of(Scope.all());   // unchanged from the original builder
@@ -432,7 +445,7 @@ public class ReportSources {
                 // reports are for administrators, the QA head and auditors.
                 return c.admin() || c.qaHead() || c.has("PERM_VIEW", "PERM_MANAGE", "ROLE_VIEW", "ROLE_MANAGE",
                         "USER_CREATE", "USER_UPDATE", "AUDIT_VIEW", "ROLE_AUDITOR")
-                        ? Optional.of(Scope.all()) : Optional.empty();
+                        ? Optional.of(s.columns().containsKey("permission_code") ? permissionsHere() : Scope.all()) : Optional.empty();
             case "DOCUMENTS":
                 return Optional.of(documentScope(c, "access_level", "status", "department"));
             case "DOCUMENT_APPROVALS": {

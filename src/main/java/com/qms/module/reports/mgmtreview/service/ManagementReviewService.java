@@ -40,6 +40,7 @@ public class ManagementReviewService {
 
     private static final DateTimeFormatter RN_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
+    private final com.qms.module.qms.common.service.RecordNumberGenerator numbers;
     private final ManagementReviewRepository repo;
     private final JdbcTemplate jdbc;
     private final OrgSecurityService orgSecurity;
@@ -243,6 +244,7 @@ public class ManagementReviewService {
 
     private String nextReportNumber(LocalDate to) {
         String prefix = "MR-" + RN_FMT.format(to) + "-";
+        numbers.oneAtATime("mgmt-review");
         long seq = repo.countByReportNumberStartingWith(prefix) + 1;
         return String.format("%s%04d", prefix, seq);
     }

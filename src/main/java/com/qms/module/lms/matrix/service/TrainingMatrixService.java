@@ -115,7 +115,8 @@ public class TrainingMatrixService {
         int created = 0;
         for (RoleRequirement rr : roleReqs) {
             List<User> holders = userRepo.findAll().stream()
-                    .filter(u -> u.getRoles().stream().anyMatch(r -> r.getId().equals(rr.getRoleId())))
+                    .filter(u -> !Boolean.TRUE.equals(u.getIsSystem())
+                            && u.getRoles().stream().anyMatch(r -> r.getId().equals(rr.getRoleId())))
                     .toList();
             for (User u : holders) {
                 var existing = userReqRepo.findByUserIdAndProgramIdAndIsDeletedFalse(u.getId(), programId);

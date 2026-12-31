@@ -24,11 +24,11 @@ public class EquipmentController {
     private final EquipmentService service;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<Equipment>>> list() { return ApiResponse.ok(service.list()); }
 
     @GetMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<Equipment>> get(@PathVariable Long id) { return ApiResponse.ok(service.get(id)); }
 
     @PostMapping
@@ -39,7 +39,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/{id}/events")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<EquipmentEvent>>> events(@PathVariable Long id) {
         return ApiResponse.ok(service.events(id));
     }

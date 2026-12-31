@@ -26,11 +26,11 @@ public class RecallController {
 
     // Header
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<Recall>>> list() { return ApiResponse.ok(service.list()); }
 
     @GetMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<Recall>> get(@PathVariable Long id) { return ApiResponse.ok(service.get(id)); }
 
     @PostMapping
@@ -58,7 +58,7 @@ public class RecallController {
 
     // Batches
     @GetMapping("/{id}/batches")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<RecallBatch>>> batches(@PathVariable Long id) {
         return ApiResponse.ok(service.batches(id));
     }
@@ -71,7 +71,7 @@ public class RecallController {
 
     // Notices
     @GetMapping("/{id}/notices")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<RecallNotice>>> notices(@PathVariable Long id) {
         return ApiResponse.ok(service.notices(id));
     }

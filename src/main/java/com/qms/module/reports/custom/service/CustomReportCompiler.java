@@ -218,17 +218,23 @@ public class CustomReportCompiler {
         return out;
     }
 
-    /** Distinct values of a pick-list column, for the builder's quick filters. */
-    public List<String> distinctValues(Source src, Col col, Scope scope) {
-        StringBuilder sql = new StringBuilder("SELECT DISTINCT CAST(").append(col.key()).append(" AS text) AS v FROM (")
-                .append(src.sql()).append(") t WHERE ").append(col.key()).append(" IS NOT NULL");
-        List<Object> params = new ArrayList<>();
-        if (scope != null && scope.where() != null) {
-            sql.append(" AND ").append(scope.where());
-            params.addAll(scope.params());
+    /** Up to 60 distinct values of each pick-list column, for the builder's quick filters. Reads the source once. */
+    public Map<String, List<String>> distinctValues(Source src, Scope scope) {
+        List<Col> picks = src.columns().values().stream().filter(Col::pick).toList();
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        if (picks.isEmpty()) return out;
+        boolean limited = scope != null && scope.where() != null;
+        StringBuilder sql = new StringBuilder("WITH t AS MATERIALIZED (SELECT * FROM (").append(src.sql()).append(") s")
+                .append(limited ? " WHERE " + scope.where() : "").append(") ");
+        for (int i = 0; i < picks.size(); i++) {
+            String c = picks.get(i).key();
+            out.put(c, new ArrayList<>());
+            sql.append(i == 0 ? "" : " UNION ALL ").append("SELECT ").append(i).append(" AS n, v FROM (SELECT DISTINCT CAST(").append(c)
+               .append(" AS text) AS v FROM t WHERE ").append(c).append(" IS NOT NULL ORDER BY 1 LIMIT 60) c").append(i);
         }
-        sql.append(" ORDER BY 1 LIMIT 60");
-        return jdbc.queryForList(sql.toString(), String.class, params.toArray());
+        jdbc.query(sql.append(" ORDER BY n, v").toString(), rs -> { out.get(picks.get(rs.getInt(1)).key()).add(rs.getString(2)); },
+                (limited ? scope.params() : List.of()).toArray());
+        return out;
     }
 
     public record CompiledQuery(String sql, List<Object> params, List<String> keys, List<String> labels) {}

@@ -632,6 +632,8 @@ public class QmsWorkflowEngine {
                 java.time.format.DateTimeFormatter.ofPattern("yyyyMM");
         String ym = fmt.format(LocalDate.now());
         String prefix = "CC-" + ym + "-";
+        // Until this approval is saved, nobody else gets a number.
+        jdbcTemplate.query("SELECT pg_advisory_xact_lock(hashtext('qms:issued-cc'))", (org.springframework.jdbc.core.ResultSetExtractor<Void>) rs -> null);
         Integer count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM qms_change_control "
               + "WHERE issued_cc_number LIKE ?",

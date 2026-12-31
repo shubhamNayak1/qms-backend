@@ -51,14 +51,14 @@ public class UserGroupController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','HR_MANAGER','QA_MANAGER')")
     @Operation(summary = "Create a user group")
     public ResponseEntity<ApiResponse<UserGroupResponse>> create(@Valid @RequestBody UserGroupRequest req) {
         return ApiResponse.created("User group created", service.create(req));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','HR_MANAGER','QA_MANAGER')")
     @Operation(summary = "Update a user group")
     public ResponseEntity<ApiResponse<UserGroupResponse>> update(
             @PathVariable Long id, @Valid @RequestBody UserGroupRequest req) {
@@ -67,7 +67,7 @@ public class UserGroupController {
 
     /** Groups are never deleted. */
     @PatchMapping("/{id}/disable")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','HR_MANAGER','QA_MANAGER')")
     @Operation(summary = "Disable (retire) a user group; members are kept")
     public ResponseEntity<ApiResponse<Void>> retire(@PathVariable Long id) {
         service.retire(id);
@@ -75,7 +75,7 @@ public class UserGroupController {
     }
 
     @PatchMapping("/{id}/enable")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','HR_MANAGER','QA_MANAGER')")
     @Operation(summary = "Enable a disabled user group")
     public ResponseEntity<ApiResponse<Void>> enable(@PathVariable Long id) {
         service.enable(id);
@@ -83,7 +83,7 @@ public class UserGroupController {
     }
 
     @PostMapping("/{id}/members")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','HR_MANAGER','QA_MANAGER')")
     @Operation(summary = "Add a member (MEMBER / LEAD); re-adding updates the role idempotently")
     public ResponseEntity<ApiResponse<UserGroupResponse>> addMember(
             @PathVariable Long id, @Valid @RequestBody UserGroupMemberRequest req) {
@@ -92,7 +92,7 @@ public class UserGroupController {
 
     /** Memberships are ended, never deleted: the row keeps who left and when. */
     @PostMapping("/{id}/members/{userId}/remove")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_MANAGER','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','HR_MANAGER','QA_MANAGER')")
     @Operation(summary = "Remove a member (ends the membership; history kept)")
     public ResponseEntity<ApiResponse<UserGroupResponse>> removeMember(
             @PathVariable Long id, @PathVariable Long userId) {

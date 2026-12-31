@@ -35,13 +35,13 @@ public class FieldHelpController {
 
     // ── Admin ──
     @GetMapping("/api/v1/admin/field-help")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER','QA_HEAD')")
     public ResponseEntity<ApiResponse<List<FieldHelp>>> listAll() {
         return ApiResponse.ok(service.listAll());
     }
 
     @PostMapping("/api/v1/admin/field-help")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA_HEAD')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER','QA_HEAD')")
     @Operation(summary = "Upsert by (module, fieldKey).")
     public ResponseEntity<ApiResponse<FieldHelp>> save(@RequestBody FieldHelp req) {
         return ApiResponse.ok(service.save(req));

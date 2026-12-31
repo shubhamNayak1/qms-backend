@@ -44,7 +44,7 @@ public class DesignationController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<Designation>> save(@RequestBody Designation req) {
         return ApiResponse.ok("Saved", service.save(req));
     }
@@ -58,7 +58,7 @@ public class DesignationController {
      * or correct the free-text column.
      */
     @PostMapping("/backfill")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Re-run the designation-string → designation_id backfill; returns a report of unmatched users")
     public ResponseEntity<ApiResponse<Map<String, Object>>> backfill() {
         return ApiResponse.ok("Backfill complete", backfillService.runBackfill());

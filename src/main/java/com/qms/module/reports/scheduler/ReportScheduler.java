@@ -1,5 +1,7 @@
 package com.qms.module.reports.scheduler;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.module.reports.aggregation.ReportQueryService;
 import com.qms.module.reports.dto.request.ReportFilter;
 import com.qms.module.reports.dto.response.QmsDashboardResponse;
@@ -23,6 +25,7 @@ import java.time.format.DateTimeFormatter;
 @Component
 @RequiredArgsConstructor
 @ConditionalOnProperty(name = "reports.scheduled.enabled", havingValue = "true")
+@PartOf(Product.QMS)
 public class ReportScheduler {
 
     private final ReportService      reportService;

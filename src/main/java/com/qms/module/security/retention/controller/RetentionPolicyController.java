@@ -1,5 +1,7 @@
 package com.qms.module.security.retention.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.security.retention.entity.RetentionActionLog;
 import com.qms.module.security.retention.entity.RetentionPolicy;
@@ -20,30 +22,31 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Tag(name = "Admin · Retention Policy")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class RetentionPolicyController {
 
     private final RetentionPolicyService service;
 
     @GetMapping("/policies")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<RetentionPolicy>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @PostMapping("/policies")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<RetentionPolicy>> save(@RequestBody RetentionPolicy req) {
         return ApiResponse.ok("Saved", service.save(req));
     }
 
     @GetMapping("/log")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<RetentionActionLog>>> recentLog() {
         return ApiResponse.ok(service.recentLog());
     }
 
     @PostMapping("/run-now")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Trigger the retention sweep immediately (archives matching records; nothing is deleted)")
     public ResponseEntity<ApiResponse<Map<String, Integer>>> runNow() {
         return ApiResponse.ok("Sweep complete", service.runSweep());

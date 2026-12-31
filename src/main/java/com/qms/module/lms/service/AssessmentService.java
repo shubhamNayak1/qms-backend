@@ -62,6 +62,8 @@ public class AssessmentService {
             throw AppException.badRequest("Cannot start assessment for a " + enrollment.getStatus() + " enrollment");
         }
 
+        enrollmentService.requireReadyForExam(enrollment);
+
         // Block if already an active attempt
         attemptRepository.findActiveAttempt(enrollmentId).ifPresent(a -> {
             throw AppException.conflict("An assessment attempt is already in progress. Submit it first.");
@@ -206,7 +208,7 @@ public class AssessmentService {
                 long totalAttempts = attemptRepository.countByEnrollment_Id(enrollmentId);
                 if (totalAttempts >= enrollment.getProgram().getMaxAttempts()) {
                     enrollment.setStatus(EnrollmentStatus.RETRAINING);
-                    enrollmentRepository.save(enrollment);
+                    enrollmentRepository.saveAndFlush(enrollment);   // before the new one: only one open training per person and course
                     createRetrainingEnrollment(enrollment);
                     log.info("Max attempts exhausted for enrollmentId={} — retraining created", enrollmentId);
                 } else {
@@ -255,7 +257,7 @@ public class AssessmentService {
             long totalAttempts = attemptRepository.countByEnrollment_Id(enrollment.getId());
             if (totalAttempts >= enrollment.getProgram().getMaxAttempts()) {
                 enrollment.setStatus(EnrollmentStatus.RETRAINING);
-                enrollmentRepository.save(enrollment);
+                enrollmentRepository.saveAndFlush(enrollment);   // before the new one: only one open training per person and course
                 createRetrainingEnrollment(enrollment);
             } else {
                 enrollment.setStatus(EnrollmentStatus.FAILED);

@@ -42,33 +42,33 @@ public class TrainingMatrixController {
     }
 
     @PostMapping("/roles")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     public ResponseEntity<ApiResponse<RoleRequirement>> saveRoleReq(@RequestBody RoleRequirement req) {
         return ApiResponse.ok(service.saveRoleRequirement(req));
     }
 
     @PostMapping("/rebuild/user/{userId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "Expand the user's roles into per-user requirement rows")
     public ResponseEntity<ApiResponse<Map<String, Integer>>> rebuildUser(@PathVariable Long userId) {
         return ApiResponse.ok(Map.of("createdRows", service.rebuildForUser(userId)));
     }
 
     @PostMapping("/rebuild/program/{programId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "Fan out after an SOP revision — fresh rows for every role-holder")
     public ResponseEntity<ApiResponse<Map<String, Integer>>> rebuildProgram(@PathVariable Long programId) {
         return ApiResponse.ok(Map.of("createdRows", service.rebuildForProgram(programId)));
     }
 
     @GetMapping("/users/{userId}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.mayReadUser(#userId)")
     public ResponseEntity<ApiResponse<List<UserRequirement>>> listForUser(@PathVariable Long userId) {
         return ApiResponse.ok(service.listUserRequirements(userId));
     }
 
     @PostMapping("/users/requirements/{id}/complete")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     public ResponseEntity<ApiResponse<UserRequirement>> complete(@PathVariable Long id) {
         return ApiResponse.ok(service.markCompleted(id));
     }

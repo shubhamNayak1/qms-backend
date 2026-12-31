@@ -1,5 +1,7 @@
 package com.qms.module.admin.workflow.controller;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.admin.workflow.entity.WorkflowDefinition;
 import com.qms.module.admin.workflow.entity.WorkflowTransition;
@@ -23,6 +25,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Admin · Workflow designer")
 @SecurityRequirement(name = "bearerAuth")
+@PartOf(Product.QMS)
 public class WorkflowDesignerController {
 
     private final WorkflowDesignerService service;
@@ -30,19 +33,19 @@ public class WorkflowDesignerController {
     private final CurrentWorkflowService  currentWorkflow;
 
     @GetMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<List<WorkflowDefinition>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<WorkflowDefinition>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
 
     @GetMapping("/current/{recordType}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "The whole workflow that is live for a record type: every stage and its moves, "
                        + "from the active version or the built-in flow.")
     public ResponseEntity<ApiResponse<CurrentWorkflowService.CurrentWorkflow>> current(@PathVariable String recordType) {
@@ -50,7 +53,7 @@ public class WorkflowDesignerController {
     }
 
     @PostMapping("/drafts")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Save a draft with all its changes in one call. Without an id it creates the next "
                        + "version as a copy of the live workflow first. All changes are saved, or none.")
     public ResponseEntity<ApiResponse<CurrentWorkflowService.SavedDraft>> saveDraft(
@@ -59,7 +62,7 @@ public class WorkflowDesignerController {
     }
 
     @PostMapping("/{id}/activate")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Activate this version. Deactivates the previous active row for the same "
                        + "record type. Requires signaturePassword + reason (Part-11 attestation).")
     public ResponseEntity<ApiResponse<WorkflowDefinition>> activate(
@@ -70,7 +73,7 @@ public class WorkflowDesignerController {
     }
 
     @PostMapping("/current/{recordType}/use-built-in")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "Switch off the active version so the built-in workflow applies again. "
                        + "Requires signaturePassword + reason (Part-11 attestation).")
     public ResponseEntity<ApiResponse<Void>> useBuiltIn(
@@ -82,13 +85,13 @@ public class WorkflowDesignerController {
     }
 
     @GetMapping("/{id}/transitions")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<List<WorkflowTransition>>> transitions(@PathVariable Long id) {
         return ApiResponse.ok(service.transitions(id));
     }
 
     @GetMapping("/{id}/fields")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     @Operation(summary = "The form of every step in this version: which fields show and which are required.")
     public ResponseEntity<ApiResponse<java.util.Map<String, List<WorkflowDesignerService.StageField>>>> fields(
             @PathVariable Long id) {

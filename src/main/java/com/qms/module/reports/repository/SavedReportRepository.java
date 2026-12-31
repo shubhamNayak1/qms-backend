@@ -10,10 +10,10 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface SavedReportRepository extends JpaRepository<SavedReport, Long> {
 
-    Page<SavedReport> findByIsDeletedFalseOrderByCreatedAtDesc(Pageable pageable);
+    Page<SavedReport> findByModuleInAndIsDeletedFalseOrderByCreatedAtDesc(java.util.Collection<ReportModule> modules, Pageable pageable);
 
-    Page<SavedReport> findByCreatedByUserIdAndIsDeletedFalseOrderByCreatedAtDesc(
-            Long userId, Pageable pageable);
+    Page<SavedReport> findByCreatedByUserIdAndModuleInAndIsDeletedFalseOrderByCreatedAtDesc(
+            Long userId, java.util.Collection<ReportModule> modules, Pageable pageable);
 
     Page<SavedReport> findByModuleAndIsDeletedFalseOrderByCreatedAtDesc(
             ReportModule module, Pageable pageable);

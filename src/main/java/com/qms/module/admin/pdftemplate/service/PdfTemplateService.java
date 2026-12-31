@@ -1,5 +1,6 @@
 package com.qms.module.admin.pdftemplate.service;
 
+import com.qms.common.product.Products;
 import com.lowagie.text.Chunk;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
@@ -68,6 +69,7 @@ public class PdfTemplateService {
     private final PdfTemplateRepository repo;
     private final TenantPdfBranding tenantBranding;
     private final OrgSecurityService orgSecurity;
+    private final Products products;
 
     /** Global kill-switch for watermarks (existing property). */
     @Value("${qms.pdf.watermark-enabled:true}")
@@ -75,7 +77,7 @@ public class PdfTemplateService {
 
     @Transactional(readOnly = true)
     public List<PdfTemplate> listAll() {
-        return repo.findAllByIsDeletedFalseOrderByModuleAsc();
+        return repo.findAllByIsDeletedFalseOrderByModuleAsc().stream().map(this::named).toList();
     }
 
     /** Public resolver used by every PDF writer. Never returns null. */
@@ -84,11 +86,34 @@ public class PdfTemplateService {
         String m = module == null ? "COMMON" : module.toUpperCase();
         Optional<PdfTemplate> specific = repo.findByModuleAndIsDeletedFalse(m)
                 .filter(t -> Boolean.TRUE.equals(t.getEnabled()));
-        if (specific.isPresent()) return specific.get();
+        if (specific.isPresent()) return named(specific.get());
         return repo.findByModuleAndIsDeletedFalse("COMMON")
                 .filter(t -> Boolean.TRUE.equals(t.getEnabled()))
-                .orElse(SAFE_DEFAULT);
+                .map(this::named).orElse(SAFE_DEFAULT);
     }
+
+    /** The standard texts say "Baseras QMS"; an installation with fewer products shows its own name. The row itself stays as it is. */
+    private PdfTemplate named(PdfTemplate t) {
+        if ("Baseras QMS".equals(products.appName())) return t;
+        PdfTemplate shown = new PdfTemplate();
+        shown.setId(t.getId());
+        shown.setModule(t.getModule());
+        copy(t, shown);
+        shown.setCoverTitle(products.named(t.getCoverTitle()));
+        shown.setCoverSubtitle(products.named(t.getCoverSubtitle()));
+        shown.setHeaderLine(products.named(t.getHeaderLine()));
+        shown.setFooterLine(products.named(t.getFooterLine()));
+        shown.setHeaderLeft(products.named(t.getHeaderLeft()));
+        shown.setHeaderCenter(products.named(t.getHeaderCenter()));
+        shown.setHeaderRight(products.named(t.getHeaderRight()));
+        shown.setFooterLeft(products.named(t.getFooterLeft()));
+        shown.setFooterCenter(products.named(t.getFooterCenter()));
+        shown.setFooterRight(products.named(t.getFooterRight()));
+        return shown;
+    }
+
+    /** Under a signature page: "Signed electronically in the QMS.", or in the DMS when that is what is installed. */
+    public String signedNote() { return "Signed electronically in the " + products.shortName() + "."; }
 
     @Transactional
     public PdfTemplate save(PdfTemplate req) {

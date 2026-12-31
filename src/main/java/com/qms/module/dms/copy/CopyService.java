@@ -279,10 +279,7 @@ public class CopyService {
 
     public List<CopyDtos.Copy> ofDocument(Long documentId) {
         Document doc = readable(documentId);
-        if (!permissions.has(DmsAction.VIEW_ALL) && !permissions.has(DmsAction.ISSUE_COPY) && !permissions.has(DmsAction.APPROVE)
-                && !Objects.equals(doc.getOwnerId(), myId()) && !Objects.equals(doc.getAuthorId(), myId())) {
-            throw DmsAccess.missing(DmsAction.ISSUE_COPY, DmsAction.VIEW_ALL);
-        }
+        if (!permissions.maySeeCopies(doc)) throw DmsAccess.missing(DmsAction.ISSUE_COPY, DmsAction.VIEW_ALL);
         return copies.findByDocumentIdOrderByIdDesc(documentId).stream().map(this::response).toList();
     }
 

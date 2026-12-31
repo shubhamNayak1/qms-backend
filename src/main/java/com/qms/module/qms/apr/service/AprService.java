@@ -44,6 +44,7 @@ public class AprService {
 
     private static final DateTimeFormatter RN_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
+    private final com.qms.module.qms.common.service.RecordNumberGenerator numbers;
     private final AprRepository              aprRepo;
     private final CapaRepository             capaRepo;
     private final MarketComplaintRepository  complaintRepo;
@@ -203,6 +204,7 @@ public class AprService {
 
     private String nextAprNumber(LocalDate today) {
         String prefix = "APR-" + RN_FMT.format(today) + "-";
+        numbers.oneAtATime("apr");
         long seq = aprRepo.countByAprNumberStartingWith(prefix) + 1;
         return String.format("%s%04d", prefix, seq);
     }

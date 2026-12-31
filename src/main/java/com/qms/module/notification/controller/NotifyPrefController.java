@@ -52,7 +52,7 @@ public class NotifyPrefController {
     }
 
     @GetMapping("/delivery-log")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<EmailDeliveryLog>>> recent() {
         return ApiResponse.ok(deliveryLog.findTop200ByOrderByDispatchedAtDesc());
     }

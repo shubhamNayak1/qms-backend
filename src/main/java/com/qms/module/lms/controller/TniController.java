@@ -24,7 +24,7 @@ public class TniController {
     private final ComplianceService complianceService;
 
     @GetMapping("/enrollment/{enrollmentId}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.mayRead(#enrollmentId)")
     @Operation(summary = "Get TNI for a specific enrollment")
     public ResponseEntity<ApiResponse<TniResponse>> getByEnrollment(@PathVariable Long enrollmentId) {
         return ApiResponse.ok(complianceService.getTni(enrollmentId));

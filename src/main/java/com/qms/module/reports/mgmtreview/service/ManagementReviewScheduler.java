@@ -1,5 +1,7 @@
 package com.qms.module.reports.mgmtreview.service;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.module.reports.mgmtreview.entity.ManagementReview;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +20,7 @@ import java.time.LocalDate;
 @Slf4j
 @Component
 @RequiredArgsConstructor
+@PartOf(Product.QMS)
 public class ManagementReviewScheduler {
 
     private final ManagementReviewService service;

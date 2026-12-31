@@ -1,5 +1,6 @@
 package com.qms.module.lms.controller;
 
+import com.qms.common.product.ClientStaffOnly;
 import com.qms.common.response.ApiResponse;
 import com.qms.common.response.PageResponse;
 import com.qms.module.lms.dto.request.BulkEnrollmentRequest;
@@ -47,9 +48,7 @@ public class EnrollmentController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER','QA_MANAGER','MANAGER','AUDITOR') " +
-                  "or @orgSecurity.isCurrentUserQaHead() " +
-                  "or @enrollmentOwnerChecker.check(#id, authentication)")
+    @PreAuthorize("@enrollmentOwnerChecker.mayRead(#id)")
     @Operation(summary = "Get enrollment details with full content progress list")
     public ResponseEntity<ApiResponse<EnrollmentResponse>> getById(@PathVariable Long id) {
         return ApiResponse.ok(enrollmentService.getById(id));
@@ -94,6 +93,7 @@ public class EnrollmentController {
     @Operation(summary = "STEP 4b — Approve allocation and activate the program (PLANNED → ACTIVE)",
                description = "After enrollments are created, the manager approves the allocation. " +
                              "This transitions the program to ACTIVE so trainees can start.")
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<Void>> approveAllocation(@PathVariable Long programId) {
         enrollmentService.approveAllocation(programId);
         return ApiResponse.noContent("Allocation approved — program is now ACTIVE");
@@ -101,8 +101,16 @@ public class EnrollmentController {
 
     // ── Progress reporting ───────────────────────────────────
 
+    @PostMapping("/{id}/start")
+    @PreAuthorize("@enrollmentOwnerChecker.check(#id, authentication)")
+    @Operation(summary = "Start a training the trainee does on their own",
+               description = "Moves it to IN_PROGRESS. A classroom training starts when attendance is marked.")
+    public ResponseEntity<ApiResponse<EnrollmentResponse>> start(@PathVariable Long id) {
+        return ApiResponse.ok("Training started", enrollmentService.start(id));
+    }
+
     @PostMapping("/{id}/progress")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@enrollmentOwnerChecker.check(#id, authentication)")
     @Operation(summary = "Report content view progress for the current user",
                description = """
                    Send this after each content interaction:
@@ -110,8 +118,8 @@ public class EnrollmentController {
                    - Set **acknowledged=true** to confirm reading a DOCUMENT item
                    - Provide **sessionTimeSeconds** to accumulate time-on-task metrics
 
-                   The enrollment automatically moves to IN_PROGRESS on first call,
-                   and to COMPLETED when all required items are done (if no assessment).
+                   A self-study training moves to IN_PROGRESS on the first call, and to
+                   COMPLETED when all required items are done and no exam or review follows.
                    """)
     public ResponseEntity<ApiResponse<EnrollmentResponse>> updateProgress(
             @PathVariable Long id,
@@ -125,6 +133,7 @@ public class EnrollmentController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "Grant a training waiver",
                description = "A waived enrollment counts as compliant for reporting purposes.")
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<EnrollmentResponse>> waive(
             @PathVariable Long id,
             @Valid @RequestBody WaiverRequest req) {

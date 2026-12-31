@@ -36,13 +36,13 @@ public class RiskController {
     private final RiskService service;
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<Risk>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<Risk>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
@@ -59,7 +59,7 @@ public class RiskController {
      * real waiter instead of a blanket "pending from QA".
      */
     @GetMapping("/{id}/closure-status")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> closureStatus(@PathVariable Long id) {
         return ApiResponse.ok(service.closureStatus(id));
     }
@@ -67,7 +67,7 @@ public class RiskController {
     // ── Controls ──
 
     @GetMapping("/{id}/controls")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<RiskControl>>> controls(@PathVariable Long id) {
         return ApiResponse.ok(service.controls(id));
     }
@@ -82,7 +82,7 @@ public class RiskController {
     // ── Reviews ──
 
     @GetMapping("/{id}/reviews")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     public ResponseEntity<ApiResponse<List<RiskReview>>> reviews(@PathVariable Long id) {
         return ApiResponse.ok(service.reviews(id));
     }

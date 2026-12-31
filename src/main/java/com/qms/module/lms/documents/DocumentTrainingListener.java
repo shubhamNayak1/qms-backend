@@ -1,5 +1,7 @@
 package com.qms.module.lms.documents;
 
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.module.dms.event.DocumentEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +13,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Slf4j
 @Component
 @RequiredArgsConstructor
+@PartOf({Product.LMS, Product.DMS})
 public class DocumentTrainingListener {
 
     private final DocumentTrainingService training;

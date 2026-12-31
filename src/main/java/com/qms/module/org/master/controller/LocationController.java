@@ -35,7 +35,7 @@ public class LocationController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<Location>> save(@RequestBody Location req) {
         return ApiResponse.ok("Saved", service.save(req));
     }

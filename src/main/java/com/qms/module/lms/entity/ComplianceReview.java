@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
  * For INDUCTION: created in three passes — Coordinator → HR → QA Head.
  *
  * Relationships:
- *   One ComplianceReview → One ComplianceSubmission
+ *   Many ComplianceReviews → One ComplianceSubmission; all are kept
  */
 @Entity
 @Table(
@@ -26,8 +26,8 @@ public class ComplianceReview {
     @Column(name = "id", nullable = false, updatable = false)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "submission_id", nullable = false, updatable = false, unique = true)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "submission_id", nullable = false, updatable = false)
     private ComplianceSubmission submission;
 
     // ── Reviewer ──────────────────────────────────────────────

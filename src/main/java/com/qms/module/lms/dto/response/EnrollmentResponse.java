@@ -2,6 +2,7 @@ package com.qms.module.lms.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.qms.module.lms.enums.EnrollmentStatus;
+import com.qms.module.lms.enums.TrainingType;
 import lombok.Builder;
 import lombok.Data;
 
@@ -23,6 +24,15 @@ public class EnrollmentResponse {
     private Long             programId;
     private String           programCode;
     private String           programTitle;
+
+    private TrainingType     trainingType;
+    private boolean          examEnabled;
+    private Integer          maxAttempts;
+    private boolean          mandatory;
+    /** Done alone, so the trainee starts it; otherwise it starts with the attendance. */
+    private boolean          selfPaced;
+    /** How many documents, videos and texts the course has. */
+    private int              materials;
 
     private EnrollmentStatus status;
     private LocalDate        dueDate;

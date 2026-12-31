@@ -24,31 +24,31 @@ public class IntegrationController {
     private final IntegrationService service;
 
     @GetMapping("/connectors")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<List<IntegrationConnector>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/connectors/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<IntegrationConnector>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
 
     @PostMapping("/connectors")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<IntegrationConnector>> save(@RequestBody IntegrationConnector req) {
         return ApiResponse.ok(service.save(req));
     }
 
     @GetMapping("/connectors/{id}/messages")
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<List<IntegrationMessage>>> messages(@PathVariable Long id) {
         return ApiResponse.ok(service.messages(id));
     }
 
     @PostMapping("/connectors/{id}/send")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     @Operation(summary = "Enqueue an outbound message")
     public ResponseEntity<ApiResponse<IntegrationMessage>> send(@PathVariable("id") Long connectorId,
                                                                  @RequestBody SendRequest req) {
@@ -56,7 +56,7 @@ public class IntegrationController {
     }
 
     @PostMapping("/connectors/{id}/ingest")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     @Operation(summary = "Record an inbound message")
     public ResponseEntity<ApiResponse<IntegrationMessage>> ingest(@PathVariable("id") Long connectorId,
                                                                     @RequestBody SendRequest req) {

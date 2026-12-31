@@ -15,8 +15,9 @@ import java.time.format.DateTimeFormatter;
  * Example: CAPA-202404-0001 / DEV-202404-0023 / INC-202404-0007
  *
  * The sequence is per-module, per-month. It resets at the start of each month.
- * The implementation queries the actual DB table to determine the next number,
- * which avoids race conditions in concurrent environments.
+ * The next number follows the highest one in the table. Whoever asks first holds a
+ * lock until their record is saved, so two people never get the same number. Call it
+ * inside the transaction that saves the record.
  *
  * Each sub-module service injects this and calls generate(type, tableName).
  */
@@ -35,15 +36,20 @@ public class RecordNumberGenerator {
         String yearMonth = MONTH_FMT.format(LocalDate.now());
         String prefix    = type.getPrefix() + "-" + yearMonth + "-";
 
-        // Count existing records for this prefix to find the next sequence number
-        Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM " + tableName +
+        oneAtATime(tableName);
+        Integer last = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(CAST(SUBSTRING(record_number FROM '([0-9]{1,9})$') AS INTEGER)), 0) FROM " + tableName +
                 " WHERE record_number LIKE ?",
                 Integer.class,
                 prefix + "%"
         );
 
-        int next = (count == null ? 0 : count) + 1;
+        int next = (last == null ? 0 : last) + 1;
         return prefix + String.format("%04d", next);
+    }
+
+    /** Holds back anyone else numbering the same kind of record until this transaction ends. */
+    public void oneAtATime(String kind) {
+        jdbcTemplate.query("SELECT pg_advisory_xact_lock(hashtext(?))", rs -> null, "qms:" + kind);
     }
 }

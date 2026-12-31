@@ -213,7 +213,8 @@ public class TrainingProgramService {
         if (p.getStatus() != ProgramStatus.APPROVED) {
             throw AppException.badRequest("Only APPROVED programs can be planned. Current: " + p.getStatus());
         }
-        if (sessionRepository.countActiveSessionsByProgram(id) == 0) {
+        // Self-study has no class; everything else needs a date.
+        if (p.getTrainingType() != com.qms.module.lms.enums.TrainingType.SELF && sessionRepository.countActiveSessionsByProgram(id) == 0) {
             throw AppException.badRequest("Add at least one training session before marking as Planned");
         }
         p.setStatus(ProgramStatus.PLANNED);
@@ -393,6 +394,7 @@ public class TrainingProgramService {
                         .id(c.getId()).contentType(c.getContentType().name()).title(c.getTitle())
                         .displayOrder(c.getDisplayOrder()).isRequired(c.getIsRequired())
                         .durationMinutes(c.getDurationMinutes()).dmsDocNumber(c.getDmsDocNumber())
+                        .dmsDocumentId(c.getDmsDocumentId()).contentUrl(c.getContentUrl()).inlineContent(c.getInlineContent())
                         .build())
                 .toList();
 

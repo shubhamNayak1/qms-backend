@@ -1,5 +1,6 @@
 package com.qms.module.qms.common.export;
 
+import com.qms.common.product.Products;
 import com.qms.module.notification.repository.EmailBrandingRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +22,7 @@ public class TenantPdfBranding {
     private static final String DEFAULT_KEY = "DEFAULT";
 
     private final EmailBrandingRepository brandingRepo;
+    private final Products products;
 
     @Value("${reports.export.company-name:QMS Organisation}")
     private String fallbackName;
@@ -29,7 +31,7 @@ public class TenantPdfBranding {
         try {
             return brandingRepo.findById(DEFAULT_KEY)
                     .map(b -> b.getFromName() != null && !b.getFromName().isBlank()
-                            ? b.getFromName() : fallbackName)
+                            ? products.named(b.getFromName()) : fallbackName)
                     .orElse(fallbackName);
         } catch (Exception e) {
             // Resolution must not break the PDF — log and fall back silently.

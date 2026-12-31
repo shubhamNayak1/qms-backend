@@ -1,5 +1,6 @@
 package com.qms.module.lms.controller;
 
+import com.qms.common.product.ClientStaffOnly;
 import com.qms.common.response.ApiResponse;
 import com.qms.module.lms.dto.request.AttendanceRequest;
 import com.qms.module.lms.dto.request.TrainingSessionRequest;
@@ -95,6 +96,7 @@ public class TrainingSessionController {
 
                    Send all attendees in one call — repeated calls upsert existing records.
                    """)
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<TrainingSessionResponse>> markAttendance(
             @PathVariable Long sessionId,
             @Valid @RequestBody AttendanceRequest req) {

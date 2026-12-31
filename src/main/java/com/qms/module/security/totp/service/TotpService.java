@@ -62,7 +62,7 @@ public class TotpService {
 
     private final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder();
 
-    @Value("${app.totp.issuer:Baseras QMS}")
+    @Value("${app.totp.issuer:#{@products.appName()}}")
     private String issuer;
 
     public record EnrolmentResponse(String secretBase32, String otpauthUri, List<String> recoveryCodes) {}

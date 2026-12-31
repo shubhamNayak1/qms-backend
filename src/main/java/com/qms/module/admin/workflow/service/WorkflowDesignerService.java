@@ -7,6 +7,7 @@ import com.qms.module.qms.common.workflow.StageFormFields;
 import java.util.*;
 
 import com.qms.common.exception.AppException;
+import com.qms.common.util.PerRequest;
 import com.qms.common.util.ZoneIds;
 import com.qms.module.admin.workflow.entity.WorkflowDefinition;
 import com.qms.module.admin.workflow.entity.WorkflowTransition;
@@ -38,6 +39,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class WorkflowDesignerService {
 
+    private static final String LIVE = "live-workflow:", LIVE_MOVES = "live-workflow-moves:";
+
     private final WorkflowDefinitionRepository defRepo;
     private final WorkflowTransitionRepository txRepo;
     private final com.qms.module.admin.workflow.repository.WorkflowFieldRuleRepository fieldRepo;
@@ -60,7 +63,21 @@ public class WorkflowDesignerService {
 
     @Transactional(readOnly = true)
     public Optional<WorkflowDefinition> activeFor(String recordType) {
-        return defRepo.findFirstByRecordTypeAndActiveTrueAndIsDeletedFalse(recordType);
+        return PerRequest.get(LIVE + recordType,
+                () -> defRepo.findFirstByRecordTypeAndActiveTrueAndIsDeletedFalse(recordType));
+    }
+
+    /** Every button of the live version, switched-off ones included. Read once per request. */
+    @Transactional(readOnly = true)
+    public List<WorkflowTransition> liveTransitions(String recordType) {
+        return PerRequest.get(LIVE_MOVES + recordType,
+                () -> activeFor(recordType).map(d -> transitions(d.getId())).orElse(List.of()));
+    }
+
+    /** The live version changed: read it again. */
+    private static void forgetLive(String recordType) {
+        PerRequest.forget(LIVE + recordType);
+        PerRequest.forget(LIVE_MOVES + recordType);
     }
 
     @Transactional(readOnly = true)
@@ -70,11 +87,9 @@ public class WorkflowDesignerService {
 
     @Transactional(readOnly = true)
     public List<WorkflowTransition> transitionsFor(String recordType, String fromStatus) {
-        WorkflowDefinition active = defRepo.findFirstByRecordTypeAndActiveTrueAndIsDeletedFalse(recordType)
-                .orElse(null);
-        if (active == null) return List.of();
-        return txRepo.findAllByDefinitionIdAndFromStatusAndIsDeletedFalseOrderBySortOrderAsc(
-                active.getId(), fromStatus);
+        return liveTransitions(recordType).stream()
+                .filter(t -> t.getFromStatus().equals(fromStatus) && !Boolean.TRUE.equals(t.getIsDeleted()))
+                .toList();
     }
 
     @Transactional
@@ -129,6 +144,7 @@ public class WorkflowDesignerService {
         def.setActivatedAt(ZoneIds.nowApp());
         def.setActivatedById(me.getId());
         def.setActivatedByName(me.getFullName());
+        forgetLive(def.getRecordType());
         return defRepo.save(def);
     }
 
@@ -142,13 +158,14 @@ public class WorkflowDesignerService {
         if (reason == null || reason.isBlank()) {
             throw AppException.badRequest("A reason is required to go back to the built-in workflow.");
         }
-        WorkflowDefinition active = activeFor(recordType).orElseThrow(() ->
+        WorkflowDefinition active = defRepo.findFirstByRecordTypeAndActiveTrueAndIsDeletedFalse(recordType).orElseThrow(() ->
                 AppException.badRequest("The built-in workflow is already in use for " + recordType + "."));
         esignatureService.require(signaturePassword, "WORKFLOW_ACTIVATE",
                 "WORKFLOW", active.getId(), active.getRecordType() + "·v" + active.getVersion(),
                 "WORKFLOW_USE_BUILT_IN", "built-in", reason);
         active.setActive(false);
         defRepo.save(active);
+        forgetLive(recordType);
     }
 
     // ── Form fields ──

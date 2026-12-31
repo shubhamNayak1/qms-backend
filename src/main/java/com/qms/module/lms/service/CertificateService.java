@@ -1,5 +1,7 @@
 package com.qms.module.lms.service;
 
+import com.qms.common.product.Product;
+import com.qms.common.product.Products;
 import com.qms.common.exception.AppException;
 import com.qms.common.response.PageResponse;
 import com.qms.module.lms.dto.response.CertificateResponse;
@@ -33,8 +35,9 @@ import java.util.List;
 public class CertificateService {
 
     private final TrainingCertificateRepository certificateRepository;
+    private final Products products;
 
-    @Value("${lms.certificate.issuer:QMS Quality Assurance Department}")
+    @Value("${lms.certificate.issuer:}")
     private String issuer;
 
     // ── Queries ──────────────────────────────────────────────
@@ -94,7 +97,7 @@ public class CertificateService {
                 .programTitle(enrollment.getProgram().getTitle())
                 .programCode(enrollment.getProgram().getCode())
                 .certificateNumber(certNumber)
-                .issuer(issuer)
+                .issuer(!issuer.isBlank() ? issuer : (products.isOn(Product.QMS) ? "QMS " : "") + "Quality Assurance Department")
                 .issuedDate(today)
                 .expiryDate(expiry)
                 .status(CertificateStatus.ACTIVE)

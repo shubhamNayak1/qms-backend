@@ -1,5 +1,6 @@
 package com.qms.module.admin.fieldhelp.service;
 
+import com.qms.common.product.Products;
 import com.qms.common.exception.AppException;
 import com.qms.module.admin.fieldhelp.entity.FieldHelp;
 import com.qms.module.admin.fieldhelp.repository.FieldHelpRepository;
@@ -25,15 +26,18 @@ import java.util.stream.Collectors;
 public class FieldHelpService {
 
     private final FieldHelpRepository repo;
+    private final Products             products;
 
     @Transactional(readOnly = true)
     public List<FieldHelp> listAll() {
-        return repo.findAllByIsDeletedFalseOrderByModuleAscSortOrderAscFieldKeyAsc();
+        return repo.findAllByIsDeletedFalseOrderByModuleAscSortOrderAscFieldKeyAsc().stream()
+                .filter(h -> products.hasArea(h.getModule())).toList();
     }
 
     /** Public, map-shaped read for the UI: { field_key -> help_text }. */
     @Transactional(readOnly = true)
     public Map<String, String> helpFor(String module) {
+        if (!products.hasArea(module)) return Map.of();
         return repo.findAllByModuleAndIsDeletedFalseAndEnabledTrueOrderBySortOrderAsc(module)
                 .stream()
                 .collect(Collectors.toMap(FieldHelp::getFieldKey, FieldHelp::getHelpText,
@@ -48,6 +52,7 @@ public class FieldHelpService {
             throw AppException.badRequest("fieldKey is required");
         if (req.getHelpText() == null || req.getHelpText().isBlank())
             throw AppException.badRequest("helpText is required");
+        products.requireArea(req.getModule());
 
         FieldHelp row = repo.findByModuleAndFieldKeyAndIsDeletedFalse(
                 req.getModule(), req.getFieldKey()).orElseGet(FieldHelp::new);

@@ -214,14 +214,14 @@ public class CapaController {
     }
 
     @GetMapping("/effectiveness/pending")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     @Operation(summary = "List CAPAs with effectiveness checks due in the next 30 days")
     public ResponseEntity<ApiResponse<List<CapaResponse>>> pendingEffectivenessChecks() {
         return ApiResponse.ok(capaService.getPendingEffectivenessChecks());
     }
 
     @GetMapping("/effectiveness/stats")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@qmsAccess.seesAny()")
     @Operation(summary = "Dashboard tile: EC assessment-cycle counts (overdue + due in 30d)")
     public ResponseEntity<ApiResponse<Map<String, Long>>> effectivenessStats() {
         return ApiResponse.ok(capaService.getEffectivenessCheckStats());

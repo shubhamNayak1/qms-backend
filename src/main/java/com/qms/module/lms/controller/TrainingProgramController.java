@@ -1,5 +1,8 @@
 package com.qms.module.lms.controller;
 
+import com.qms.common.product.ClientStaffOnly;
+import com.qms.common.product.PartOf;
+import com.qms.common.product.Product;
 import com.qms.common.response.ApiResponse;
 import com.qms.common.response.PageResponse;
 import com.qms.module.lms.dto.request.ProgramRequest;
@@ -98,6 +101,7 @@ public class TrainingProgramController {
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "STEP 2b — QA approves the program (UNDER_REVIEW → APPROVED)")
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<ProgramResponse>> approve(@PathVariable Long id) {
         return ApiResponse.ok("Program approved", programService.approve(id));
     }
@@ -106,6 +110,7 @@ public class TrainingProgramController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "STEP 2c — QA rejects the program (UNDER_REVIEW → REJECTED)",
                description = "Provide a rejection reason. The program returns to DRAFT when the creator raises it again.")
+    @ClientStaffOnly
     public ResponseEntity<ApiResponse<ProgramResponse>> reject(
             @PathVariable Long id,
             @RequestParam String reason) {
@@ -202,6 +207,7 @@ public class TrainingProgramController {
     }
 
     @GetMapping("/of-document/{documentId}")
+    @PartOf({Product.LMS, Product.DMS})
     @PreAuthorize("isAuthenticated()")   // DocumentTrainingService checks the DMS access
     @Operation(summary = "Courses that use a document")
     public ResponseEntity<ApiResponse<java.util.List<com.qms.module.lms.documents.DocumentTrainingService.Course>>> ofDocument(@PathVariable Long documentId) {

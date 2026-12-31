@@ -27,19 +27,19 @@ public class MenuGrantController {
     private final OrgSecurityService orgSecurity;
 
     @GetMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     public ResponseEntity<ApiResponse<List<MenuGrant>>> list() {
         return ApiResponse.ok(service.listAll());
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<MenuGrant>> save(@RequestBody MenuGrant req) {
         return ApiResponse.ok("Saved", service.save(req));
     }
 
     @GetMapping("/for-user/{userId}")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('QA_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','QA_MANAGER')")
     @Operation(summary = "Resolve the visible menu keys for a given user")
     public ResponseEntity<ApiResponse<Set<String>>> forUser(@PathVariable Long userId) {
         return ApiResponse.ok(service.visibleMenusFor(userId));

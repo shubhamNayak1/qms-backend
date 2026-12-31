@@ -254,10 +254,6 @@ public class ComplianceService {
     /** Create a review record for the submission. */
     private void saveReview(ComplianceSubmission submission, String reviewer,
                              String role, String decision, String comments) {
-        // Remove existing review (re-review case)
-        reviewRepository.findBySubmission_Id(submission.getId())
-                .ifPresent(reviewRepository::delete);
-
         ComplianceReview review = ComplianceReview.builder()
                 .submission(submission)
                 .reviewerName(reviewer)
@@ -265,13 +261,13 @@ public class ComplianceService {
                 .decision(decision)
                 .comments(comments)
                 .build();
-        reviewRepository.save(review);
+        submission.getReviews().add(reviewRepository.save(review));
     }
 
     /** Mark enrollment FAILED and create a new ALLOCATED retraining enrollment. */
     private void failAndRetrain(Enrollment enrollment, String reason) {
         enrollment.setStatus(EnrollmentStatus.FAILED);
-        enrollmentRepository.save(enrollment);
+        enrollmentRepository.saveAndFlush(enrollment);   // before the new one: only one open training per person and course
 
         Enrollment retraining = Enrollment.builder()
                 .userId(enrollment.getUserId())
@@ -343,8 +339,8 @@ public class ComplianceService {
                         .submittedAt(s.getSubmittedAt())
                         .updatedAt(s.getUpdatedAt());
 
-        if (s.getReview() != null) {
-            ComplianceReview r = s.getReview();
+        if (!s.getReviews().isEmpty()) {
+            ComplianceReview r = s.getReviews().get(s.getReviews().size() - 1);   // the latest
             builder.reviewDecision(r.getDecision())
                    .reviewerName(r.getReviewerName())
                    .reviewerRole(r.getReviewerRole())

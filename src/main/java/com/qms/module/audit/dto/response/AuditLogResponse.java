@@ -22,6 +22,8 @@ public class AuditLogResponse {
     private String      userDepartment;
     /** Round-M (2026-06-27) tester CC-Point-1 · Issue 2 — role list. */
     private String      userRole;
+    /** Done by the BaserasTech support account; left out when not. */
+    private Boolean     vendor;
 
     // ── What ─────────────────────────────────────────────────
     private AuditAction action;
