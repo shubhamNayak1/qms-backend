@@ -1,22 +1,23 @@
 package com.qms.module.user.service;
 
+import com.qms.common.exception.AppException;
 import com.qms.module.user.dto.request.BulkUserUploadRequest;
 import com.qms.module.user.dto.request.CreateUserRequest;
 import com.qms.module.user.dto.response.BulkUserUploadResponse;
 import com.qms.module.user.dto.response.UserResponse;
+import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
- * Bulk-creates users one row at a time. Each row runs in its own transaction
- * (REQUIRES_NEW) so a single bad row does not roll back the rest.
+ * Bulk-creates users one row at a time. Each row is checked and saved on its
+ * own, so a single bad row is reported and does not stop the rest.
  *
  * No license is auto-assigned on bulk upload — admins must subsequently
  * allocate licenses to control the seat count.
@@ -27,6 +28,7 @@ import java.util.List;
 public class BulkUserUploadService {
 
     private final UserService userService;
+    private final Validator   validator;
 
     public BulkUserUploadResponse upload(BulkUserUploadRequest req) {
         List<BulkUserUploadResponse.CreatedUserSummary> created = new ArrayList<>();
@@ -38,12 +40,15 @@ public class BulkUserUploadService {
             CreateUserRequest row = req.getUsers().get(i);
 
             // Auto-generated password fallback (admin convenience).
-            if (autoGen && (row.getPassword() == null || row.getPassword().isBlank())) {
+            if (autoGen && row != null && (row.getPassword() == null || row.getPassword().isBlank())) {
                 row.setPassword(defaultPasswordFor(row));
             }
 
             try {
-                UserResponse saved = createOne(row);
+                String problems = validator.validate(row).stream()
+                        .map(v -> v.getMessage()).sorted().collect(Collectors.joining("; "));
+                if (!problems.isEmpty()) throw AppException.badRequest(problems);
+                UserResponse saved = userService.create(row);
                 created.add(BulkUserUploadResponse.CreatedUserSummary.builder()
                         .rowIndex(i)
                         .userId(saved.getId())
@@ -69,21 +74,14 @@ public class BulkUserUploadService {
     }
 
     /**
-     * Each row runs in its own transaction so a downstream policy violation
-     * doesn't poison the whole batch.
-     */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public UserResponse createOne(CreateUserRequest row) {
-        return userService.create(row);
-    }
-
-    /**
-     * Default password format: "&lt;Initials&gt;&lt;JoiningYear&gt;@123"
-     * e.g. JKD2024@123 — meets the standard policy and is easy to communicate.
-     * The user is forced to change it on first login (mustChangePassword=true).
+     * Default password: initials (first letter large), joining year and "@123",
+     * e.g. Jkd2024@123. It has a small and a large letter, as every password
+     * needs. The user must change it at the first sign-in.
      */
     private String defaultPasswordFor(CreateUserRequest row) {
-        String initials = (row.getInitials() != null ? row.getInitials() : "USR").toUpperCase();
+        String given = row.getInitials() == null ? "" : row.getInitials().trim();
+        String base = given.length() < 2 ? given + "usr" : given;
+        String initials = base.substring(0, 1).toUpperCase() + base.substring(1).toLowerCase();
         int year = row.getJoiningDate() != null
                 ? row.getJoiningDate().getYear()
                 : LocalDate.now().getYear();

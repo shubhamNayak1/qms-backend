@@ -36,6 +36,7 @@ public class CertificateService {
 
     private final TrainingCertificateRepository certificateRepository;
     private final Products products;
+    private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfDesign;
 
     @Value("${lms.certificate.issuer:}")
     private String issuer;
@@ -66,6 +67,16 @@ public class CertificateService {
     public CertificateResponse getByEnrollment(Long enrollmentId) {
         return toResponse(certificateRepository.findByEnrollment_Id(enrollmentId)
                 .orElseThrow(() -> AppException.notFound("Certificate for enrollment", enrollmentId)));
+    }
+
+    public record CertificateFile(String name, byte[] bytes) {}
+
+    @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.TRAINING, entityType = "TrainingCertificate",
+             entityIdArgIndex = 0, captureNewValue = false, description = "Training certificate downloaded")
+    public CertificateFile pdf(Long id) {
+        TrainingCertificate c = certificateRepository.findById(id).orElseThrow(() -> AppException.notFound("Certificate", id));
+        return new CertificateFile(c.getCertificateNumber().replaceAll("[^A-Za-z0-9._-]", "_") + ".pdf",
+                CertificatePdf.of(c, pdfDesign.companyName(), pdfDesign.sharedLogoImage(), pdfDesign.signedNote()));
     }
 
     // ── Issue (called by EnrollmentService on completion) ────

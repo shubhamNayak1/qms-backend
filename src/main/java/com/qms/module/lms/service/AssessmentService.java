@@ -39,6 +39,7 @@ public class AssessmentService {
     private final EnrollmentRepository           enrollmentRepository;
     private final EnrollmentService              enrollmentService;
     private final ObjectMapper                   objectMapper;
+    private final com.qms.module.org.service.OrgSecurityService orgSecurity;
 
     // ── Start an attempt ─────────────────────────────────────
 
@@ -239,7 +240,70 @@ public class AssessmentService {
             throw AppException.badRequest("Score must be between 0 and 100");
         }
 
+        return finishReview(attempt, scorePercent, comments);
+    }
+
+    /** An exam that waits to be marked, with every question and what was answered. */
+    public record ToMark(Long attemptId, Long enrollmentId, String userName, String userDepartment, String programCode, String programTitle,
+                         Integer attemptNumber, LocalDateTime submittedAt, Integer passScore, boolean own, List<MarkedQuestion> questions) {}
+
+    /** {@code points} is set for questions the system marks itself, and empty for written answers. */
+    public record MarkedQuestion(Long id, QuestionType type, String text, String answer, String expected, int marks, Integer points) {}
+
+    public List<ToMark> toMark() {
+        return attemptRepository.findPendingManualReview().stream().map(a -> {
+            Enrollment e = a.getEnrollment();
+            Map<Long, String> answers = answersOf(a);
+            return new ToMark(a.getId(), e.getId(), e.getUserName(), e.getUserDepartment(), e.getProgram().getCode(), e.getProgram().getTitle(),
+                    a.getAttemptNumber(), a.getSubmittedAt(), a.getAssessment().getPassScore(), isTrainee(e),
+                    a.getAssessment().getActiveQuestions().stream().map(q -> new MarkedQuestion(q.getId(), q.getQuestionType(), q.getQuestionText(),
+                            answers.getOrDefault(q.getId(), ""), q.getCorrectAnswer() != null && !q.getCorrectAnswer().isBlank() ? q.getCorrectAnswer() : q.getExplanation(),
+                            marksOf(q), q.getQuestionType() == QuestionType.SHORT_ANSWER ? null : pointsFor(q, answers))).toList());
+        }).toList();
+    }
+
+    /** Marks the written answers; the other questions keep the points the system gave them. */
+    @Audited(action = AuditAction.APPROVE, module = AuditModule.TRAINING, entityType = "AssessmentAttempt",
+             entityIdArgIndex = 0, description = "Written exam answers marked")
+    @Transactional
+    public AssessmentAttemptResponse mark(Long attemptId, Map<Long, Integer> points, String comments) {
+        AssessmentAttempt attempt = attemptRepository.findById(attemptId)
+                .orElseThrow(() -> AppException.notFound("Assessment attempt", attemptId));
+        if (attempt.getStatus() != AssessmentStatus.PENDING_REVIEW)
+            throw AppException.badRequest("This exam is already marked.");
+        Map<Long, String> answers = answersOf(attempt);
+        int raw = 0, total = 0;
+        for (AssessmentQuestion q : attempt.getAssessment().getActiveQuestions()) {
+            total += marksOf(q);
+            if (q.getQuestionType() != QuestionType.SHORT_ANSWER) { raw += pointsFor(q, answers); continue; }
+            Integer given = points == null ? null : points.get(q.getId());
+            if (given == null) throw AppException.badRequest("Give points for every written answer.");
+            if (given < 0 || given > marksOf(q)) throw AppException.badRequest("Points must be between 0 and " + marksOf(q) + ".");
+            raw += given;
+        }
+        attempt.setRawScore(raw);
+        attempt.setTotalMarks(total);
+        return finishReview(attempt, total == 0 ? 0 : (int) Math.round(raw * 100.0 / total), comments);
+    }
+
+    private static int marksOf(AssessmentQuestion q) { return q.getMarks() != null ? q.getMarks() : 1; }
+
+    private Map<Long, String> answersOf(AssessmentAttempt a) {
+        if (a.getAnswersJson() == null || a.getAnswersJson().isBlank()) return Map.of();
+        try {
+            return objectMapper.readValue(a.getAnswersJson(), new TypeReference<Map<Long, String>>() {});
+        } catch (JsonProcessingException e) {
+            throw AppException.badRequest("The answers of this exam could not be read.");
+        }
+    }
+
+    private boolean isTrainee(Enrollment e) {
+        return orgSecurity.currentUser().map(u -> u.getId().equals(e.getUserId())).orElse(false);
+    }
+
+    private AssessmentAttemptResponse finishReview(AssessmentAttempt attempt, int scorePercent, String comments) {
         Enrollment enrollment = attempt.getEnrollment();
+        if (isTrainee(enrollment)) throw AppException.forbidden("This is your own exam, so somebody else must mark it.");
         int passScore = attempt.getAssessment().getPassScore();
         boolean passed = scorePercent >= passScore;
 
@@ -303,24 +367,26 @@ public class AssessmentService {
 
     private int autoGrade(List<AssessmentQuestion> questions, Map<Long, String> answers) {
         int score = 0;
-        for (AssessmentQuestion q : questions) {
-            if (q.getQuestionType() == QuestionType.SHORT_ANSWER) continue;
-            String userAnswer   = answers.getOrDefault(q.getId(), "").trim();
-            String correctAnswer = q.getCorrectAnswer() != null ? q.getCorrectAnswer().trim() : "";
-
-            boolean correct = switch (q.getQuestionType()) {
-                case MULTIPLE_CHOICE, TRUE_FALSE ->
-                    userAnswer.equalsIgnoreCase(correctAnswer);
-                case MULTI_SELECT -> {
-                    Set<String> userSet    = normalizeSet(userAnswer);
-                    Set<String> correctSet = normalizeSet(correctAnswer);
-                    yield userSet.equals(correctSet);
-                }
-                default -> false;
-            };
-            if (correct) score += (q.getMarks() != null ? q.getMarks() : 1);
-        }
+        for (AssessmentQuestion q : questions) score += pointsFor(q, answers);
         return score;
+    }
+
+    private int pointsFor(AssessmentQuestion q, Map<Long, String> answers) {
+        if (q.getQuestionType() == QuestionType.SHORT_ANSWER) return 0;
+        String userAnswer   = answers.getOrDefault(q.getId(), "").trim();
+        String correctAnswer = q.getCorrectAnswer() != null ? q.getCorrectAnswer().trim() : "";
+
+        boolean correct = switch (q.getQuestionType()) {
+            case MULTIPLE_CHOICE, TRUE_FALSE ->
+                userAnswer.equalsIgnoreCase(correctAnswer);
+            case MULTI_SELECT -> {
+                Set<String> userSet    = normalizeSet(userAnswer);
+                Set<String> correctSet = normalizeSet(correctAnswer);
+                yield userSet.equals(correctSet);
+            }
+            default -> false;
+        };
+        return correct ? marksOf(q) : 0;
     }
 
     private Set<String> normalizeSet(String csv) {

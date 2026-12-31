@@ -70,11 +70,6 @@ public class SecurityConfig {
             "/api/v1/admin/security-settings/public",
             // The product name and the products that are on, for the sign-in page
             "/api/v1/system/product",
-            // Swagger / OpenAPI docs
-            "/api-docs/**",
-            "/v3/api-docs/**",
-            "/swagger-ui/**",
-            "/swagger-ui.html",
             // Health probe used by Render / load-balancers
             "/actuator/health"
     };

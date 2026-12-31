@@ -276,8 +276,15 @@ public class EnrollmentService {
             throw AppException.badRequest("This training is already started.");
         if (!selfPaced(e.getProgram()))
             throw AppException.badRequest("This training starts when your attendance at a session is marked.");
+        requireReleased(e.getProgram());
         begin(e);
         return toResponseWithProgress(enrollmentRepository.save(e));
+    }
+
+    /** While a program is revised, its trainees wait for the approved version. */
+    private static void requireReleased(TrainingProgram p) {
+        if (p.isEditable() || p.getStatus() == ProgramStatus.UNDER_REVIEW)
+            throw AppException.badRequest("This training is being revised. You can go on when it is approved again.");
     }
 
     private static void begin(Enrollment e) {
@@ -294,6 +301,7 @@ public class EnrollmentService {
 
     /** The exam comes after the class and after reading everything that must be read. */
     void requireReadyForExam(Enrollment e) {
+        requireReleased(e.getProgram());
         if ((e.getStatus() == EnrollmentStatus.ALLOCATED || e.getStatus() == EnrollmentStatus.ENROLLED) && !selfPaced(e.getProgram()))
             throw AppException.badRequest("Your attendance must be marked before you can take the exam.");
         if (!contentDone(e))

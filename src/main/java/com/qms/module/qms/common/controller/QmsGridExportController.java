@@ -27,7 +27,9 @@ public class QmsGridExportController {
     public ResponseEntity<byte[]> export(
             @PathVariable String recordType,
             @RequestParam(defaultValue = "xlsx") String format,
-            @RequestParam(defaultValue = "mine") String scope) {
+            @RequestParam(defaultValue = "mine") String scope,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search) {
 
         Format fmt;
         try {
@@ -36,7 +38,7 @@ public class QmsGridExportController {
             throw AppException.badRequest("Unknown format: " + format + " (pdf|xlsx|csv)");
         }
 
-        byte[] bytes = service.export(recordType, scope, fmt);
+        byte[] bytes = service.export(recordType, scope, fmt, status, search);
         MediaType mt = switch (fmt) {
             case PDF  -> MediaType.APPLICATION_PDF;
             case XLSX -> MediaType.parseMediaType(

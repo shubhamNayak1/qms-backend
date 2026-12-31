@@ -46,7 +46,8 @@ public class LicenseController {
     }
 
     @PostMapping("/generate")
-    @PreAuthorize("hasAuthority('LICENSE_MANAGE') or hasRole('SUPER_ADMIN')")
+    // Seats are sold by the vendor: only the BaserasTech support account may add them.
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     @Operation(summary = "Generate N new AVAILABLE licenses",
                description = "Mints fresh license codes into the AVAILABLE pool. Cap of 500 per call.")
     public ResponseEntity<ApiResponse<List<LicenseResponse>>> generate(

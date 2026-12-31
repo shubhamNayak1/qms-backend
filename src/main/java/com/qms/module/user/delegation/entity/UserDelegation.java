@@ -46,4 +46,11 @@ public class UserDelegation extends BaseEntity {
     @Column(name = "revoked_by") private Long revokedBy;
 
     @Column(name = "is_deleted", nullable = false) @Builder.Default private boolean isDeleted = false;
+
+    /** Does this hand over approvals at this moment? By the clock, since a scheduler updates the status a little later. */
+    public boolean coversApprovalsNow() {
+        LocalDateTime now = LocalDateTime.now();
+        return scope != Scope.TASKS && (status == Status.ACTIVE || status == Status.SCHEDULED)
+                && !startAt.isAfter(now) && endAt.isAfter(now);
+    }
 }

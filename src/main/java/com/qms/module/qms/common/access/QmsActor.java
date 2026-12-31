@@ -9,7 +9,7 @@ import java.util.Set;
 /**
  * The signed-in person as the QMS rules see them.
  *
- * @param departments   their own department plus any they head
+ * @param departments   their own department, any they head and any whose absent head they stand in for
  * @param headed        only the departments they head
  * @param permissions   what they may do right now: role, position and personal settings together
  * @param systemAccount a system administrator, who never acts on quality records

@@ -51,6 +51,7 @@ public class CapaService {
 
     private static final String TABLE = "qms_capa";
 
+    private final com.qms.module.user.repository.TcdPolicyRepository tcdPolicies;
     private final CapaRepository           capaRepository;
     private final QmsWorkflowEngine        workflowEngine;
     private final RecordNumberGenerator    recordNumberGenerator;
@@ -459,20 +460,29 @@ public class CapaService {
         // a tcd_justification (pre-existing or just supplied), reject the
         // save. This mirrors the CFR Part 11 "justify every exception" rule
         // the regulator reads: no silent long-dated CAPAs.
-        LocalDate tcd = capa.getTargetCompletionDate();
-        if (tcd != null && tcd.isAfter(LocalDate.now().plusDays(30))) {
+        if (longTargetDate(capa)) {
             String just = capa.getTcdJustification();
             if (just == null || just.isBlank()) {
                 throw AppException.badRequest(
-                        "Target Completion Date " + tcd + " is more than 30 days from today — " +
+                        "Target Completion Date " + capa.getTargetCompletionDate() + " is later than usual — " +
                         "a written justification is required. Fill the 'TCD Justification' field.");
             }
         }
     }
 
+    /** Over 30 days away, and later than the date the module's own policy gives. */
+    private boolean longTargetDate(Capa capa) {
+        LocalDate tcd = capa.getTargetCompletionDate();
+        if (tcd == null || !tcd.isAfter(LocalDate.now().plusDays(30))) return false;
+        LocalDate raised = capa.getCreatedAt() == null ? LocalDate.now() : capa.getCreatedAt().toLocalDate();
+        int days = tcdPolicies.findByModuleKeyAndIsDeletedFalse("CAPA").map(p -> p.getMaxDays()).orElse(30);
+        return tcd.isAfter(raised.plusDays(days));
+    }
+
     private CapaResponse toResponse(Capa capa) {
         CapaResponse r = new CapaResponse();
         recordMapper.applyResponse(capa, r);
+        r.setTcdReasonNeeded(longTargetDate(capa));
         r.setCapaOrigin(capa.getCapaOrigin());
         r.setParentRecordType(capa.getParentRecordType());
         r.setParentRecordId(capa.getParentRecordId());

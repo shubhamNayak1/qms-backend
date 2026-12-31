@@ -99,7 +99,7 @@ public class TrainingProgramController {
     }
 
     @PostMapping("/{id}/approve")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','SITE_HEAD') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "STEP 2b — QA approves the program (UNDER_REVIEW → APPROVED)")
     @ClientStaffOnly
     public ResponseEntity<ApiResponse<ProgramResponse>> approve(@PathVariable Long id) {
@@ -107,7 +107,7 @@ public class TrainingProgramController {
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','SITE_HEAD') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "STEP 2c — QA rejects the program (UNDER_REVIEW → REJECTED)",
                description = "Provide a rejection reason. The program returns to DRAFT when the creator raises it again.")
     @ClientStaffOnly
@@ -115,6 +115,14 @@ public class TrainingProgramController {
             @PathVariable Long id,
             @RequestParam String reason) {
         return ApiResponse.ok("Program rejected", programService.reject(id, reason));
+    }
+
+    @PostMapping("/{id}/revise")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','TRAINING_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
+    @Operation(summary = "Open an approved, planned or active program for changes (→ DRAFT); it is reviewed again afterwards")
+    @ClientStaffOnly
+    public ResponseEntity<ApiResponse<ProgramResponse>> revise(@PathVariable Long id, @RequestParam String reason) {
+        return ApiResponse.ok("Program opened for revision", programService.revise(id, reason));
     }
 
     // ── STEP 3: Plan ─────────────────────────────────────────

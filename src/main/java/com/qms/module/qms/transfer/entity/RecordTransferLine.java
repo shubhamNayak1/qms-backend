@@ -53,8 +53,4 @@ public class RecordTransferLine extends BaseEntity {
     @Column(name = "moved_at", nullable = false)
     @Builder.Default
     private LocalDateTime movedAt = LocalDateTime.now();
-
-    @Column(name = "is_deleted", nullable = false)
-    @Builder.Default
-    private boolean isDeleted = false;
 }

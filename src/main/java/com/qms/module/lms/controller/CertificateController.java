@@ -61,6 +61,17 @@ public class CertificateController {
         return ApiResponse.ok(certificateService.getByEnrollment(enrollmentId));
     }
 
+    @GetMapping("/{id}/pdf")
+    @PreAuthorize("@enrollmentOwnerChecker.mayReadCertificate(#id)")
+    @Operation(summary = "Download a certificate as PDF", description = "The holder, the training staff and the head of the holder's department.")
+    public ResponseEntity<byte[]> pdf(@PathVariable Long id) {
+        CertificateService.CertificateFile file = certificateService.pdf(id);
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.name() + "\"")
+                .body(file.bytes());
+    }
+
     @PostMapping("/{id}/revoke")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead()")
     @Operation(summary = "Revoke a certificate",

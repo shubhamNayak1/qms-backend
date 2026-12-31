@@ -35,10 +35,9 @@ import java.util.*;
  * grid). These two named reports are what pharma QA leads actually
  * ask for every month:
  *
- *   LOG     — chronological event log for the recordType, drawn from
- *             the Stage 1D change-log table. Date / record / actor /
- *             field / old → new / reason. Lives next to the per-record
- *             Audit tab but scoped to a whole module and a date range.
+ *   LOG     — the register: one line per record raised in a date range,
+ *             with what happened, who handles it and how it ended.
+ *             Single changes are in the audit trail.
  *
  *   SUMMARY — aggregation: counts by status, category, priority,
  *             month, and the top-10 slowest-closing records. One-page
@@ -59,9 +58,6 @@ public class QmsReportExportService {
             "INCIDENT",         "qms_incident",
             "MARKET_COMPLAINT", "qms_market_complaint");
 
-    private static final DateTimeFormatter TS_SHORT =
-            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-
     @PersistenceContext
     private EntityManager em;
 
@@ -75,42 +71,93 @@ public class QmsReportExportService {
     // ─── Public entry points ──────────────────────────────────
 
     /**
-     * Chronological change-log for every record of {@code recordType}
-     * in [from, to]. Null bounds default to last-90-days through now.
+     * The register of {@code recordType}: one line per record raised in
+     * [from, to]. Null bounds default to last-90-days through now.
      */
     @Transactional(readOnly = true)
     public byte[] exportLog(String recordType, LocalDate from, LocalDate to, Format format) {
         requireTable(recordType);
         LocalDate dFrom = from != null ? from : LocalDate.now().minusDays(90);
         LocalDate dTo   = to   != null ? to   : LocalDate.now();
+        // A page has room for the main columns only; a sheet carries all of them.
+        List<LogCol> cols = logColumns(recordType.toUpperCase()).stream().filter(c -> format != Format.PDF || c.main()).toList();
 
         @SuppressWarnings("unchecked")
         List<Object[]> rows = em.createNativeQuery(
-                "SELECT changed_at, record_number, change_kind, field_label, "
-              + "       old_value, new_value, changed_by_name, reason "
-              + "  FROM qms_record_change_log "
-              + " WHERE is_deleted = FALSE "
-              + "   AND record_type = :rt "
-              + "   AND changed_at >= :from AND changed_at < :to "
-              + " ORDER BY changed_at ASC")
-                .setParameter("rt",   recordType.toUpperCase())
+                "SELECT " + String.join(", ", cols.stream().map(LogCol::sql).toList())
+              + "  FROM " + TABLES.get(recordType.toUpperCase()) + " r "
+              + " WHERE r.is_deleted = FALSE AND r.created_at >= :from AND r.created_at < :to "
+              + " ORDER BY r.created_at, r.id")
                 .setParameter("from", dFrom.atStartOfDay())
                 .setParameter("to",   dTo.plusDays(1).atStartOfDay())
                 .getResultList();
 
-        List<String> cols = List.of(
-                "Changed at", "Record #", "Kind", "Field",
-                "Old value", "New value", "Actor", "Reason");
-
-        List<List<String>> stringRows = rows.stream().map(r -> List.of(
-                fmtTs(r[0]), str(r[1]), str(r[2]), str(r[3]),
-                trim(str(r[4]), 80), trim(str(r[5]), 80),
-                str(r[6]), trim(str(r[7]), 80)
-        )).toList();
-
         return writeTable(format, recordType,
-                recordType + " · Change-log report (" + dFrom + " → " + dTo + ")",
-                cols, stringRows);
+                words(recordType) + " log (" + DAY.format(dFrom) + " to " + DAY.format(dTo) + ")",
+                cols.stream().map(LogCol::label).toList(),
+                rows.stream().map(r -> Arrays.stream(r).map(QmsReportExportService::cell).toList()).toList());
+    }
+
+    /** One column of the log; {@code main} columns are the ones a printed page has room for. */
+    private record LogCol(String label, String sql, boolean main) {}
+
+    private static LogCol main(String label, String sql) { return new LogCol(label, sql, true); }
+    private static LogCol more(String label, String sql) { return new LogCol(label, sql, false); }
+
+    /** The columns of a log: what happened, where, who, and how it ended. Codes and row ids stay out. */
+    private static List<LogCol> logColumns(String type) {
+        List<LogCol> c = new ArrayList<>(List.of(
+                main("Number", "r.record_number"), main("Raised on", "CAST(r.created_at AS DATE)"), main("Title", "r.title"),
+                more("Description", "r.description"), main("Department", "r.department"), main("Raised by", person("raised_by"))));
+        switch (type) {
+            case "CAPA" -> c.addAll(List.of(more("Source", "r.source"), more("Source record", "r.parent_record_number"), more("Type", "r.capa_type"),
+                    more("Product", "r.product_name"), more("Batch", "r.batch_number"), more("Root cause", "COALESCE(r.root_cause_narrative, r.root_cause)"),
+                    more("Corrective action", "r.corrective_action"), more("Preventive action", "r.preventive_action"),
+                    more("Effective", "CASE WHEN r.is_effective THEN 'Yes' WHEN r.is_effective = FALSE THEN 'No' END")));
+            case "DEVIATION" -> c.addAll(List.of(more("Type", "r.deviation_type"), more("Observed on", "r.observation_date"),
+                    more("Batch", "COALESCE(r.batch_number, r.product_batch)"), more("Process area", "r.process_area"), more("Impact", "r.impact_assessment"),
+                    more("Root cause", "r.root_cause"), more("Corrective action", "r.corrective_action"), more("CAPA", "COALESCE(r.linked_capa_number, r.capa_reference)")));
+            case "INCIDENT" -> c.addAll(List.of(more("Type", "r.incident_type"), more("Location", "r.location"), more("Happened on", "r.occurrence_date"),
+                    more("Immediate action", "r.immediate_action"), more("Investigation", "r.investigation_details"), more("Root cause", "r.root_cause"),
+                    more("Corrective action", "r.corrective_action"), more("CAPA", "COALESCE(r.linked_capa_number, r.capa_reference)"),
+                    more("Deviation", "r.spawned_deviation_number")));
+            case "MARKET_COMPLAINT" -> c.addAll(List.of(main("Customer", "r.customer_name"), more("Country", "r.customer_country"),
+                    more("Received on", "r.received_date"), main("Product", "r.product_name"), main("Batch", "r.batch_number"),
+                    more("Complaint type", "r.complaint_category"), more("Investigation", "r.investigation_findings"), more("Root cause", "r.root_cause"),
+                    more("Corrective action", "r.corrective_action"), more("Reply to customer", "r.customer_response"), more("CAPA", "r.capa_reference")));
+            default -> c.addAll(List.of(more("Type", "COALESCE(r.change_category, r.change_type)"), more("Reason", "r.change_reason"),
+                    more("Product or material", "r.product_material"), more("Risk assessment", "r.risk_assessment"),
+                    more("Implementation plan", "r.implementation_plan"), more("Implemented on", "r.implementation_date"), more("CAPA", "r.linked_capa_number")));
+        }
+        c.addAll(List.of(main("Category", "r.category"), more("Priority", "r.priority"), main("Status", "r.status"), more("Assigned to", person("assigned_to")),
+                main("Target date", "r.target_completion_date"), main("Closed on", "r.closed_date"), more("Approved by", person("approved_by"))));
+        return c;
+    }
+
+    /** The full name of the person behind {@code <what>_id}, or the name kept on the record. */
+    private static String person(String what) {
+        return "COALESCE((SELECT NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), '') FROM users u WHERE u.id = r." + what + "_id), r." + what + "_name)";
+    }
+
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final java.util.regex.Pattern CODE = java.util.regex.Pattern.compile("[A-Z][A-Z0-9]*(_[A-Z0-9]+)+|[A-Z]{5,}");
+
+    /** A value as people read it: dates by day, codes as words, formatted texts without their markup. */
+    private static String cell(Object o) {
+        if (o == null) return "";
+        if (o instanceof java.sql.Date d) return DAY.format(d.toLocalDate());
+        if (o instanceof LocalDate d) return DAY.format(d);
+        String s = o.toString();
+        if (s.indexOf('<') >= 0 || s.indexOf('&') >= 0) s = com.qms.common.util.HtmlSanitizer.toPlainText(s);
+        if (CODE.matcher(s).matches()) s = words(s);
+        s = s.strip();
+        return s.length() > 32_000 ? s.substring(0, 32_000) + "…" : s;   // a sheet cell holds no more
+    }
+
+    private static String words(String code) {
+        String s = code.replace('_', ' ').toLowerCase();
+        s = Character.toUpperCase(s.charAt(0)) + s.substring(1);
+        return s.replaceAll("(?i)\\bcapa\\b", "CAPA").replaceAll("\\bqa\\b", "QA").replaceAll("\\bhod\\b", "HOD").replaceAll("\\bra\\b", "RA");
     }
 
     /**
@@ -356,13 +403,6 @@ public class QmsReportExportService {
     }
 
     private static String str(Object o)       { return o == null ? "" : String.valueOf(o); }
-    private static String trim(String s, int n) { return s == null || s.length() <= n ? s : s.substring(0, n) + "…"; }
-    private static String fmtTs(Object o) {
-        if (o == null) return "";
-        if (o instanceof java.sql.Timestamp ts) return ts.toLocalDateTime().format(TS_SHORT);
-        if (o instanceof java.time.LocalDateTime ld) return ld.format(TS_SHORT);
-        return String.valueOf(o);
-    }
     private String csvQuote(String v) {
         if (v == null) return "";
         if (v.indexOf(',') < 0 && v.indexOf('"') < 0 && v.indexOf('\n') < 0) return v;

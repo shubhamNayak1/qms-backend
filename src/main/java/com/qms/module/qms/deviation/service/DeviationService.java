@@ -48,6 +48,7 @@ public class DeviationService {
     private static final String TABLE = "qms_deviation";
 
     private final DeviationRepository    deviationRepository;
+    private final com.qms.module.qms.incident.repository.IncidentRepository incidentRepository;
     private final CapaService            capaService;
     private final QmsWorkflowEngine      workflowEngine;
     private final EsignatureService      esignatureService;
@@ -81,7 +82,10 @@ public class DeviationService {
     }
 
     public DeviationResponse getById(Long id) {
-        return toResponse(findById(id));
+        DeviationResponse r = toResponse(findById(id));
+        if (r.getParentIncidentId() != null)
+            incidentRepository.findById(r.getParentIncidentId()).ifPresent(i -> r.setParentIncidentNumber(i.getRecordNumber() + " — " + i.getTitle()));
+        return r;
     }
 
     @Audited(action = AuditAction.CREATE, module = AuditModule.DEVIATION, entityType = "Deviation", description = "Deviation record created")
@@ -292,7 +296,10 @@ public class DeviationService {
         if (req.getDeviationType()           != null) d.setDeviationType(req.getDeviationType());
         if (req.getShift()                   != null) d.setShift(req.getShift());
         if (req.getModeOfIntimation()        != null) d.setModeOfIntimation(req.getModeOfIntimation());
-        if (req.getObservationDate()         != null) {
+        // Saving a draft again later must not fail on a date that was fine when it was entered.
+        if (req.getObservationDate() != null
+                && !req.getObservationDate().withSecond(0).withNano(0).equals(d.getObservationDate() == null ? null
+                        : d.getObservationDate().withSecond(0).withNano(0))) {
             validateObservationDate(req.getObservationDate());
             d.setObservationDate(req.getObservationDate());
         }

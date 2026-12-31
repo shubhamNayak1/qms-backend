@@ -40,7 +40,9 @@ public final class StageFormFields {
     private static final Map<QmsRecordType, Map<QmsStatus, List<FormField>>> FORMS = Map.of(
         QmsRecordType.CAPA, Map.of(
             DRAFT, List.of(must("title", "Title"), fixed("priority", "Priority"), fixed("capaType", "CAPA Type"),
-                fixed("source", "Source"), fixed("description", "Description")),
+                fixed("source", "Source"),
+                fixed("referenceDocumentNo", "Reference Document No."), fixed("productName", "Product Name"), fixed("batchNumber", "Batch Number"),
+                fixed("description", "Description")),
             PENDING_HOD, List.of(
                 must("correctiveAction", "Initial Remedial Action"),
                 must("preventiveAction", "Preventive Action"),
@@ -61,6 +63,8 @@ public final class StageFormFields {
             DRAFT, List.of(must("title", "Title"), fixed("priority", "Priority"), fixed("deviationType", "Deviation Type"),
                 fixed("productBatch", "Product / Batch"), fixed("batchNumber", "Batch No."), fixed("arNumber", "AR No."),
                 fixed("equipmentNo", "Equipment No."), fixed("documentNo", "Document / SOP No."), fixed("processArea", "Process Area"),
+                fixed("parentIncidentId", "Parent Incident"), fixed("shift", "Shift"), fixed("modeOfIntimation", "Mode of Intimation"), fixed("observationDate", "Observation Date / Time"),
+                fixed("dueDate", "Due Date"), fixed("qualitySystemCode", "Impact — Quality System"), fixed("impactSubtypeCode", "Impact Subtype"), fixed("category", "Category (severity)"),
                 fixed("description", "Description")),
             PENDING_HOD, List.of(
                 must("riskAssessment", "Risk Assessment"),
@@ -83,10 +87,14 @@ public final class StageFormFields {
                 optional("investigationPhase", "Investigation phase"),
                 optional("investigationTechniqueCode", "Investigation technique"),
                 optional("impactedBatches", "Impacted batches"),
-                must("investigationSummary", "Investigation Summary"))),
+                must("investigationSummary", "Investigation Summary"),
+                must("verificationActionTaken", "Action Taken / Documents Closed"),
+                must("verificationEffectiveOn", "Effective / Implemented On"),
+                optional("verificationOtherComments", "Other Comments"))),
         QmsRecordType.INCIDENT, Map.of(
             DRAFT, List.of(must("title", "Title"), fixed("priority", "Priority"), fixed("incidentSubType", "Sub-Type"),
                 fixed("incidentType", "Incident Type"), fixed("severity", "Severity"), fixed("location", "Location"),
+                fixed("occurrenceDate", "Occurrence Date"), fixed("reportedBy", "Reported By"), fixed("immediateAction", "Immediate Action Taken"),
                 fixed("description", "Description")),
             PENDING_HOD, List.of(
                 optional("incidentSubType", "Sub-Type"),
@@ -101,10 +109,14 @@ public final class StageFormFields {
                 toggle("siteHeadRequired", "Site Head Required"),
                 optional("abnormalityRemedialAction", "Abnormality in Proposed Remedial Action")),
             PENDING_SITE_HEAD, List.of(optional("comments", "Comments / Concurrence")),
-            PENDING_VERIFICATION, List.of(must("verificationNarrative", "Verification Narrative"))),
+            PENDING_VERIFICATION, List.of(must("verificationNarrative", "Verification Narrative"),
+                must("verificationActionTaken", "Action Taken / Documents Closed"),
+                must("verificationEffectiveOn", "Effective / Implemented On"),
+                optional("verificationOtherComments", "Other Comments"))),
         QmsRecordType.MARKET_COMPLAINT, Map.of(
             DRAFT, List.of(must("title", "Title"), fixed("priority", "Priority"), fixed("customerName", "Customer Name"),
                 fixed("productName", "Product / Material"), fixed("batchNumber", "Batch Number"),
+                fixed("receivedDate", "Received Date"), fixed("customerCountry", "Country"),
                 fixed("description", "Complaint Description")),
             PENDING_INVESTIGATION, List.of(
                 must("impactAssessment", "Impact Assessment"),
@@ -117,7 +129,9 @@ public final class StageFormFields {
                 must("resolutionDetails", "Resolution Details"))),
         QmsRecordType.CHANGE_CONTROL, Map.of(
             DRAFT, List.of(must("title", "Title"), fixed("changeType", "Change Type"),
-                fixed("productMaterial", "Product / Material"), fixed("changeReason", "Reason for Change")),
+                fixed("productMaterial", "Product / Material"),
+                fixed("ccSubtypeCode", "Quality System Subtype"), fixed("applicableMarkets", "Applicable Markets"),
+                fixed("changeReason", "Reason for Change")),
             PENDING_HOD, List.of(
                 toggle("impactOnQualification", "Impact on Qualification"),
                 toggle("impactOnDocumentation", "Impact on Documentation"),

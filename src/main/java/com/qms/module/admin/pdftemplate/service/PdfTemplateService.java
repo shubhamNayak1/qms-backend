@@ -244,6 +244,12 @@ public class PdfTemplateService {
     @Transactional(readOnly = true)
     public String sharedLogo() { return repo.findByModuleAndIsDeletedFalse("COMMON").map(PdfTemplate::getLogoData).filter(d -> !d.isBlank()).orElse(null); }
 
+    /** The company logo as a picture for a PDF, or null. */
+    public Image sharedLogoImage() {
+        String data = sharedLogo();
+        return data == null ? null : logoOf(data);
+    }
+
     public String companyName() { return tenantBranding.companyName(); }
 
     private PdfTemplateDecorator decoratorFor(PdfTemplate tpl, String area, String title, String record) {

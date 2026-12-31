@@ -4,8 +4,13 @@ import com.qms.module.notification.entity.InAppNotification;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,11 +19,17 @@ public interface InAppNotificationRepository extends JpaRepository<InAppNotifica
 
     Optional<InAppNotification> findByIdAndIsDeletedFalse(Long id);
 
-    Page<InAppNotification>     findAllByRecipientUserIdAndIsDeletedFalseOrderByCreatedAtDesc(
-            Long recipientUserId, Pageable pageable);
+    Page<InAppNotification>     findAllByRecipientUserIdAndRecordTypeInAndIsDeletedFalseOrderByCreatedAtDesc(
+            Long recipientUserId, Collection<String> recordTypes, Pageable pageable);
 
-    List<InAppNotification>     findTop50ByRecipientUserIdAndReadAtIsNullAndIsDeletedFalseOrderByCreatedAtDesc(
-            Long recipientUserId);
+    List<InAppNotification>     findTop50ByRecipientUserIdAndRecordTypeInAndReadAtIsNullAndIsDeletedFalseOrderByCreatedAtDesc(
+            Long recipientUserId, Collection<String> recordTypes);
 
-    long countByRecipientUserIdAndReadAtIsNullAndIsDeletedFalse(Long recipientUserId);
+    @Modifying
+    @Query("""
+            UPDATE InAppNotification n SET n.readAt = :now
+             WHERE n.recipientUserId = :user AND n.recordType IN :types AND n.readAt IS NULL AND n.isDeleted = false""")
+    int markAllRead(@Param("user") Long user, @Param("types") Collection<String> types, @Param("now") LocalDateTime now);
+
+    long countByRecipientUserIdAndRecordTypeInAndReadAtIsNullAndIsDeletedFalse(Long recipientUserId, Collection<String> recordTypes);
 }

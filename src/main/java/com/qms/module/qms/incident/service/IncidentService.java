@@ -138,6 +138,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse submit(Long id, String comment) {
         Incident i = findById(id);
+        requireRaiserFields(i);
         workflowEngine.submit(i, comment);
         return toResponse(incidentRepository.save(i));
     }
@@ -331,7 +332,17 @@ public class IncidentService {
                 .orElseThrow(() -> AppException.notFound("Incident", id));
     }
 
+    /** The fields marked with a star on the form; a draft or an imported row may still lack them. */
+    private static void requireRaiserFields(Incident i) {
+        if (i.getDepartmentId() == null && (i.getDepartment() == null || i.getDepartment().isBlank()))
+            throw AppException.badRequest("Department is required.");
+        if (i.getLocation() == null || i.getLocation().isBlank())
+            throw AppException.badRequest("Location is required.");
+    }
+
     private void applyFields(IncidentRequest req, Incident i) {
+        if (req.getOccurrenceDate() != null && req.getOccurrenceDate().isAfter(java.time.LocalDate.now()))
+            throw AppException.badRequest("Occurrence Date cannot be in the future.");
         if (req.getIncidentType()             != null) i.setIncidentType(req.getIncidentType());
         if (req.getSeverity()                 != null) i.setSeverity(req.getSeverity());
         if (req.getLocation()                 != null) i.setLocation(req.getLocation());

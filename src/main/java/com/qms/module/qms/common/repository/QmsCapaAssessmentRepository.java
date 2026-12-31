@@ -22,7 +22,6 @@ public interface QmsCapaAssessmentRepository
      * How many rows have a final state OTHER than ACCEPTED. Used by the
      * service to decide whether the CAPA can move to EFFECTIVENESS_VERIFIED.
      */
-    long countByCapaIdAndReviewStatusNotAndIsDeletedFalse(Long capaId, String reviewStatus);
 
     /** Rows still waiting for the responsible dept to fill. */
     long countByCapaIdAndStatusAndIsDeletedFalse(Long capaId, String status);

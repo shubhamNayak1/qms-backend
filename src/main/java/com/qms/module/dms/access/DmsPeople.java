@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.qms.module.user.delegation.entity.UserDelegation;
 import com.qms.module.user.delegation.repository.UserDelegationRepository;
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -48,7 +47,7 @@ public class DmsPeople {
     public Set<Long> actingFor(Long me) {
         if (me == null) return Set.of();
         Set<Long> all = new LinkedHashSet<>(List.of(me));
-        delegations.findAllByDelegateIdAndIsDeletedFalseOrderByStartAtDesc(me).stream().filter(DmsPeople::coversApprovals)
+        delegations.findAllByDelegateIdAndIsDeletedFalseOrderByStartAtDesc(me).stream().filter(UserDelegation::coversApprovalsNow)
                 .map(UserDelegation::getGrantorId).forEach(all::add);
         return all;
     }
@@ -57,18 +56,10 @@ public class DmsPeople {
     public Set<Long> withStandIns(Collection<Long> ids) {
         Set<Long> all = new LinkedHashSet<>(ids);
         for (Long id : ids) {
-            delegations.findAllByGrantorIdAndIsDeletedFalseOrderByStartAtDesc(id).stream().filter(DmsPeople::coversApprovals)
+            delegations.findAllByGrantorIdAndIsDeletedFalseOrderByStartAtDesc(id).stream().filter(UserDelegation::coversApprovalsNow)
                     .map(UserDelegation::getDelegateId).forEach(all::add);
         }
         return all;
-    }
-
-    // By the clock rather than the status, which a scheduler updates a little later.
-    private static boolean coversApprovals(UserDelegation d) {
-        LocalDateTime now = LocalDateTime.now();
-        return d.getScope() != UserDelegation.Scope.TASKS
-                && (d.getStatus() == UserDelegation.Status.ACTIVE || d.getStatus() == UserDelegation.Status.SCHEDULED)
-                && !d.getStartAt().isAfter(now) && d.getEndAt().isAfter(now);
     }
 
     public static String nameOf(User u) {
