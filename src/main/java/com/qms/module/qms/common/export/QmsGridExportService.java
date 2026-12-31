@@ -1,5 +1,6 @@
 package com.qms.module.qms.common.export;
 
+import com.qms.common.util.PdfDoc;
 import com.qms.common.exception.AppException;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.user.entity.User;
@@ -110,7 +111,7 @@ public class QmsGridExportService {
 
     private byte[] toPdf(String recordType, List<List<String>> rows) {
         try (ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4.rotate(), 36, 36, 64, 44);
+            Document doc = new PdfDoc(PageSize.A4.rotate(), 36, 36, 64, 44);
             PdfWriter writer = PdfWriter.getInstance(doc, buf);
             writer.setPageEvent(pdfTemplateService.decorator(recordType, recordType + " · grid export", null));
             doc.open();

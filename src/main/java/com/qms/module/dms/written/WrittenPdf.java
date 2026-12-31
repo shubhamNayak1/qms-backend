@@ -1,13 +1,14 @@
 package com.qms.module.dms.written;
 
+import com.qms.common.util.PdfDoc;
 import com.lowagie.text.*;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import com.qms.common.exception.AppException;
 import com.qms.module.dms.design.PageDesign;
-import com.qms.module.dms.design.PdfText;
-import com.qms.module.dms.design.PdfText.Look;
+import com.qms.common.util.PdfText;
+import com.qms.common.util.PdfText.Look;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
@@ -40,7 +41,7 @@ final class WrittenPdf {
                     + ". Replace them, or upload the document as a file.");
         }
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document pdf = new Document(PageSize.A4, SIDE, SIDE, PageDesign.HEAD + PageDesign.TOP_STAMP + 4, PageDesign.FOOT + 8);
+            Document pdf = new PdfDoc(PageSize.A4, SIDE, SIDE, PageDesign.HEAD + PageDesign.TOP_STAMP + 4, PageDesign.FOOT + 8);
             PdfWriter writer = PdfWriter.getInstance(pdf, out);
             pdf.addTitle(title);
             pdf.open();

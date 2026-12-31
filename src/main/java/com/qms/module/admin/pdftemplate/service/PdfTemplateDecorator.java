@@ -1,5 +1,6 @@
 package com.qms.module.admin.pdftemplate.service;
 
+import com.qms.common.util.PdfText;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.Image;
@@ -198,17 +199,15 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
                     // Fit the text: ~75% of the page width when flat, of the shorter side × 1.1 when diagonal.
                     float pw = doc.getPageSize().getWidth(), ph = doc.getPageSize().getHeight();
                     float room = angle == 0 ? pw * 0.75f : Math.min(pw, ph) * 1.1f;
-                    float size = Math.max(14, Math.min(72, room / Math.max(1f, bold.getWidthPoint(t, 1f))));
-                    cb.setFontAndSize(bold, size);
-                    cb.showTextAligned(Element.ALIGN_CENTER, t, cx, cy, angle);
+                    float size = Math.max(14, Math.min(72, room / Math.max(1f, PdfText.width(bold, 1f, t))));
+                    PdfText.show(cb, bold, size, new Color(150, 150, 150), Element.ALIGN_CENTER, t, cx, cy, angle);
                     cb.endText();
                 }
             }
             default -> {   // USER_STAMP: who printed it and when (ALCOA+ traceability)
                 cb.beginText();
                 cb.setColorFill(new Color(170, 170, 170));
-                cb.setFontAndSize(bold, 40);
-                cb.showTextAligned(Element.ALIGN_CENTER, viewer, cx, cy + 24, angle);
+                PdfText.show(cb, bold, 40, new Color(170, 170, 170), Element.ALIGN_CENTER, viewer, cx, cy + 24, angle);
                 cb.setFontAndSize(bold, 20);
                 cb.showTextAligned(Element.ALIGN_CENTER, stampTime, cx, cy - 20, angle);
                 cb.endText();
@@ -264,19 +263,17 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
             default -> x;
         };
         cb.beginText();
-        cb.setFontAndSize(font, fs);
-        cb.setColorFill(new Color(90, 90, 90));
-        cb.setTextMatrix(x0, y);
-        cb.showText(before);
+        PdfText.show(cb, font, fs, new Color(90, 90, 90), Element.ALIGN_LEFT, before, x0, y, 0);
         cb.endText();
         if (withTotal) {
-            float tx = x0 + font.getWidthPoint(before, fs);
+            float tx = x0 + PdfText.width(font, fs, before);
             cb.saveState();
             cb.addTemplate(total, fs / 7.5f, 0, 0, fs / 7.5f, tx, y - 1.5f);
             cb.restoreState();
             if (!pageAfter.isEmpty()) {
                 cb.beginText();
                 cb.setFontAndSize(font, fs);
+                cb.setColorFill(new Color(90, 90, 90));
                 cb.setTextMatrix(tx + font.getWidthPoint("000", fs), y);
                 cb.showText(pageAfter);
                 cb.endText();
@@ -285,7 +282,7 @@ public class PdfTemplateDecorator extends PdfPageEventHelper {
     }
 
     private static float measure(BaseFont f, float size, String txt, String pb, String pa, boolean withTotal) {
-        return f.getWidthPoint(txt + pb + pa, size) + (withTotal ? f.getWidthPoint("000", size) : 0);
+        return PdfText.width(f, size, txt + pb + pa) + (withTotal ? f.getWidthPoint("000", size) : 0);
     }
 
     private void rule(PdfContentByte cb, float x1, float x2, float y) {

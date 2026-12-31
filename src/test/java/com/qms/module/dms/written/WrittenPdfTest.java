@@ -34,8 +34,8 @@ class WrittenPdfTest {
 
     @Test
     void signsWithoutAFontAreRefusedInsteadOfLeftOut() {
-        assertThatCode(() -> WrittenPdf.make("T", List.of(new Section("S", "<p>pH ≥ 6,5 → α ≤ 5 µm, H₂O ✔ ☐ “ok” – €</p>")))).doesNotThrowAnyException();
-        assertThatThrownBy(() -> WrittenPdf.make("T", List.of(new Section("S", "<p>नमस्ते</p>")))).hasMessageContaining("can't be shown");
+        assertThatCode(() -> WrittenPdf.make("T", List.of(new Section("S", "<p>pH ≥ 6,5 → α ≤ 5 µm, H₂O ✔ ☐ “ok” – € नमस्ते ₹</p>")))).doesNotThrowAnyException();
+        assertThatThrownBy(() -> WrittenPdf.make("T", List.of(new Section("S", "<p>你好</p>")))).hasMessageContaining("can't be shown");
     }
 
     @Test

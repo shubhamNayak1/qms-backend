@@ -94,8 +94,8 @@ public class ProgramRequest {
 
     /** Phase 4 Stage 8C (TM-33) — months between auto-scheduled refresher
      *  enrollments. Null = no refresher. 6 = half-yearly, 12 = yearly. */
-    @Min(1) @Max(60)
-    @Schema(description = "Auto-refresher window in months; null = no refresher. 6 or 12 are typical.")
+    @Min(0) @Max(60)
+    @Schema(description = "Auto-refresher window in months; null or 0 = no refresher. 6 or 12 are typical.")
     private Integer refresherIntervalMonths;
 
     @Min(1) @Max(365)

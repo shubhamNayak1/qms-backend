@@ -46,6 +46,10 @@ public class SystemInfoController {
     @Value("${build.version:dev}")
     private String buildVersion;
 
+    /** Mails go out only when a mail server is set; without one messages stay in the application. */
+    @Value("${qms.email.smtp.host:}")
+    private String mailHost;
+
     @GetMapping("/info")
     @Operation(summary = "Build + schema metadata — used by the Admin Version tab")
     public Map<String, Object> info() {
@@ -58,6 +62,7 @@ public class SystemInfoController {
         out.put("products",      products.active());
         out.put("schemaVersion", latestSchemaVersion());
         out.put("database",      databaseLabel());
+        out.put("mail",          !mailHost.isBlank());
         return out;
     }
 

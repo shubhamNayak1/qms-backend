@@ -1,5 +1,6 @@
 package com.qms.module.dms.design;
 
+import com.qms.common.util.PdfText;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.*;

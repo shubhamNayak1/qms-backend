@@ -1,5 +1,6 @@
 package com.qms.module.lms.service;
 
+import com.qms.common.util.PdfDoc;
 import com.lowagie.text.*;
 import com.lowagie.text.Font;
 import com.lowagie.text.Image;
@@ -26,7 +27,7 @@ final class CertificatePdf {
         Enrollment e = c.getEnrollment();
         TrainingProgram p = e == null ? null : e.getProgram();
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4.rotate(), 72, 72, 58, 50);
+            Document doc = new PdfDoc(PageSize.A4.rotate(), 72, 72, 58, 50);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             doc.open();
             doc.addTitle("Training certificate " + c.getCertificateNumber());

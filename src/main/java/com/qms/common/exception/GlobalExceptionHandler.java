@@ -119,6 +119,14 @@ public class GlobalExceptionHandler {
         return ApiResponse.error(HttpStatus.BAD_REQUEST, "The change does not fit the data it belongs to, so it was not saved.");
     }
 
+    /** A check that ran while the change was being written, e.g. a text that is too long. */
+    @ExceptionHandler(org.springframework.transaction.TransactionSystemException.class)
+    public ResponseEntity<ApiResponse<Object>> handleCommit(
+            org.springframework.transaction.TransactionSystemException ex, HttpServletRequest req) {
+        for (Throwable t = ex; t != null; t = t.getCause()) if (t instanceof AppException app) return handleApp(app, req);
+        return handleGeneric(ex, req);
+    }
+
     private static final Pattern NULL_COLUMN = Pattern.compile("null value in column \"([^\"]+)\"");
 
     /** No endpoint at this path for any method: 404, not 500 (a DELETE gets the no-delete message). */
@@ -136,7 +144,7 @@ public class GlobalExceptionHandler {
         for (FieldError fe : ex.getBindingResult().getFieldErrors()) {
             errors.putIfAbsent(fe.getField(), fe.getDefaultMessage());
         }
-        return ApiResponse.error(HttpStatus.BAD_REQUEST, "Validation failed", errors);
+        return ApiResponse.error(HttpStatus.BAD_REQUEST, inWords(errors), errors);
     }
 
     // Triggered by @Min/@Max/@NotBlank etc. on @RequestParam / @PathVariable (@Validated controllers)
@@ -149,7 +157,33 @@ public class GlobalExceptionHandler {
             String paramName = field.contains(".") ? field.substring(field.lastIndexOf('.') + 1) : field;
             errors.putIfAbsent(paramName, cv.getMessage());
         });
-        return ApiResponse.error(HttpStatus.BAD_REQUEST, "Invalid request parameters", errors);
+        return ApiResponse.error(HttpStatus.BAD_REQUEST, inWords(errors), errors);
+    }
+
+    /** "Not saved. Title: at most 255 characters. Due date: must not be empty." */
+    static String inWords(Map<String, String> errors) {
+        if (errors.isEmpty()) return "Not saved. Please check what you entered.";
+        StringBuilder out = new StringBuilder("Please correct:");
+        errors.forEach((field, why) -> {
+            // "steps[0].dueDate" is the due date of step 1; the id at the end of "departmentId" says nothing to a person
+            StringBuilder name = new StringBuilder();
+            for (String part : field.split("\\.")) {
+                Matcher m = Pattern.compile("(\\w+)(?:\\[(\\d+)])?").matcher(part);
+                if (!m.matches()) { name.append(name.isEmpty() ? "" : ", ").append(part); continue; }
+                String words = m.group(1).replaceAll("(?<=[a-z])Ids?$", "").replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(java.util.Locale.ROOT);
+                name.append(name.isEmpty() ? "" : ", ").append(words);
+                if (m.group(2) != null) name.append(' ').append(Integer.parseInt(m.group(2)) + 1);
+            }
+            String label = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+            String reason = why == null ? "is not valid" : why
+                    .replaceFirst("^size must be between 0 and (\\d+)$", "at most $1 characters")
+                    .replaceFirst("^size must be between 1 and (\\d+)$", "1 to $1 characters")
+                    .replaceFirst("^must not be (blank|null|empty)$", "must be filled in");
+            // A message that is a sentence of its own needs no name in front of it.
+            boolean sentence = Character.isUpperCase(reason.charAt(0));
+            out.append(' ').append(sentence ? reason : label + ": " + reason).append(reason.endsWith(".") ? "" : ".");
+        });
+        return out.toString();
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

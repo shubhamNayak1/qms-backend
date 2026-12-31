@@ -1,5 +1,6 @@
 package com.qms.module.reports.mgmtreview.service;
 
+import com.qms.common.util.PdfDoc;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
@@ -41,7 +42,7 @@ public final class ManagementReviewPdf {
     public static byte[] render(String title, LocalDate from, LocalDate to, Map<String, Object> kpis,
                                 com.lowagie.text.pdf.PdfPageEvent pageEvent) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 48, 48, 64, 48);
+            Document doc = new PdfDoc(PageSize.A4, 48, 48, 64, 48);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             if (pageEvent != null) writer.setPageEvent(pageEvent);
             doc.open();

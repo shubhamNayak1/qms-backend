@@ -10,7 +10,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update      # local dev only — auto-sync schema changes
+      ddl-auto: none        # Flyway owns the schema, in development too
     open-in-view: false
     properties:
       hibernate:

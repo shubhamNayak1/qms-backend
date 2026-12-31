@@ -1,5 +1,6 @@
 package com.qms.module.admin.pdftemplate.service;
 
+import com.qms.common.util.PdfDoc;
 import com.qms.common.product.Products;
 import com.lowagie.text.Chunk;
 import com.lowagie.text.Document;
@@ -321,7 +322,7 @@ public class PdfTemplateService {
         copy(settings, tpl);
         String title = areaLabel(area) + " — sample";
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 36, 36, 64, 48);
+            Document doc = new PdfDoc(PageSize.A4, 36, 36, 64, 48);
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             writer.setPageEvent(decoratorFor(tpl, area, title, DOCUMENTS.equals(area) ? "DOC-SOP-0001 v1.0" : "CAPA-2026-0001"));
             doc.open();
