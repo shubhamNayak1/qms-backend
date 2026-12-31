@@ -31,4 +31,6 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
             ORDER BY a.submittedAt ASC
             """)
     List<AssessmentAttempt> findPendingManualReview();
+
+    long countByEnrollment_Program_IdAndStatus(Long programId, com.qms.module.lms.enums.AssessmentStatus status);
 }

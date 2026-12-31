@@ -27,8 +27,9 @@ public class QmsInsightsController {
     @Operation(summary = "QMS trends and KPIs for the dashboard",
                description = "Site-wide for QA / RA / Site Head / admins, otherwise the user's department.")
     public ResponseEntity<ApiResponse<Map<String, Object>>> insights(
-            @RequestParam(required = false) String module) {
-        return ApiResponse.ok(service.insights(module));
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String department) {
+        return ApiResponse.ok(service.insights(module, department));
     }
 
     @GetMapping("/worklist")

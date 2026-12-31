@@ -35,6 +35,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -145,6 +146,8 @@ public class UserService {
                     "Employee ID '" + req.getEmployeeId() + "' is already in use.");
         }
 
+        requireRealJoiningDate(req.getJoiningDate());
+
         // Validate password against active policy
         passwordPolicyService.enforcePolicy(req.getPassword());
 
@@ -189,6 +192,13 @@ public class UserService {
         return enrich(userMapper.toUserResponse(saved));
     }
 
+    /** Catches slips such as the year 1800; "not in the future" is checked on the request. */
+    private static void requireRealJoiningDate(LocalDate day) {
+        if (day != null && day.getYear() < 1950) {
+            throw AppException.badRequest("Joining date looks wrong: the year cannot be before 1950.");
+        }
+    }
+
     @Audited(action = AuditAction.UPDATE, module = AuditModule.USER,
              entityType = "User", entityIdArgIndex = 0)
     @Transactional
@@ -211,7 +221,10 @@ public class UserService {
         if (req.getLastName()         != null) user.setLastName(req.getLastName());
         if (req.getInitials()         != null) user.setInitials(req.getInitials().toUpperCase());
         if (req.getPhone()            != null) user.setPhone(req.getPhone());
-        if (req.getJoiningDate()      != null) user.setJoiningDate(req.getJoiningDate());
+        if (req.getJoiningDate()      != null) {
+            requireRealJoiningDate(req.getJoiningDate());
+            user.setJoiningDate(req.getJoiningDate());
+        }
         if (req.getDepartment()       != null) user.setDepartment(req.getDepartment());
         if (req.getDepartmentId()     != null) user.setDepartmentId(req.getDepartmentId());
         if (req.getIsDeptReviewer()   != null) user.setIsDeptReviewer(req.getIsDeptReviewer());
@@ -291,6 +304,10 @@ public class UserService {
         }
         if (!req.getNewPassword().equals(req.getConfirmPassword())) {
             throw AppException.badRequest("New password and confirm password do not match.");
+        }
+
+        if (passwordEncoder.matches(req.getNewPassword(), user.getPasswordHash())) {
+            throw AppException.badRequest("The new password must be different from your current one.");
         }
 
         // Policy: complexity rules

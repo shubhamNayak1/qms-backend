@@ -42,6 +42,7 @@ public class TrainingProgramService {
     private final EnrollmentRepository       enrollmentRepository;
     private final TrainingSessionRepository  sessionRepository;
     private final TrainingAttendanceRepository attendanceRepository;
+    private final com.qms.module.lms.repository.AssessmentAttemptRepository attemptRepository;
     private final AuditValueSerializer       auditSerializer;
 
     // ── Queries ──────────────────────────────────────────────
@@ -126,9 +127,7 @@ public class TrainingProgramService {
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(p)))
                 .build());
-        if (p.getStatus() == ProgramStatus.ARCHIVED) {
-            throw AppException.badRequest("Archived programs cannot be edited");
-        }
+        p.requireEditable();
         if (!p.getCode().equals(req.getCode())
                 && programRepository.existsByCodeAndIsDeletedFalse(req.getCode())) {
             throw AppException.conflict("A program with code '" + req.getCode() + "' already exists");
@@ -160,7 +159,10 @@ public class TrainingProgramService {
         if (req.getCertificateValidityYears()   != null) p.setCertificateValidityYears(req.getCertificateValidityYears());
         if (req.getRefresherIntervalMonths()    != null) p.setRefresherIntervalMonths(req.getRefresherIntervalMonths());
         if (req.getCompletionDeadlineDays()     != null) p.setCompletionDeadlineDays(req.getCompletionDeadlineDays());
-        if (req.getPassScore()                  != null) p.setPassScore(req.getPassScore());
+        if (req.getPassScore()                  != null) {
+            p.setPassScore(req.getPassScore());
+            if (p.getAssessment() != null) p.getAssessment().setPassScore(req.getPassScore());   // one pass score, shown in two places
+        }
         if (req.getMaxAttempts()                != null) p.setMaxAttempts(req.getMaxAttempts());
         if (req.getOwnerId()                    != null) p.setOwnerId(req.getOwnerId());
         return toResponse(programRepository.save(p));
@@ -176,6 +178,7 @@ public class TrainingProgramService {
             throw AppException.badRequest("Only DRAFT or REJECTED programs can be submitted for review. Current: " + p.getStatus());
         }
         p.setStatus(ProgramStatus.UNDER_REVIEW);
+        p.setSubmittedBy(currentUsername());
         p.setRejectionReason(null);
         log.info("Training program {} raised for review by {}", p.getCode(), currentUsername());
         return toResponse(programRepository.save(p));
@@ -187,6 +190,9 @@ public class TrainingProgramService {
         TrainingProgram p = findById(id);
         if (p.getStatus() != ProgramStatus.UNDER_REVIEW) {
             throw AppException.badRequest("Only UNDER_REVIEW programs can be approved. Current: " + p.getStatus());
+        }
+        if (isOwnWork(p)) {
+            throw AppException.forbidden("You wrote or handed in this program, so somebody else must approve it.");
         }
         p.setStatus(ProgramStatus.APPROVED);
         log.info("Training program {} approved by {}", p.getCode(), currentUsername());
@@ -203,6 +209,24 @@ public class TrainingProgramService {
         p.setStatus(ProgramStatus.REJECTED);
         p.setRejectionReason(reason);
         log.info("Training program {} rejected by {}", p.getCode(), currentUsername());
+        return toResponse(programRepository.save(p));
+    }
+
+    /** Opens an approved program for changes. It must be reviewed and approved again; until then nobody can take its exam. */
+    @Audited(action = AuditAction.REOPEN, module = AuditModule.TRAINING, entityType = "TrainingProgram", entityIdArgIndex = 0)
+    @Transactional
+    public ProgramResponse revise(Long id, String reason) {
+        TrainingProgram p = findById(id);
+        if (reason == null || reason.isBlank()) throw AppException.badRequest("Say why the program is revised.");
+        if (p.getStatus() != ProgramStatus.APPROVED && p.getStatus() != ProgramStatus.PLANNED && p.getStatus() != ProgramStatus.ACTIVE) {
+            throw AppException.badRequest("Only an approved, planned or active program can be revised. Current: " + p.getStatus());
+        }
+        long toMark = attemptRepository.countByEnrollment_Program_IdAndStatus(id, com.qms.module.lms.enums.AssessmentStatus.PENDING_REVIEW);
+        if (toMark > 0) throw AppException.badRequest(toMark + " exam(s) of this program still have to be marked. Mark them first.");
+        p.setStatus(ProgramStatus.DRAFT);
+        p.setRejectionReason(null);
+        AuditContextHolder.set(AuditContext.builder().entityId(id)
+                .description("Training program " + p.getCode() + " opened for revision — reason: " + reason.trim()).build());
         return toResponse(programRepository.save(p));
     }
 
@@ -231,22 +255,6 @@ public class TrainingProgramService {
         }
         p.setStatus(ProgramStatus.ACTIVE);
         log.info("Training program {} activated", p.getCode());
-        return toResponse(programRepository.save(p));
-    }
-
-    /** Legacy publish — kept for backward compatibility. Equivalent to raiseForReview → approve → activate. */
-    @Audited(action = AuditAction.PUBLISH, module = AuditModule.TRAINING, entityType = "TrainingProgram", entityIdArgIndex = 0)
-    @Transactional
-    public ProgramResponse publish(Long id) {
-        TrainingProgram p = findById(id);
-        if (p.getStatus() != ProgramStatus.DRAFT) {
-            throw AppException.badRequest("Only DRAFT programs can be published. Current: " + p.getStatus());
-        }
-        if (p.getContents().isEmpty()) {
-            throw AppException.badRequest("Cannot publish a program with no content items");
-        }
-        p.setStatus(ProgramStatus.ACTIVE);
-        log.info("Training program published (legacy): {}", p.getCode());
         return toResponse(programRepository.save(p));
     }
 
@@ -283,9 +291,7 @@ public class TrainingProgramService {
                                        String dmsDocVersion, String inlineContent,
                                        Integer durationMinutes, Boolean required) {
         TrainingProgram p = findById(programId);
-        if (p.isTerminal()) {
-            throw AppException.badRequest("Cannot add content to a " + p.getStatus() + " program");
-        }
+        p.requireEditable();
         int nextOrder = p.getContents().size() + 1;
         ProgramContent item = ProgramContent.builder()
                 .program(p).contentType(type).title(title)
@@ -304,6 +310,7 @@ public class TrainingProgramService {
     @Transactional
     public ProgramResponse removeContent(Long programId, Long contentId) {
         TrainingProgram p = findById(programId);
+        p.requireEditable();
         p.getContents().removeIf(c -> c.getId().equals(contentId));
         for (int i = 0; i < p.getContents().size(); i++) {
             p.getContents().get(i).setDisplayOrder(i + 1);
@@ -317,6 +324,7 @@ public class TrainingProgramService {
     @Transactional
     public ProgramResponse linkDocument(Long programId, Long dmsDocumentId, Boolean triggerReview) {
         TrainingProgram p = findById(programId);
+        p.requireEditable();
         var doc = documentTraining.readable(dmsDocumentId);
         if (p.getDocumentLinks().stream().anyMatch(l -> l.getDmsDocNumber().equals(doc.getDocNumber()))) {
             throw AppException.conflict("Document " + doc.getDocNumber() + " is already linked to this program");
@@ -335,6 +343,7 @@ public class TrainingProgramService {
     @Transactional
     public ProgramResponse retrainOnNewVersion(Long programId, Long linkId, boolean on) {
         TrainingProgram p = findById(programId);
+        p.requireEditable();
         var link = p.getDocumentLinks().stream().filter(l -> l.getId().equals(linkId)).findFirst().orElseThrow(() -> AppException.notFound("Linked document", linkId));
         link.setTriggerReviewOnUpdate(on);
         AuditContextHolder.set(AuditContext.builder().entityId(programId)
@@ -368,6 +377,11 @@ public class TrainingProgramService {
     TrainingProgram findById(Long id) {
         return programRepository.findById(id)
                 .orElseThrow(() -> AppException.notFound("Training Program", id));
+    }
+
+    private boolean isOwnWork(TrainingProgram p) {
+        String me = currentUsername();
+        return me.equals(p.getCreatedByName()) || me.equals(p.getSubmittedBy());
     }
 
     private String currentUsername() {
@@ -440,6 +454,7 @@ public class TrainingProgramService {
                 .passScore(p.getPassScore()).maxAttempts(p.getMaxAttempts())
                 .rejectionReason(p.getRejectionReason())
                 .ownerName(p.getOwnerName())
+                .submittedBy(p.getSubmittedBy()).ownWork(isOwnWork(p))
                 .totalEnrollments(totalEnrollments).completedEnrollments(completed)
                 .complianceRate(rate).contents(contentSummaries).documentLinks(linkSummaries)
                 .sessions(sessionSummaries)

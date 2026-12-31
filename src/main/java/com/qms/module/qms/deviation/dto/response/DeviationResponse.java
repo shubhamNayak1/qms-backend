@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 @Setter
 public class DeviationResponse extends QmsBaseResponse {
     private Long          parentIncidentId;
+    private String        parentIncidentNumber;
     private String        deviationType;
     private String        shift;
     private String        modeOfIntimation;

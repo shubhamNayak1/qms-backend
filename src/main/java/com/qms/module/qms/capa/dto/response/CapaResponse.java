@@ -24,6 +24,8 @@ public class CapaResponse extends QmsBaseResponse {
     private String    correctiveAction;
     private String    interimControls;
     private String    tcdJustification;
+    /** The target date is further away than allowed without a written reason. */
+    private Boolean   tcdReasonNeeded;
     // Phase 4 Stage 7F — root-cause fields + re-categorisation audit trail.
     private String    rootCauseNarrative;
     private String    rootCauseCategory;

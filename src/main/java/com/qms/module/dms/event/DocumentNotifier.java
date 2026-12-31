@@ -10,7 +10,9 @@ import com.qms.module.dms.enums.ApprovalStep;
 import com.qms.module.dms.workflow.DocumentWorkflowService;
 import com.qms.module.dms.repository.DocumentDownloadLogRepository;
 import com.qms.module.dms.repository.DocumentRepository;
+import com.qms.module.notification.entity.InAppNotification;
 import com.qms.module.notification.service.EmailNotificationService;
+import com.qms.module.notification.service.InAppNotificationService;
 import com.qms.module.user.entity.User;
 import com.qms.module.dms.change.ChangeEvent;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +28,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Emails people about their documents after the change is saved. The bell lists
+ * Emails people about their documents after the change is saved, and keeps the message in the bell's history. The bell lists
  * the work that waits for someone by itself (DmsBellService).
  */
 @Slf4j
@@ -39,6 +41,7 @@ public class DocumentNotifier {
     private final DmsPeople                     people;
     private final com.qms.module.dms.reading.ReadingRepository readings;
     private final EmailNotificationService      emails;
+    private final InAppNotificationService      inApp;
 
     @Value("${qms.email.base-url:https://qms.baserastech.com}")
     private String baseUrl;
@@ -186,6 +189,8 @@ public class DocumentNotifier {
                     "headline", headline, "message", message, "documentNumber", doc.getDocNumber(),
                     "version", doc.getVersion(), "documentTitle", doc.getTitle(),
                     "note", e.note() == null || e.note().isBlank() ? "—" : e.note(), "deepLink", baseUrl + path));
+            inApp.enqueue(id, template, InAppNotification.Severity.INFO, InAppNotificationService.DOCUMENT, doc.getId(), doc.getDocNumber(),
+                    doc.getDocNumber() + " · " + headline, doc.getTitle() + ". " + message, path);
         }
     }
 }

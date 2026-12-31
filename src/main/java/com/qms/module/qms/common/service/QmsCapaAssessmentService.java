@@ -230,9 +230,9 @@ public class QmsCapaAssessmentService {
                                 capaId, "SUBMITTED");
         long rejected    = assessmentRepository.countByCapaIdAndStatusAndIsDeletedFalse(
                                 capaId, "REJECTED");
-        long unaccepted  = assessmentRepository
-                                .countByCapaIdAndReviewStatusNotAndIsDeletedFalse(
-                                        capaId, "ACCEPTED");
+        // Not "review status <> ACCEPTED": that leaves out cycles without a review yet.
+        long unaccepted  = total - assessmentRepository.countByCapaIdAndStatusAndIsDeletedFalse(
+                                capaId, "ACCEPTED");
 
         QmsStatus newStatus;
         String summary;

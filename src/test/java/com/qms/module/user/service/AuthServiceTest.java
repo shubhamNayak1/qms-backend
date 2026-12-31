@@ -48,6 +48,7 @@ class AuthServiceTest {
     @Mock private com.qms.module.security.ipwhitelist.service.IpWhitelistService ipWhitelistService;
 
     @Mock private UserSessionService sessions;
+    @Mock private com.qms.module.user.repository.PasswordPolicyRepository policies;
     @Mock private PasswordPolicyService passwordPolicyService;
     @Mock private com.qms.module.license.service.LicenseService licenseService;
     @InjectMocks
@@ -59,7 +60,7 @@ class AuthServiceTest {
     @BeforeEach
     void setUp() {
         // Inject @Value fields
-        LoginAttemptService attempts = new LoginAttemptService(userRepository);
+        LoginAttemptService attempts = new LoginAttemptService(userRepository, policies);
         ReflectionTestUtils.setField(attempts, "maxFailedAttempts", 5);
         ReflectionTestUtils.setField(attempts, "lockDurationMinutes", 30);
         ReflectionTestUtils.setField(authService, "loginAttempts", attempts);

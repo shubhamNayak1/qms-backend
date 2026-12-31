@@ -77,7 +77,10 @@ public class MarketComplaintService {
     }
 
     public MarketComplaintResponse getById(Long id) {
-        return toResponse(findById(id));
+        MarketComplaintResponse r = toResponse(findById(id));
+        if (r.getParentComplaintId() != null)
+            complaintRepository.findById(r.getParentComplaintId()).ifPresent(p -> r.setParentComplaintNumber(p.getRecordNumber()));
+        return r;
     }
 
     @Audited(action = AuditAction.CREATE, module = AuditModule.MARKET_COMPLAINT, entityType = "MarketComplaint", description = "MarketComplaint record created")
@@ -137,6 +140,7 @@ public class MarketComplaintService {
     @Transactional
     public MarketComplaintResponse submit(Long id, String comment) {
         MarketComplaint mc = findById(id);
+        requireRaiserFields(mc);
         workflowEngine.submit(mc, comment);
         return toResponse(complaintRepository.save(mc));
     }
@@ -232,7 +236,17 @@ public class MarketComplaintService {
                 .orElseThrow(() -> AppException.notFound("Market Complaint", id));
     }
 
+    /** The fields marked with a star on the form; a draft or an imported row may still lack them. */
+    private static void requireRaiserFields(MarketComplaint mc) {
+        if (mc.getDepartmentId() == null && (mc.getDepartment() == null || mc.getDepartment().isBlank()))
+            throw AppException.badRequest("Department is required.");
+        if (mc.getCustomerName() == null || mc.getCustomerName().isBlank())
+            throw AppException.badRequest("Customer / Vendor / Client Name is required.");
+    }
+
     private void applyFields(MarketComplaintRequest req, MarketComplaint mc) {
+        if (req.getReceivedDate() != null && req.getReceivedDate().isAfter(LocalDate.now()))
+            throw AppException.badRequest("Received Date cannot be in the future.");
         if (req.getComplaintOrigin()           != null) mc.setComplaintOrigin(req.getComplaintOrigin());
         if (req.getParentComplaintId()         != null) mc.setParentComplaintId(req.getParentComplaintId());
         if (req.getComplaintSubject()          != null) mc.setComplaintSubject(req.getComplaintSubject());

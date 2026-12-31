@@ -38,6 +38,7 @@ public class AuditScheduleService {
     private final AuditScheduleRepository repository;
     private final RecordNumberGenerator   recordNumberGenerator;
     private final UserRepository          userRepository;
+    private final com.qms.module.qmsaudit.repository.AuditFindingRepository findingRepository;
 
     // ── Create ────────────────────────────────────────────────
 
@@ -121,7 +122,8 @@ public class AuditScheduleService {
         }
         audit.setStatus(AuditScheduleStatus.COMPLETED);
         audit.setCompletedDate(LocalDate.now());
-        if (findings    != null) audit.setFindings(findings);
+        // Findings recorded one by one are counted; a typed number is only for audits without them.
+        if (findings != null && findingRepository.countByAuditId(id) == 0) audit.setFindings(findings);
         if (observations != null) audit.setObservations(observations);
         return toResponse(repository.save(audit));
     }

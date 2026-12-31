@@ -11,6 +11,8 @@ import com.qms.module.qms.common.access.QmsAccess;
 import com.qms.module.qms.common.repository.QmsDepartmentAttachmentRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentCommentRepository;
 import com.qms.module.qms.common.service.QmsRecordGuard;
+import com.qms.module.user.delegation.entity.UserDelegation;
+import com.qms.module.user.delegation.repository.UserDelegationRepository;
 import com.qms.module.user.entity.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +21,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,9 +36,10 @@ class RecordEditRightsTest {
 
     private final OrgSecurityService org = mock(OrgSecurityService.class);
     private final DepartmentRepository departments = mock(DepartmentRepository.class);
+    private final UserDelegationRepository delegations = mock(UserDelegationRepository.class);
     private final WorkflowRuleResolver rules = mock(WorkflowRuleResolver.class);
     private final QmsAccess access = new QmsAccess(org, departments,
-            mock(QmsDepartmentCommentRepository.class), mock(QmsDepartmentAttachmentRepository.class));
+            mock(QmsDepartmentCommentRepository.class), mock(QmsDepartmentAttachmentRepository.class), delegations);
     private final QmsWorkflowEngine engine = new QmsWorkflowEngine(new com.fasterxml.jackson.databind.ObjectMapper(),
             mock(QmsRecordGuard.class), access, null, null, null, null, null, rules, null, null);
 
@@ -100,6 +104,37 @@ class RecordEditRightsTest {
         cannotEdit(QmsStatus.DRAFT);
         capa.setDepartmentId(OTHER);
         cannotEdit(QmsStatus.PENDING_HOD);
+    }
+
+    @Test
+    void standingInForAnAbsentHeadOpensTheirDepartmentForThatTimeOnly() {
+        capa.setDepartmentId(OTHER);
+        Department away = new Department();
+        away.setId(OTHER);
+        when(departments.findAllByHodUserIdAndIsDeletedFalse(7L)).thenReturn(List.of(away));
+        UserDelegation cover = UserDelegation.builder().grantorId(7L).delegateId(9L)
+                .scope(UserDelegation.Scope.ALL).status(UserDelegation.Status.ACTIVE)
+                .startAt(LocalDateTime.now().minusHours(1)).endAt(LocalDateTime.now().plusHours(1)).build();
+        when(delegations.findAllByDelegateIdAndIsDeletedFalseOrderByStartAtDesc(9L)).thenReturn(List.of(cover));
+
+        cannotEdit(QmsStatus.PENDING_HOD); // their own permission is still needed
+        given("CAPA_DEPT_APPROVAL");
+        canEdit(QmsStatus.PENDING_HOD);
+        cover.setEndAt(LocalDateTime.now().minusMinutes(1));
+        cannotEdit(QmsStatus.PENDING_HOD);
+        cover.setEndAt(LocalDateTime.now().plusHours(1));
+        cover.setStatus(UserDelegation.Status.REVOKED);
+        cannotEdit(QmsStatus.PENDING_HOD);
+    }
+
+    @Test
+    void theRaiserMayCancelUntilThePeerReviewIsDone() {
+        given("CAPA_CREATE");
+        capa.setRaisedById(9L);
+        assertThat(canMove(QmsStatus.PENDING_REVIEW, QmsStatus.CANCELLED)).isTrue();
+        assertThat(canMove(QmsStatus.PENDING_HOD, QmsStatus.CANCELLED)).isFalse();
+        capa.setRaisedById(5L);
+        assertThat(canMove(QmsStatus.PENDING_REVIEW, QmsStatus.CANCELLED)).isFalse();
     }
 
     @Test

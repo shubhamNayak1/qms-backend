@@ -25,4 +25,6 @@ public interface TrainingAttendanceRepository extends JpaRepository<TrainingAtte
             WHERE a.session.id = :sessionId AND a.isPresent = true
             """)
     long countPresentBySession(@Param("sessionId") Long sessionId);
+
+    boolean existsByEnrollmentIdAndIsPresentTrue(Long enrollmentId);
 }

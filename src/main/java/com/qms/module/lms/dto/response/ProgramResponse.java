@@ -61,6 +61,9 @@ public class ProgramResponse {
 
     // ── Ownership ─────────────────────────────────────────────
     private String         ownerName;
+    private String         submittedBy;
+    /** The caller wrote or handed in this program, so somebody else must approve it. */
+    private boolean        ownWork;
 
     // ── Stats ─────────────────────────────────────────────────
     private long           totalEnrollments;

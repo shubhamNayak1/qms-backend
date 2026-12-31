@@ -12,8 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Phase 4 Stage 6B — QMS-workflow email dispatcher. Thin wrapper over
@@ -49,7 +51,9 @@ public class QmsRecordNotifier {
 
     /** Fired by QmsWorkflowEngine right after applyTransition. */
     public void fireStatusChange(QmsRecord record, QmsStatus previousStatus, String actor) {
-        if (record == null || record.getAssignedToId() == null) return;
+        if (record == null) return;
+        tellInApp(record, actor);
+        if (record.getAssignedToId() == null) return;
         try {
             Optional<User> assignee = users.findById(record.getAssignedToId());
             if (assignee.isEmpty()) return;
@@ -66,19 +70,29 @@ public class QmsRecordNotifier {
                     "newStatus",      newStatus,
                     "actor",          safe(actor),
                     "deepLink",       deepLink(record)));
-
-            // Phase 4 Stage 6C — also enqueue the bell-pop row.
-            inApp.enqueue(
-                    assignee.get().getId(),
-                    "RECORD_STATUS_CHANGED",
-                    com.qms.module.notification.entity.InAppNotification.Severity.INFO,
-                    rtName, record.getId(), record.getRecordNumber(),
-                    safe(record.getRecordNumber()) + " → " + newStatus,
-                    safe(record.getTitle()),
-                    deepLink(record));
         } catch (Exception ex) {
             log.warn("fireStatusChange({} #{}): {}",
                     record.getRecordType(), record.getRecordNumber(), ex.getMessage());
+        }
+    }
+
+    /** The bell's history: whoever raised the record and whoever it is assigned to, except the person who moved it. */
+    private void tellInApp(QmsRecord record, String actor) {
+        try {
+            Set<Long> to = new LinkedHashSet<>();
+            if (record.getRaisedById() != null) to.add(record.getRaisedById());
+            if (record.getAssignedToId() != null) to.add(record.getAssignedToId());
+            String status = record.getStatus() == null ? "" : record.getStatus().name();
+            for (Long id : to) {
+                User u = users.findById(id).orElse(null);
+                if (u == null || u.getUsername().equals(actor)) continue;
+                inApp.enqueue(id, "RECORD_STATUS_CHANGED",
+                        com.qms.module.notification.entity.InAppNotification.Severity.INFO,
+                        record.getRecordType() == null ? "" : record.getRecordType().name(), record.getId(), record.getRecordNumber(),
+                        safe(record.getRecordNumber()) + " → " + status, safe(record.getTitle()), deepLink(record));
+            }
+        } catch (Exception ex) {
+            log.warn("tellInApp({} #{}): {}", record.getRecordType(), record.getRecordNumber(), ex.getMessage());
         }
     }
 

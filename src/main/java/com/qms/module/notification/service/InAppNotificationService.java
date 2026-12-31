@@ -2,6 +2,7 @@ package com.qms.module.notification.service;
 
 import com.qms.common.product.Product;
 import com.qms.common.product.Products;
+import com.qms.common.enums.QmsRecordType;
 import com.qms.common.exception.AppException;
 import com.qms.module.notification.entity.InAppNotification;
 import com.qms.module.notification.entity.InAppNotification.Severity;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -71,26 +73,30 @@ public class InAppNotificationService {
 
     // ── Reads ──
 
-    /** Only quality records write these messages (see QmsRecordNotifier), so without QMS there are none to show. */
-    private boolean here() { return products.isOn(Product.QMS); }
+    /** The record type of a message about a document; every other type is a quality record. */
+    public static final String DOCUMENT = "DOCUMENT";
+
+    /** What the messages may be about: only the products that are on. */
+    private List<String> kinds() {
+        List<String> kinds = new ArrayList<>(List.of(QmsRecordType.AUDIT_SCHEDULE.name()));   // audits belong to every installation
+        if (products.isOn(Product.QMS)) for (QmsRecordType t : QmsRecordType.values()) kinds.add(t.name());
+        if (products.isOn(Product.DMS)) kinds.add(DOCUMENT);
+        return kinds;
+    }
 
     @Transactional(readOnly = true)
     public long myUnreadCount() {
-        if (!here()) return 0;
-        Long me = me();
-        return repo.countByRecipientUserIdAndReadAtIsNullAndIsDeletedFalse(me);
+        return repo.countByRecipientUserIdAndRecordTypeInAndReadAtIsNullAndIsDeletedFalse(me(), kinds());
     }
 
     @Transactional(readOnly = true)
     public List<InAppNotification> myUnread() {
-        if (!here()) return List.of();
-        return repo.findTop50ByRecipientUserIdAndReadAtIsNullAndIsDeletedFalseOrderByCreatedAtDesc(me());
+        return repo.findTop50ByRecipientUserIdAndRecordTypeInAndReadAtIsNullAndIsDeletedFalseOrderByCreatedAtDesc(me(), kinds());
     }
 
     @Transactional(readOnly = true)
     public Page<InAppNotification> myAll(Pageable pageable) {
-        if (!here()) return Page.empty(pageable);
-        return repo.findAllByRecipientUserIdAndIsDeletedFalseOrderByCreatedAtDesc(me(), pageable);
+        return repo.findAllByRecipientUserIdAndRecordTypeInAndIsDeletedFalseOrderByCreatedAtDesc(me(), kinds(), pageable);
     }
 
     // ── Mutations ──
@@ -112,12 +118,7 @@ public class InAppNotificationService {
 
     @Transactional
     public int markAllMineRead() {
-        List<InAppNotification> unread = repo
-                .findTop50ByRecipientUserIdAndReadAtIsNullAndIsDeletedFalseOrderByCreatedAtDesc(me());
-        LocalDateTime now = LocalDateTime.now();
-        for (InAppNotification r : unread) r.setReadAt(now);
-        repo.saveAll(unread);
-        return unread.size();
+        return repo.markAllRead(me(), kinds(), LocalDateTime.now());
     }
 
     private Long me() {

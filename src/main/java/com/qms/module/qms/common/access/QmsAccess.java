@@ -8,6 +8,8 @@ import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.common.entity.QmsRecord;
 import com.qms.module.qms.common.repository.QmsDepartmentAttachmentRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentCommentRepository;
+import com.qms.module.user.delegation.entity.UserDelegation;
+import com.qms.module.user.delegation.repository.UserDelegationRepository;
 import com.qms.module.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -37,6 +39,7 @@ public class QmsAccess {
     private final DepartmentRepository              departments;
     private final QmsDepartmentCommentRepository    comments;
     private final QmsDepartmentAttachmentRepository files;
+    private final UserDelegationRepository          delegations;
 
     /** The signed-in person; read once and reuse when checking many records. */
     public QmsActor me() {
@@ -48,8 +51,20 @@ public class QmsAccess {
         if (u != null) departments.findAllByHodUserIdAndIsDeletedFalse(u.getId()).forEach(d -> headed.add(d.getId()));
         Set<Long> all = new HashSet<>(headed);
         if (u != null && u.getDepartmentId() != null) all.add(u.getDepartmentId());
+        if (u != null) all.addAll(standsInFor(u.getId()));
         boolean system = orgSecurity.isSuperAdmin() || (u != null && Boolean.TRUE.equals(u.getIsSystem()));
         return new QmsActor(u == null ? null : u.getId(), all, headed, granted, system);
+    }
+
+    /**
+     * Departments whose head is away and handed the approvals to this person. Only the
+     * department comes with it: each step still needs the person's own permission.
+     */
+    private Set<Long> standsInFor(Long me) {
+        return delegations.findAllByDelegateIdAndIsDeletedFalseOrderByStartAtDesc(me).stream()
+                .filter(UserDelegation::coversApprovalsNow)
+                .flatMap(d -> departments.findAllByHodUserIdAndIsDeletedFalse(d.getGrantorId()).stream())
+                .map(d -> d.getId()).collect(Collectors.toSet());
     }
 
     // ── Permission alone ──────────────────────────────────────
@@ -211,7 +226,8 @@ public class QmsAccess {
                 if (held.stream().allMatch(QmsStageRules::isIndependent)) requireNotOwn(me, r);
             }
             case CANCEL -> {
-                if (isWithRaiser(from) && isRaiser(me, r) && me.has(type, QmsAction.CREATE)) return;
+                // Raised by mistake: the raiser may still cancel until the peer review is done.
+                if ((isWithRaiser(from) || from == QmsStatus.PENDING_REVIEW) && isRaiser(me, r) && me.has(type, QmsAction.CREATE)) return;
                 if (isWithRaiser(from)) {
                     throw AppException.forbidden("Only the person who raised this record can cancel it at this stage.");
                 }
@@ -249,7 +265,7 @@ public class QmsAccess {
     /** The person's rights on one record, as the record screen needs them. */
     public record Rights(Set<String> can, Set<Long> departments) {}
 
-    /** Permissions that work on this record now, plus EDIT and WITHDRAW. */
+    /** Permissions that work on this record now, plus EDIT, WITHDRAW and CANCEL. */
     public Rights rightsOn(QmsRecord r) {
         QmsActor me = me();
         QmsRecordType type = r.getRecordType();
@@ -259,13 +275,14 @@ public class QmsAccess {
             if (!me.has(type, a)) continue;
             boolean ok = switch (a) {
                 case LINE_ITEMS -> edit;
-                case CHANGE_CATEGORY -> !r.isTerminal();
+                case CHANGE_CATEGORY, EXTENSION_REQUEST -> !r.isTerminal();
                 case DEPT_EFFECTIVENESS_SUBMIT -> me.inDepartment(r.getDepartmentId());
                 default -> true;
             };
             if (ok) can.add(a.name());
         }
         if (edit) can.add("EDIT");
+        if (!isFinished(r.getStatus()) && allowed(() -> requireMove(r, QmsStatus.CANCELLED, QmsStageRules.Move.CANCEL))) can.add("CANCEL");
         if ((r.getStatus() == QmsStatus.PENDING_REVIEW || r.getStatus() == QmsStatus.PENDING_HOD)
                 && allowed(() -> requireWithdraw(r))) can.add("WITHDRAW");
         return new Rights(can, me.departments());

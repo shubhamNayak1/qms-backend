@@ -47,6 +47,20 @@ public class AuditCalendar implements CalendarSource {
             e.put("link", "AUDIT");
             events.add(e);
         }
+        @SuppressWarnings("unchecked")
+        List<Object[]> open = em.createNativeQuery("""
+            SELECT f.id, a.record_number, f.finding_no, f.text, f.due_date, f.owner_name
+              FROM qms_audit_finding f JOIN qms_audit_schedule a ON a.id = f.audit_id
+             WHERE f.status = 'OPEN' AND a.is_deleted = FALSE AND f.owner_id = :me""")
+                .setParameter("me", me.getId()).getResultList();
+        for (Object[] f : open) {
+            Map<String, Object> e = event("AF-" + f[0], toDate(f[4]), "AUDIT", "Audit finding · " + nz((String) f[3]),
+                    "You own finding " + f[2] + " of " + f[1], true, v.today());
+            e.put("recordNumber", f[1]);
+            e.put("ownerName", f[5]);
+            e.put("link", "AUDIT");
+            events.add(e);
+        }
         return events;
     }
 }

@@ -276,6 +276,17 @@ public class QmsWorkflowEngine {
             }
         }
 
+        // The target date is written down when the record is submitted: the due
+        // date typed by the raiser, else creation date + the module's policy days.
+        // Change Control gets its date from the risk level at Head QA (above).
+        if (current == QmsStatus.DRAFT && newStatus != QmsStatus.CANCELLED
+                && record.getTargetCompletionDate() == null
+                && record.getRecordType() != com.qms.common.enums.QmsRecordType.CHANGE_CONTROL) {
+            LocalDate raised = record.getCreatedAt() != null ? record.getCreatedAt().toLocalDate() : LocalDate.now();
+            record.setTargetCompletionDate(record.getDueDate() != null ? record.getDueDate()
+                    : raised.plusDays(policyDays(record.getRecordType())));
+        }
+
         // Round-3 R28 + Round-4 G4: when CC / Deviation / Incident / CAPA
         // enter PENDING_ATTACHMENTS, auto-create a dept-attachment-request
         // row for each dept comment that flagged action_required = TRUE.
@@ -576,6 +587,12 @@ public class QmsWorkflowEngine {
                 "Cannot close record — Effective / Implemented On date " +
                 record.getVerificationEffectiveOn() + " is before today. Pick today or a future date.");
         }
+    }
+
+    private int policyDays(com.qms.common.enums.QmsRecordType type) {
+        return jdbcTemplate.query("SELECT max_days FROM tcd_policies WHERE module_key = ? AND is_deleted = FALSE",
+                        (rs, i) -> rs.getInt(1), type.name())
+                .stream().findFirst().orElse(30);
     }
 
     private static boolean isBlank(String s) {

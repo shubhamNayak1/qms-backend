@@ -78,12 +78,12 @@ public class QmsGridExportService {
 
     /** Public entry point. */
     @Transactional(readOnly = true)
-    public byte[] export(String recordType, String scope, Format format) {
+    public byte[] export(String recordType, String scope, Format format, String status, String search) {
         String table = TABLES.get(recordType == null ? "" : recordType.toUpperCase());
         if (table == null) throw AppException.badRequest("Unknown recordType: " + recordType);
 
         access.requireExport(recordType);
-        List<Object[]> rows = fetch(table, resolveMineOnly(scope));
+        List<Object[]> rows = fetch(table, resolveMineOnly(scope), status, search);
         List<List<String>> stringRows = rows.stream().map(QmsGridExportService::row).toList();
 
         try {
@@ -196,10 +196,13 @@ public class QmsGridExportService {
     // ── row-level helpers ──
 
     @SuppressWarnings("unchecked")
-    private List<Object[]> fetch(String table, boolean mineOnly) {
+    private List<Object[]> fetch(String table, boolean mineOnly, String status, String search) {
+        boolean byStatus = status != null && !status.isBlank(), bySearch = search != null && !search.isBlank();
         String q = SELECT + " FROM " + table
                  + " WHERE is_deleted = FALSE"
                  + (mineOnly ? " AND assigned_to_id = :uid" : "")
+                 + (byStatus ? " AND status = :status" : "")
+                 + (bySearch ? " AND (LOWER(title) LIKE :search OR LOWER(record_number) LIKE :search)" : "")
                  + " ORDER BY created_at DESC"
                  + " LIMIT 2000";
         var query = em.createNativeQuery(q);
@@ -208,6 +211,8 @@ public class QmsGridExportService {
                     .orElseThrow(() -> AppException.forbidden("Not authenticated."));
             query.setParameter("uid", me);
         }
+        if (byStatus) query.setParameter("status", status);
+        if (bySearch) query.setParameter("search", "%" + search.trim().toLowerCase() + "%");
         return query.getResultList();
     }
 

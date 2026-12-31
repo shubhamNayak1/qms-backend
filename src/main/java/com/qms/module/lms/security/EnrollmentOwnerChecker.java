@@ -23,6 +23,7 @@ public class EnrollmentOwnerChecker {
             "MANAGER", "AUDITOR", "HR", "HR_MANAGER", "COORDINATOR", "TRAINER");
 
     private final EnrollmentRepository enrollmentRepository;
+    private final com.qms.module.lms.repository.TrainingCertificateRepository certificates;
     private final OrgSecurityService orgSecurity;
     private final UserRepository users;
 
@@ -38,6 +39,11 @@ public class EnrollmentOwnerChecker {
     public boolean mayRead(Long enrollmentId) {
         // An unknown number is let through, so it is answered as not found.
         return traineeOf(enrollmentId).map(this::mayReadUser).orElse(true);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean mayReadCertificate(Long id) {
+        return certificates.findById(id).map(c -> mayReadUser(c.getUserId())).orElse(true);
     }
 
     @Transactional(readOnly = true)

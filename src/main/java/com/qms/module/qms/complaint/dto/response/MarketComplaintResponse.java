@@ -11,6 +11,7 @@ import java.time.LocalDate;
 public class MarketComplaintResponse extends QmsBaseResponse {
     private String    complaintOrigin;
     private Long      parentComplaintId;
+    private String    parentComplaintNumber;
     private String    complaintSubject;
     private String    customerName;
     private String    customerContact;

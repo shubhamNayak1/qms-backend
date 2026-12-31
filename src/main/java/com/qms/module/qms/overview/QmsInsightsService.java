@@ -115,10 +115,10 @@ public class QmsInsightsService implements CalendarSource {
     // ── Insights ───────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public Map<String, Object> insights() { return insights(null); }
+    public Map<String, Object> insights() { return insights(null, null); }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> insights(String module) {
+    public Map<String, Object> insights(String module, String department) {
         Scope s = scope();
         LocalDate today = LocalDate.now();
         String mod = module == null || module.isBlank() ? null : module.trim().toUpperCase();
@@ -139,9 +139,12 @@ public class QmsInsightsService implements CalendarSource {
         // 12-week raised vs closed trend (weeks start Monday).
         LocalDate firstWeek = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(11);
         long[] raised = new long[12], closed = new long[12];
+        Map<String, long[]> raisedByModule = new HashMap<>();
+        String onlyDept = department == null || department.isBlank() ? null : department.trim();
+        Set<String> deptNames = new TreeSet<>();
 
         Map<String, long[]> byModule = new LinkedHashMap<>();   // open, overdue, closed
-        for (String[] m : MODULES) byModule.put(m[0], new long[3]);
+        for (String[] m : MODULES) { byModule.put(m[0], new long[3]); raisedByModule.put(m[0], new long[12]); }
         Map<String, Long> stageMix = new LinkedHashMap<>();
         long[] aging = new long[4];                             // 0-7, 8-30, 31-60, 60+
         Map<String, long[]> byDept = new TreeMap<>();           // open, overdue
@@ -154,7 +157,9 @@ public class QmsInsightsService implements CalendarSource {
         for (Object[] r : rows) {
             String type = (String) r[0];
             String status = (String) r[1];
-            String dept = r[2] == null ? "No department" : (String) r[2];
+            String dept = deptName(r[2]);
+            deptNames.add(dept);
+            if (onlyDept != null && !onlyDept.equals(dept)) continue;
             LocalDate created = toDate(r[3]);
             LocalDate closedOn = toDate(r[4]);
             LocalDate deadline = toDate(r[5]);
@@ -163,7 +168,7 @@ public class QmsInsightsService implements CalendarSource {
 
             if (created != null && !created.isBefore(firstWeek)) {
                 int w = (int) (ChronoUnit.DAYS.between(firstWeek, created) / 7);
-                if (w >= 0 && w < 12) raised[w]++;
+                if (w >= 0 && w < 12) { raised[w]++; raisedByModule.get(type)[w]++; }
             }
             if (isClosed && closedOn != null && !closedOn.isBefore(firstWeek)) {
                 int w = (int) (ChronoUnit.DAYS.between(firstWeek, closedOn) / 7);
@@ -232,7 +237,84 @@ public class QmsInsightsService implements CalendarSource {
         out.put("openByStage", stages);
         out.put("aging", agingOut);
         out.put("byDepartment", depts);
+        out.put("departments", deptNames);
+        out.put("raisedByModule", raisedByModule);
+        if (mod == null) {
+            out.put("topCauses", topCauses(s, onlyDept, today));
+            out.put("repeatProblems", repeatProblems(s, onlyDept, today));
+        }
         return out;
+    }
+
+    private boolean sees(QmsRecordType type) {
+        QmsActor a = access.me();
+        return a.seesAll(type) || a.seesDepartment(type);
+    }
+
+    private static String deptName(Object department) {
+        return department == null ? "No department" : (String) department;
+    }
+
+    /** The root causes the CAPAs of the last 12 months name most often. A CAPA may name several. */
+    private List<Map<String, Object>> topCauses(Scope s, String onlyDept, LocalDate today) {
+        if (!sees(QmsRecordType.CAPA)) return List.of();
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = bound(em.createNativeQuery("""
+                SELECT r.department, COALESCE(c.label, k.code)
+                  FROM qms_capa r
+                 CROSS JOIN LATERAL (SELECT DISTINCT TRIM(x) AS code
+                                       FROM unnest(string_to_array(r.root_cause_category_codes, ',')) x) k
+                  LEFT JOIN qms_root_cause_category c ON c.code = k.code
+                 WHERE r.is_deleted = FALSE AND r.status <> 'CANCELLED' AND k.code <> ''
+                   AND r.created_at >= :since AND """ + " " + scopeWhere(s))
+                .setParameter("since", today.minusYears(1).atStartOfDay()), s).getResultList();
+        Map<String, Long> n = new HashMap<>();
+        for (Object[] r : rows) {
+            if (onlyDept == null || onlyDept.equals(deptName(r[0]))) n.merge((String) r[1], 1L, Long::sum);
+        }
+        return most(n, 1);
+    }
+
+    /** What came back in the last 12 months: deviations marked as repeats, and complaints on the same product and kind. */
+    private List<Map<String, Object>> repeatProblems(Scope s, String onlyDept, LocalDate today) {
+        Map<String, Long> n = new HashMap<>();
+        if (sees(QmsRecordType.DEVIATION)) {
+            @SuppressWarnings("unchecked")
+            List<Object[]> dev = bound(em.createNativeQuery("""
+                    SELECT r.department, r.repeat_of_deviation_number
+                      FROM qms_deviation r
+                     WHERE r.is_deleted = FALSE AND r.status <> 'CANCELLED' AND r.is_repeat = TRUE
+                       AND r.repeat_of_deviation_number IS NOT NULL AND r.created_at >= :since AND """ + " " + scopeWhere(s))
+                    .setParameter("since", today.minusYears(1).atStartOfDay()), s).getResultList();
+            for (Object[] r : dev) {
+                if (onlyDept == null || onlyDept.equals(deptName(r[0]))) n.merge("Deviation " + r[1], 1L, Long::sum);
+            }
+            n.replaceAll((k, v) -> v + 1);   // the first one counts too
+        }
+        if (sees(QmsRecordType.MARKET_COMPLAINT)) {
+            Map<String, Long> mc = new HashMap<>();
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = bound(em.createNativeQuery("""
+                    SELECT r.department, TRIM(r.product_name), r.complaint_category
+                      FROM qms_market_complaint r
+                     WHERE r.is_deleted = FALSE AND r.status <> 'CANCELLED' AND TRIM(r.product_name) <> ''
+                       AND r.created_at >= :since AND """ + " " + scopeWhere(s))
+                    .setParameter("since", today.minusYears(1).atStartOfDay()), s).getResultList();
+            for (Object[] r : rows) {
+                if (onlyDept != null && !onlyDept.equals(deptName(r[0]))) continue;
+                String kind = r[2] == null ? "" : " · " + ((String) r[2]).replace('_', ' ').toLowerCase();
+                mc.merge("Complaints on " + r[1] + kind, 1L, Long::sum);
+            }
+            mc.forEach((k, v) -> { if (v > 1) n.put(k, v); });
+        }
+        return most(n, 2);
+    }
+
+    /** The six highest counts, from {@code atLeast} up. */
+    private static List<Map<String, Object>> most(Map<String, Long> counts, long atLeast) {
+        return counts.entrySet().stream().filter(e -> e.getValue() >= atLeast)
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                .limit(6).map(e -> Map.<String, Object>of("label", e.getKey(), "count", e.getValue())).toList();
     }
 
     // ── Calendar ───────────────────────────────────────────────────────

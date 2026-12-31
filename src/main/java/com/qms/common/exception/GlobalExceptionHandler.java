@@ -95,6 +95,10 @@ public class GlobalExceptionHandler {
         if (at.length > 0 && at[0].getClassName().startsWith("com.qms.") && !msg.isBlank()) {
             return ApiResponse.error(HttpStatus.BAD_REQUEST, msg);
         }
+        // A page number below zero, or a page size below one.
+        if (at.length > 0 && at[0].getClassName().startsWith("org.springframework.data.domain.")) {
+            return ApiResponse.error(HttpStatus.BAD_REQUEST, "The page number or page size is not valid.");
+        }
         return handleGeneric(ex, req);
     }
 

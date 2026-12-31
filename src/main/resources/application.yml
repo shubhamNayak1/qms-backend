@@ -85,10 +85,13 @@ logging:
     console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
 
 # ===== SPRINGDOC =====
+# The API description pages are for developers: off unless API_DOCS=true, and never open without sign-in.
 springdoc:
   api-docs:
+    enabled: ${API_DOCS:false}
     path: /api-docs
   swagger-ui:
+    enabled: ${API_DOCS:false}
     path: /swagger-ui.html
     operationsSorter: method
   info:

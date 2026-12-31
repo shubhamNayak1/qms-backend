@@ -6,6 +6,7 @@ import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.user.delegation.entity.UserDelegation;
 import com.qms.module.user.delegation.entity.UserDelegation.Scope;
 import com.qms.module.user.delegation.service.UserDelegationService;
+import com.qms.module.user.repository.UserRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +28,7 @@ public class UserDelegationController {
 
     private final UserDelegationService service;
     private final OrgSecurityService    orgSecurity;
+    private final UserRepository        users;
 
     @GetMapping("/mine/outgoing")
     @PreAuthorize("isAuthenticated()")
@@ -34,6 +37,19 @@ public class UserDelegationController {
                 .orElseThrow(() -> AppException.forbidden("Not authenticated."));
         return ApiResponse.ok(service.listOutgoing(me));
     }
+
+    /** Names to choose from and to show; every user may delegate, not only those who manage users. */
+    @GetMapping("/people")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<List<Person>>> people() {
+        return ApiResponse.ok(users.findAllByIsSystemFalseAndIsDeletedFalse().stream()
+                .filter(u -> Boolean.TRUE.equals(u.getIsActive()))
+                .map(u -> new Person(u.getId(), u.getFullName(), u.getUsername(), u.getDepartment()))
+                .sorted(Comparator.comparing(Person::fullName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .toList());
+    }
+
+    public record Person(Long id, String fullName, String username, String department) {}
 
     @GetMapping("/mine/incoming")
     @PreAuthorize("isAuthenticated()")

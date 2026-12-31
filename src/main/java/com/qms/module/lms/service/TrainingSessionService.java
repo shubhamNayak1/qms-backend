@@ -5,6 +5,7 @@ import com.qms.module.lms.dto.request.AttendanceRequest;
 import com.qms.module.lms.dto.request.TrainingSessionRequest;
 import com.qms.module.lms.dto.response.TrainingSessionResponse;
 import com.qms.module.lms.entity.Classroom;
+import com.qms.module.lms.entity.Enrollment;
 import com.qms.module.lms.entity.TrainingAttendance;
 import com.qms.module.lms.entity.TrainingProgram;
 import com.qms.module.lms.entity.TrainingSession;
@@ -248,6 +249,9 @@ public class TrainingSessionService {
         }
 
         for (AttendanceRequest.AttendeeRecord a : req.getAttendees()) {
+            var assigned = enrollmentRepository.findByIdAndIsDeletedFalse(a.getEnrollmentId())
+                    .filter(e -> e.getProgram().getId().equals(session.getProgram().getId()) && e.getUserId().equals(a.getUserId()))
+                    .orElseThrow(() -> AppException.badRequest("One of these people is not assigned to this training."));
             TrainingAttendance attendance = attendanceRepository
                     .findBySession_IdAndEnrollmentId(sessionId, a.getEnrollmentId())
                     .orElseGet(() -> TrainingAttendance.builder()
@@ -264,21 +268,7 @@ public class TrainingSessionService {
             attendance.setMarkedAt(LocalDateTime.now());
             attendanceRepository.save(attendance);
 
-            // Move enrollment to IN_PROGRESS when trainee is present
-            if (Boolean.TRUE.equals(a.getIsPresent())) {
-                enrollmentRepository.findByIdAndIsDeletedFalse(a.getEnrollmentId())
-                        .ifPresent(e -> {
-                            if (e.getStatus() == EnrollmentStatus.ALLOCATED
-                                    || e.getStatus() == EnrollmentStatus.ENROLLED) {
-                                e.setStatus(EnrollmentStatus.IN_PROGRESS);
-                                e.setStartedAt(LocalDateTime.now());
-                                e.setAttendanceMarked(true);
-                                e.setAttendanceDate(attendance.getAttendanceDate());
-                                enrollmentRepository.save(e);
-                                enrollmentService.completeIfNothingFollows(e);   // all read before the class
-                            }
-                        });
-            }
+            follow(assigned, attendance);
         }
 
         if (session.getStatus() == SessionStatus.SCHEDULED) {
@@ -288,6 +278,30 @@ public class TrainingSessionService {
 
         log.info("Attendance marked for session {} by {}", sessionId, markedBy);
         return toResponseWithAttendance(session);
+    }
+
+    /** Being present starts the training; correcting it to absent takes that back while nothing else was done. */
+    private void follow(Enrollment e, TrainingAttendance attendance) {
+        boolean waiting = e.getStatus() == EnrollmentStatus.ALLOCATED || e.getStatus() == EnrollmentStatus.ENROLLED;
+        if (Boolean.TRUE.equals(attendance.getIsPresent())) {
+            if (!waiting && e.getStatus() != EnrollmentStatus.IN_PROGRESS) return;
+            if (waiting) {
+                e.setStatus(EnrollmentStatus.IN_PROGRESS);
+                e.setStartedAt(LocalDateTime.now());
+            }
+            e.setAttendanceMarked(true);
+            e.setAttendanceDate(attendance.getAttendanceDate());
+            enrollmentRepository.save(e);
+            enrollmentService.completeIfNothingFollows(e);   // all read before the class
+        } else if (e.getStatus() == EnrollmentStatus.IN_PROGRESS && Boolean.TRUE.equals(e.getAttendanceMarked())
+                && (e.getAttemptsUsed() == null || e.getAttemptsUsed() == 0)
+                && !attendanceRepository.existsByEnrollmentIdAndIsPresentTrue(e.getId())) {
+            e.setStatus(EnrollmentStatus.ALLOCATED);
+            e.setStartedAt(null);
+            e.setAttendanceMarked(false);
+            e.setAttendanceDate(null);
+            enrollmentRepository.save(e);
+        }
     }
 
     // ── Helpers ──────────────────────────────────────────────

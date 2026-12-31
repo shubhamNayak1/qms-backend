@@ -51,12 +51,16 @@ public class ProgramAssessmentService {
              description = "Assessment settings updated for training program")
     @Transactional
     public AssessmentDetailResponse setupAssessment(Long programId, AssessmentSetupRequest req) {
+        program(programId).requireEditable();
         Assessment assessment = findOrCreateAssessment(programId);
 
         if (req.getTitle()              != null) assessment.setTitle(req.getTitle());
         if (req.getInstructions()       != null) assessment.setInstructions(req.getInstructions());
         if (req.getTimeLimitMinutes()   != null) assessment.setTimeLimitMinutes(req.getTimeLimitMinutes());
-        if (req.getPassScore()          != null) assessment.setPassScore(req.getPassScore());
+        if (req.getPassScore()          != null) {
+            assessment.setPassScore(req.getPassScore());
+            assessment.getProgram().setPassScore(req.getPassScore());   // the program shows the same score
+        }
         if (req.getRandomiseQuestions() != null) assessment.setRandomiseQuestions(req.getRandomiseQuestions());
         if (req.getRandomiseAnswers()   != null) assessment.setRandomiseAnswers(req.getRandomiseAnswers());
 
@@ -72,6 +76,7 @@ public class ProgramAssessmentService {
              description = "Question added to training assessment")
     @Transactional
     public AssessmentDetailResponse addQuestion(Long programId, AssessmentQuestionRequest req) {
+        program(programId).requireEditable();
         Assessment assessment = findOrCreateAssessment(programId);
 
         // On create, questionType and questionText are mandatory
@@ -113,6 +118,7 @@ public class ProgramAssessmentService {
     @Transactional
     public AssessmentDetailResponse updateQuestion(Long programId, Long questionId,
                                                     AssessmentQuestionRequest req) {
+        program(programId).requireEditable();
         Assessment assessment = findOrCreateAssessment(programId);
         AssessmentQuestion q  = questionRepository
                 .findByIdAndAssessment_Id(questionId, assessment.getId())
@@ -153,6 +159,7 @@ public class ProgramAssessmentService {
     }
 
     private void setQuestionDisabled(Long programId, Long questionId, boolean disabled) {
+        program(programId).requireEditable();
         Assessment assessment = findOrCreateAssessment(programId);
         AssessmentQuestion q  = questionRepository
                 .findByIdAndAssessment_Id(questionId, assessment.getId())

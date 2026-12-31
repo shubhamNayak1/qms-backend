@@ -42,12 +42,16 @@ final class StageRequiredFields {
                 new Field("riskAssessment", "Risk Assessment"),
                 new Field("impactAssessment", "Impact Assessment")),
             QmsStatus.PENDING_VERIFICATION, List.of(
-                new Field("investigationSummary", "Investigation Summary"))),
+                new Field("investigationSummary", "Investigation Summary"),
+                new Field("verificationActionTaken", "Action Taken / Documents Closed"),
+                new Field("verificationEffectiveOn", "Effective / Implemented On"))),
         QmsRecordType.INCIDENT, Map.of(
             QmsStatus.PENDING_HOD, List.of(
                 new Field("investigationDetails", "Investigation Details")),
             QmsStatus.PENDING_VERIFICATION, List.of(
-                new Field("verificationNarrative", "Verification"))),
+                new Field("verificationNarrative", "Verification"),
+                new Field("verificationActionTaken", "Action Taken / Documents Closed"),
+                new Field("verificationEffectiveOn", "Effective / Implemented On"))),
         QmsRecordType.MARKET_COMPLAINT, Map.of(
             QmsStatus.PENDING_INVESTIGATION, List.of(
                 new Field("impactAssessment", "Impact Assessment"),

@@ -4,7 +4,9 @@ import com.qms.common.exception.AppException;
 import com.qms.module.audit.entity.RecordChangeLog;
 import com.qms.module.audit.service.RecordChangeLogService;
 import com.qms.module.qms.common.entity.QmsEsignature;
+import com.qms.common.enums.QmsRecordType;
 import com.qms.module.qms.common.repository.QmsEsignatureRepository;
+import com.qms.module.qms.common.repository.QmsRecordAttachmentRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,7 @@ import java.util.zip.ZipOutputStream;
  *   record.json             — native row from the module's table
  *   audit_trail.csv         — field-level change log (qms_record_change_log)
  *   signatures.csv          — all e-signatures captured on the record
+ *   attachments/            — every file attached to the record
  *
  * The PDF of the record is a UI-side export today; it is excluded from
  * the bundle here so the service stays free of circular deps on the QMS
@@ -57,6 +60,7 @@ public class AuditEvidenceService {
 
     private final RecordChangeLogService  changeLogs;
     private final QmsEsignatureRepository esigns;
+    private final QmsRecordAttachmentRepository attachments;
 
     @PersistenceContext
     private EntityManager em;
@@ -78,13 +82,15 @@ public class AuditEvidenceService {
             byte[] auditCsv   = toCsv(changeLogs.listFor(recordType, recordId));
             byte[] signCsv    = toCsvSigns(esigns
                     .findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderBySignedAtDesc(recordType, recordId));
-            byte[] manifest   = manifest(recordType, recordId, recordNumber, requestedBy,
-                                         recordJson.length, auditCsv.length, signCsv.length);
-
-            put(zip, "manifest.json",   manifest);
             put(zip, "record.json",     recordJson);
             put(zip, "audit_trail.csv", auditCsv);
             put(zip, "signatures.csv",  signCsv);
+            Map<String, Long> sizes = new java.util.LinkedHashMap<>();
+            sizes.put("record.json", (long) recordJson.length);
+            sizes.put("audit_trail.csv", (long) auditCsv.length);
+            sizes.put("signatures.csv", (long) signCsv.length);
+            addAttachments(zip, QmsRecordType.valueOf(recordType.toUpperCase()), recordId, sizes);
+            put(zip, "manifest.json", manifest(recordType, recordId, recordNumber, requestedBy, sizes));
 
             zip.finish();
             return buf.toByteArray();
@@ -94,6 +100,18 @@ public class AuditEvidenceService {
     }
 
     // helpers ───────────────────────────────────────────────
+
+    /** Every file attached to the record, under attachments/, one at a time: they can be large. */
+    private void addAttachments(ZipOutputStream zip, QmsRecordType type, Long recordId, Map<String, Long> sizes) throws IOException {
+        for (var info : attachments.findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByUploadedAtAsc(type, recordId)) {
+            var file = attachments.findByIdAndIsDeletedFalse(info.getId()).orElse(null);
+            if (file == null) continue;
+            String name = "attachments/" + file.getId() + "-" + file.getFileName().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+            put(zip, name, file.getData());
+            sizes.put(name, (long) file.getData().length);
+            em.detach(file);
+        }
+    }
 
     private String resolveRecordNumber(String table, Long id) {
         var rows = em.createNativeQuery(
@@ -151,7 +169,9 @@ public class AuditEvidenceService {
     }
 
     private byte[] manifest(String recordType, Long recordId, String recordNumber,
-                            String requestedBy, long recJson, long auditCsv, long signCsv) {
+                            String requestedBy, Map<String, Long> sizes) {
+        String components = sizes.entrySet().stream().map(e -> "    \"" + esc(e.getKey()) + "\": " + e.getValue())
+                .collect(java.util.stream.Collectors.joining(",\n"));
         String s = "{\n"
                 + "  \"recordType\":\""   + esc(recordType)   + "\",\n"
                 + "  \"recordId\":"       + recordId          + ",\n"
@@ -159,9 +179,7 @@ public class AuditEvidenceService {
                 + "  \"generatedAt\":\""  + TS_ISO.format(LocalDateTime.now()) + "\",\n"
                 + "  \"generatedBy\":\""  + esc(requestedBy == null ? "SYSTEM" : requestedBy) + "\",\n"
                 + "  \"components\": {\n"
-                + "    \"record.json\":"     + recJson   + ",\n"
-                + "    \"audit_trail.csv\":" + auditCsv  + ",\n"
-                + "    \"signatures.csv\":"  + signCsv   + "\n"
+                + components + "\n"
                 + "  }\n"
                 + "}\n";
         return s.getBytes(StandardCharsets.UTF_8);

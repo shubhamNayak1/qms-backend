@@ -170,6 +170,20 @@ public class TrainingProgram extends BaseEntity {
     @Column(name = "created_by_name", length = 150)
     private String createdByName;
 
+    /** Who handed it in for review last (user name); neither this person nor the author may approve it. */
+    @Column(name = "submitted_by", length = 150)
+    private String submittedBy;
+
+    /** Content, exam and settings change only here; after that a revision needs a new review. */
+    public boolean isEditable() { return status == ProgramStatus.DRAFT || status == ProgramStatus.REJECTED; }
+
+    public void requireEditable() {
+        if (!isEditable())
+            throw com.qms.common.exception.AppException.badRequest(status == ProgramStatus.UNDER_REVIEW
+                    ? "This program is under review and cannot be changed now."
+                    : "This program was approved as it is. Choose \"Revise\" first; the change is then reviewed again.");
+    }
+
     @Column(name = "owner_id")
     private Long ownerId;
 
