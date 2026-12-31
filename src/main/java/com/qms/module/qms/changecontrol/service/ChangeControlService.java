@@ -66,6 +66,7 @@ public class ChangeControlService {
      * fields blank on the response.
      */
     private final DocumentRepository      documentRepository;
+    private final com.qms.module.dms.service.DocumentAccessService documentAccess;
     /**
      * Round-2 A1 — used to resolve a local-file attachment when
      * {@code initialAttachmentRef} starts with "QMS-ATT-". Best-effort:
@@ -260,6 +261,18 @@ public class ChangeControlService {
                 .orElseThrow(() -> AppException.notFound("Change Control", id));
     }
 
+    /** The document of the change; blank takes it off. A newly chosen one must be one the person can open. */
+    private void attachDocument(ChangeControl cc, String ref) {
+        String chosen = ref.isBlank() ? null : ref.trim();
+        if (java.util.Objects.equals(chosen, cc.getInitialAttachmentRef())) return;
+        if (chosen != null && chosen.matches("\\d{1,18}")) {
+            Long id = Long.valueOf(chosen);
+            documentAccess.requireReadable(documentRepository.findByIdAndIsDeletedFalse(id)
+                    .orElseThrow(() -> AppException.notFound("Document", id)));
+        }
+        cc.setInitialAttachmentRef(chosen);
+    }
+
     private void applyFields(ChangeControlRequest req, ChangeControl cc) {
         if (req.getChangeType()                    != null) cc.setChangeType(req.getChangeType());
         if (req.getChangeCategory()                != null) cc.setChangeCategory(req.getChangeCategory());
@@ -279,7 +292,7 @@ public class ChangeControlService {
         if (req.getApplicableMarkets()             != null)
             cc.setApplicableMarkets(req.getApplicableMarkets().isBlank() ? null : req.getApplicableMarkets());
         if (req.getPreRemark()                     != null) cc.setPreRemark(HtmlSanitizer.sanitize(req.getPreRemark()));
-        if (req.getInitialAttachmentRef()          != null) cc.setInitialAttachmentRef(req.getInitialAttachmentRef());
+        if (req.getInitialAttachmentRef()          != null) attachDocument(cc, req.getInitialAttachmentRef());
         if (req.getLinkedCapaNumber()              != null) cc.setLinkedCapaNumber(req.getLinkedCapaNumber());
         if (req.getRiskLevel()                     != null) cc.setRiskLevel(req.getRiskLevel());
         if (req.getRiskAssessment()                != null) cc.setRiskAssessment(req.getRiskAssessment());
@@ -457,9 +470,10 @@ public class ChangeControlService {
                 try {
                     Long dmsId = Long.parseLong(trimmed);
                     documentRepository.findByIdAndIsDeletedFalse(dmsId).ifPresent(doc -> {
-                        r.setInitialAttachmentDmsId(doc.getId());
+                        // Everyone who reads the record sees the number; title and file follow the DMS access rules.
+                        if (documentAccess.canRead(doc)) r.setInitialAttachmentDmsId(doc.getId());
                         r.setInitialAttachmentDmsNumber(doc.getDocNumber());
-                        r.setInitialAttachmentDmsTitle(doc.getTitle());
+                        r.setInitialAttachmentDmsTitle(documentAccess.canSeeTitle(doc) ? doc.getTitle() : "Protected document");
                         r.setInitialAttachmentDmsVersion(doc.getVersion());
                     });
                 } catch (NumberFormatException ignored) {

@@ -38,7 +38,9 @@ public class QmsRecordGuard {
             "statusHistory", "createdAt", "updatedAt", "createdBy", "updatedBy",
             "version", "overdue", "daysOpen", "ageDays", "id", "recordNumber",
             "status", "allowedTransitions", "availableActions", "lineItems",
-            "attachments", "deptComments", "departmentComments");
+            "attachments", "deptComments", "departmentComments",
+            // depend on who is looking; the number and version are logged
+            "initialAttachmentDmsId", "initialAttachmentDmsTitle");
 
     private final OrgSecurityService     orgSecurity;
     private final RecordChangeLogService changeLog;

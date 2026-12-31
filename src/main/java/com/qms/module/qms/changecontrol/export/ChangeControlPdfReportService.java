@@ -177,6 +177,12 @@ public class ChangeControlPdfReportService {
         if (cc.getMarketDetails() != null && !cc.getMarketDetails().isBlank()) {
             addKv(t, "Market", safe(cc.getMarketDetails()));
         }
+        if (cc.getInitialAttachmentDmsNumber() != null) {
+            boolean dms = cc.getInitialAttachmentDmsVersion() != null;
+            addKv(t, dms ? "DMS Document" : "Attachment",
+                    (dms ? cc.getInitialAttachmentDmsNumber() + " v" + cc.getInitialAttachmentDmsVersion() + " - " : "")
+                            + safe(cc.getInitialAttachmentDmsTitle()));
+        }
         doc.add(t);
 
         List<QmsLineItemResponse> items = lineItemService.list(
