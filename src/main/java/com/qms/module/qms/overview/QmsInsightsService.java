@@ -534,6 +534,9 @@ public class QmsInsightsService implements CalendarSource {
             case "PENDING_ATTACHMENTS" -> "department attachments";
             case "PENDING_VERIFICATION" -> "CHANGE_CONTROL".equals(type) ? "QA verification" : "HOD verification";
             case "PENDING_VERIFICATION_REVIEW" -> "QA verification review";
+            case "PENDING_CLOSURE" -> "Closure by the initiator";
+            case "PENDING_CLOSURE_HOD" -> "HOD closure";
+            case "PENDING_FINAL_CLOSURE" -> "Final closure";
             default -> status.replace('_', ' ').toLowerCase();
         };
     }

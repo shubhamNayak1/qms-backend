@@ -94,6 +94,14 @@ public class ReportManagerController {
         return ApiResponse.ok("Report enabled", reportManagerService.enable(id));
     }
 
+    @PatchMapping("/{id}/schedule")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER') or @orgSecurity.isCurrentUserQaHead() or @reportManagerService.isMine(#id)")
+    @Operation(summary = "Let a report run by itself", description = "every: DAILY, WEEKLY or MONTHLY. Without it the report runs only by hand.")
+    public ResponseEntity<ApiResponse<ReportResponse>> schedule(@PathVariable Long id,
+            @RequestParam(required = false) SavedReport.Schedule every) {
+        return ApiResponse.ok("Schedule saved", reportManagerService.schedule(id, every));
+    }
+
     // ── 5. Download ───────────────────────────────────────────
 
     @GetMapping("/{id}/download")

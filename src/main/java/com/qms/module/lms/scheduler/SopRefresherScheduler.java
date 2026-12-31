@@ -34,6 +34,7 @@ import java.util.List;
 public class SopRefresherScheduler {
 
     private final EnrollmentRepository enrollmentRepository;
+    private final com.qms.module.lms.service.Retraining retraining;
 
     @Scheduled(cron = "${lms.scheduler.refresher-cron:0 15 7 * * *}",
                zone = "${app.timezone:Asia/Kolkata}")
@@ -54,23 +55,8 @@ public class SopRefresherScheduler {
             LocalDateTime due = last.getCompletedAt().plusMonths(p.getRefresherIntervalMonths());
             if (due.isAfter(now)) continue; // not yet due
 
-            Enrollment refresher = Enrollment.builder()
-                    .userId(last.getUserId())
-                    .userName(last.getUserName())
-                    .userEmail(last.getUserEmail())
-                    .userDepartment(last.getUserDepartment())
-                    .program(p)
-                    .status(EnrollmentStatus.ALLOCATED)
-                    .assignedByName("SYSTEM")
-                    .assignmentReason("TM-33 SOP refresher (interval "
-                            + p.getRefresherIntervalMonths() + " months)")
-                    .dueDate(p.getCompletionDeadlineDays() != null
-                            ? LocalDate.now().plusDays(p.getCompletionDeadlineDays())
-                            : null)
-                    .progressPercent(0)
-                    .attemptsUsed(0)
-                    .build();
-            enrollmentRepository.save(refresher);
+            if (!retraining.wanted(last)) continue;
+            retraining.repeat(last, "Refresher, every " + p.getRefresherIntervalMonths() + " months");
             created++;
             log.info("TM-33 refresher created: userId={} programCode={} lastCompletedAt={}",
                     last.getUserId(),

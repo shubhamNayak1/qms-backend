@@ -92,8 +92,8 @@ public class TrainingHistoryImportService {
                     .attemptsUsed(r.getScorePercent() != null ? 1 : 0)
                     .lastScore(r.getScorePercent())
                     .assignedByName(importer)
-                    .assignmentReason("TM-35 DOJ history import — "
-                            + (r.getNotes() == null ? "" : r.getNotes()))
+                    .assignmentReason("Earlier training"
+                            + (r.getNotes() == null || r.getNotes().isBlank() ? "" : ": " + r.getNotes().trim()))
                     .isBackdated(true)
                     .importedFrom(req.getBatchLabel())
                     .build();

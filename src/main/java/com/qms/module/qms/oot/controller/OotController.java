@@ -38,13 +38,13 @@ public class OotController {
     // ── Rules ──
 
     @GetMapping("/rules")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<OotRule>>> listRules() {
         return ApiResponse.ok(service.listRules());
     }
 
     @PostMapping("/rules")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('OOT_RULES')")
     @Operation(summary = "Create or update an OOT rule (id optional)")
     public ResponseEntity<ApiResponse<OotRule>> saveRule(@RequestBody OotRule req) {
         return ApiResponse.ok(service.saveRule(req));
@@ -53,27 +53,33 @@ public class OotController {
     // ── Ingest ──
 
     @PostMapping("/ingest")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
+    @PreAuthorize("@registers.may('OOT_RESULTS')")
     @Operation(summary = "Submit an observed value; returns the fired signal or null.")
     public ResponseEntity<ApiResponse<OotSignal>> ingest(@RequestBody Map<String, Object> body) {
         String  product  = (String) body.get("productName");
         String  test     = (String) body.get("testName");
         String  batch    = (String) body.get("batchNumber");
         Object  obsRaw   = body.get("observedValue");
-        BigDecimal obs   = obsRaw == null ? null : new BigDecimal(String.valueOf(obsRaw));
-        @SuppressWarnings("unchecked")
-        List<Object> hist = (List<Object>) body.getOrDefault("recentHistory", List.of());
-        List<BigDecimal> history = hist.stream()
-                .map(v -> new BigDecimal(String.valueOf(v))).toList();
-        Object cusumRaw  = body.get("cumulativeCusum");
-        BigDecimal cusum = cusumRaw == null ? null : new BigDecimal(String.valueOf(cusumRaw));
-        return ApiResponse.ok(service.ingest(product, test, batch, obs, history, cusum));
+        BigDecimal obs   = obsRaw == null ? null : number(obsRaw);
+        return ApiResponse.ok(service.ingest(product, test, batch, obs));
     }
 
-    // ── Signals ──
+    /** The same, entered by a person: this one is signed. */
+    @PostMapping("/rules/{id}/results")
+    @PreAuthorize("@registers.may('OOT_RESULTS')")
+    public ResponseEntity<ApiResponse<OotSignal>> enter(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Object v = body.get("observedValue");
+        return ApiResponse.ok(service.enter(id, (String) body.get("batchNumber"), v == null ? null : number(v)));
+    }
+
+    @GetMapping("/rules/{id}/results")
+    @PreAuthorize("@registers.sees()")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> results(@PathVariable Long id) {
+        return ApiResponse.ok(service.results(id));
+    }
 
     @GetMapping("/signals")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<OotSignal>>> listSignals(
             @RequestParam(required = false) Long ruleId,
             @RequestParam(required = false, defaultValue = "false") boolean unack) {
@@ -81,7 +87,7 @@ public class OotController {
     }
 
     @PostMapping("/signals/{id}/ack")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
+    @PreAuthorize("@registers.may('OOT_RESULTS')")
     public ResponseEntity<ApiResponse<OotSignal>> acknowledge(
             @PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
         String narrative = body == null ? null : (String) body.get("narrative");
@@ -89,6 +95,11 @@ public class OotController {
         Long dev         = body == null ? null : longOrNull(body.get("linkedDeviationId"));
         Long capa        = body == null ? null : longOrNull(body.get("linkedCapaId"));
         return ApiResponse.ok(service.acknowledge(id, narrative, oos, dev, capa));
+    }
+
+    private static BigDecimal number(Object v) {
+        try { return new BigDecimal(String.valueOf(v).trim()); }
+        catch (NumberFormatException e) { throw com.qms.common.exception.AppException.badRequest("The result must be a number."); }
     }
 
     private static Long longOrNull(Object v) {

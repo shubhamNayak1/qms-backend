@@ -132,7 +132,7 @@ public class DocumentFiles {
 
     private byte[] copy(Document doc, PageDesign.Designed d, DocumentCopy c, DmsSettings.Style style) {
         String label = c.getType().label().toUpperCase(Locale.ROOT);
-        String second = label + " " + c.getCopyNumber() + (c.place().isBlank() ? "" : " · " + c.place())
+        String second = label + " " + c.getCopyNumber() + (c.getPrintCount() > 1 ? " · reprint " + (c.getPrintCount() - 1) : "") + (c.place().isBlank() ? "" : " · " + c.place())
                 + " · issued " + DAY.format(c.getIssuedAt()) + " by " + c.getIssuedByName()
                 + (c.getExpiresOn() == null ? "" : " · valid until " + DAY.format(c.getExpiresOn()));
         Color colour = c.getType() == DocumentCopyType.CONTROLLED || c.getType() == DocumentCopyType.MASTER || c.getType() == DocumentCopyType.CERTIFIED

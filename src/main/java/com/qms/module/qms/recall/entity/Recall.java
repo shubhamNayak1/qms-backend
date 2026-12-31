@@ -42,6 +42,7 @@ public class Recall extends BaseEntity {
     @Column(name = "initiated_by_id")               private Long   initiatedById;
     @Column(name = "initiated_by_name", length=150) private String initiatedByName;
 
+    @Column(name = "closing_note", columnDefinition = "TEXT") private String closingNote;
     @Column(name = "source_record_type", length = 30) private String sourceRecordType;
     @Column(name = "source_record_id")                private Long   sourceRecordId;
 }

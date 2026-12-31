@@ -35,39 +35,39 @@ public class AprController {
     private final AprService service;
 
     @GetMapping
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<Apr>>> list(@RequestParam(required = false) String product) {
         return ApiResponse.ok(service.list(product));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<Apr>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DEPT_HEAD')")
+    @PreAuthorize("@registers.may('APR_MANAGE')")
     @Operation(summary = "Create a DRAFT APR for a (product, period) window")
     public ResponseEntity<ApiResponse<Apr>> create(@RequestBody Apr req) {
         return ApiResponse.created("APR created", service.create(req));
     }
 
     @PostMapping("/{id}/generate")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('APR_MANAGE')")
     @Operation(summary = "Aggregate counts for the window and flip to GENERATED")
     public ResponseEntity<ApiResponse<Apr>> generate(@PathVariable Long id) {
         return ApiResponse.ok(service.generate(id));
     }
 
     @PostMapping("/{id}/submit")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('APR_MANAGE')")
     public ResponseEntity<ApiResponse<Apr>> submit(@PathVariable Long id) {
         return ApiResponse.ok(service.submitForReview(id));
     }
 
     @PostMapping("/{id}/decide")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('APR_DECIDE')")
     @Operation(summary = "Approve or reject the APR; body = { decision: APPROVE|REJECT, comment: … }")
     public ResponseEntity<ApiResponse<Apr>> decide(
             @PathVariable Long id, @RequestBody Map<String, String> body) {
@@ -75,7 +75,7 @@ public class AprController {
     }
 
     @PostMapping("/{id}/close")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('APR_DECIDE')")
     public ResponseEntity<ApiResponse<Apr>> close(@PathVariable Long id) {
         return ApiResponse.ok(service.close(id));
     }

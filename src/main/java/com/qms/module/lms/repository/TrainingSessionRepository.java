@@ -41,7 +41,7 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
     // ordered chronologically, excluding CANCELLED runs.
     @Query("""
             SELECT s FROM TrainingSession s
-            WHERE s.sessionDate >= :from
+            WHERE COALESCE(s.sessionEndDate, s.sessionDate) >= :from
               AND s.sessionDate <= :to
               AND s.status <> 'CANCELLED'
             ORDER BY s.sessionDate ASC, s.startTime ASC

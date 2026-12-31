@@ -24,28 +24,28 @@ public class EquipmentController {
     private final EquipmentService service;
 
     @GetMapping
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<Equipment>>> list() { return ApiResponse.ok(service.list()); }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<Equipment>> get(@PathVariable Long id) { return ApiResponse.ok(service.get(id)); }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DEPT_HEAD')")
+    @PreAuthorize("@registers.may('EQUIPMENT_MANAGE')")
     @Operation(summary = "Create / update equipment")
     public ResponseEntity<ApiResponse<Equipment>> save(@RequestBody Equipment req) {
         return ApiResponse.ok(service.save(req));
     }
 
     @GetMapping("/{id}/events")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<EquipmentEvent>>> events(@PathVariable Long id) {
         return ApiResponse.ok(service.events(id));
     }
 
     @PostMapping("/{id}/events")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DEPT_HEAD')")
+    @PreAuthorize("@registers.may('EQUIPMENT_MANAGE')")
     @Operation(summary = "Record IQ / OQ / PQ / CALIBRATION / PM / REPAIR / DECOMMISSION event. Auto-updates master.")
     public ResponseEntity<ApiResponse<EquipmentEvent>> recordEvent(
             @PathVariable("id") Long equipmentId, @RequestBody EquipmentEvent req) {

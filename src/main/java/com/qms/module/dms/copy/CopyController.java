@@ -75,6 +75,10 @@ public class CopyController {
     @PostMapping("/copies/{id}/replace")
     public ResponseEntity<byte[]> replace(@PathVariable Long id, @Valid @RequestBody CopyDtos.Replace body) { return pdf(service.replace(id, body)); }
 
+    @PostMapping("/copies/{id}/reprint")
+    @Operation(summary = "Print the same copy again", description = "The number stays; every page says which reprint it is.")
+    public ResponseEntity<byte[]> reprint(@PathVariable Long id, @Valid @RequestBody CopyDtos.Reprint body) { return pdf(service.reprint(id, body)); }
+
     @PostMapping("/copies/{id}/close")
     @Operation(summary = "The copy was returned, destroyed, lost or is void")
     public ResponseEntity<ApiResponse<CopyDtos.Copy>> close(@PathVariable Long id, @Valid @RequestBody CopyDtos.Close body) {

@@ -99,9 +99,9 @@ public class LmsDashboardService implements CalendarSource {
         if (!members.isEmpty()) {
             @SuppressWarnings("unchecked")
             List<Object[]> rows = em.createNativeQuery("""
-                SELECT e.id, e.user_id, p.title, p.code, e.status, e.due_date, e.progress_percent, p.is_mandatory
+                SELECT e.id, e.user_id, p.title, p.code, e.status, e.due_date, e.progress_percent, p.is_mandatory, e.coaching_needed AND e.coached_at IS NULL
                   FROM lms_enrollments e JOIN lms_programs p ON p.id = e.program_id
-                 WHERE e.is_deleted = FALSE AND e.status <> 'CANCELLED' AND e.user_id IN (:users)
+                 WHERE e.is_deleted = FALSE AND e.status NOT IN ('CANCELLED','EXPIRED','RETRAINING') AND e.user_id IN (:users)
                  ORDER BY e.due_date NULLS LAST""")
                     .setParameter("users", members.keySet()).getResultList();
             for (Object[] r : rows) {
@@ -130,6 +130,7 @@ public class LmsDashboardService implements CalendarSource {
                     it.put("overdue", late);
                     it.put("progress", r[6] == null ? 0 : ((Number) r[6]).intValue());
                     it.put("mandatory", Boolean.TRUE.equals(r[7]));
+                    it.put("coachingOpen", Boolean.TRUE.equals(r[8]));
                     items.add(it);
                 }
             }

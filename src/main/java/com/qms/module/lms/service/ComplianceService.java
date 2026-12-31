@@ -32,6 +32,7 @@ import java.util.List;
 public class ComplianceService {
 
     private final ComplianceSubmissionRepository      submissionRepository;
+    private final Retraining retraining;
     private final ComplianceReviewRepository          reviewRepository;
     private final EnrollmentRepository                enrollmentRepository;
     private final EnrollmentService                   enrollmentService;
@@ -266,28 +267,7 @@ public class ComplianceService {
 
     /** Mark enrollment FAILED and create a new ALLOCATED retraining enrollment. */
     private void failAndRetrain(Enrollment enrollment, String reason) {
-        enrollment.setStatus(EnrollmentStatus.FAILED);
-        enrollmentRepository.saveAndFlush(enrollment);   // before the new one: only one open training per person and course
-
-        Enrollment retraining = Enrollment.builder()
-                .userId(enrollment.getUserId())
-                .userName(enrollment.getUserName())
-                .userEmail(enrollment.getUserEmail())
-                .userDepartment(enrollment.getUserDepartment())
-                .program(enrollment.getProgram())
-                .status(EnrollmentStatus.ALLOCATED)
-                .retrainingOfEnrollmentId(enrollment.getId())
-                .assignedByName("SYSTEM")
-                .assignmentReason("Auto-retraining: " + reason)
-                .dueDate(enrollment.getProgram().getCompletionDeadlineDays() != null
-                        ? LocalDate.now().plusDays(enrollment.getProgram().getCompletionDeadlineDays())
-                        : null)
-                .progressPercent(0)
-                .attemptsUsed(0)
-                .build();
-        enrollmentRepository.save(retraining);
-        log.info("Retraining enrollment created for userId={} programId={} reason={}",
-                enrollment.getUserId(), enrollment.getProgram().getId(), reason);
+        retraining.closeAndRepeat(enrollment, EnrollmentStatus.FAILED, "Auto-retraining: " + reason);
     }
 
     /** Generate TNI record after induction approval. */

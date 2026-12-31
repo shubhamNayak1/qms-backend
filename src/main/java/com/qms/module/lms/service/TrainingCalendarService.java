@@ -81,7 +81,7 @@ public class TrainingCalendarService {
                     .sessionEndDate(s.getSessionEndDate() != null ? s.getSessionEndDate().toString() : null)
                     .startTime(s.getStartTime() != null ? s.getStartTime().toString() : null)
                     .endTime(s.getEndTime() != null ? s.getEndTime().toString() : null)
-                    .venue(s.getVenue())
+                    .venue(s.getVenue() == null || s.getVenue().isBlank() ? (s.getClassroom() == null ? null : s.getClassroom().getName()) : s.getVenue())
                     .trainerName(s.getTrainerName())
                     .status(s.getStatus() != null ? s.getStatus().name() : null)
                     .build();

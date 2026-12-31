@@ -35,6 +35,7 @@ import java.util.List;
 public class CertificateService {
 
     private final TrainingCertificateRepository certificateRepository;
+    private final Retraining retraining;
     private final Products products;
     private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfDesign;
 
@@ -132,15 +133,18 @@ public class CertificateService {
                 .entityId(id)
                 .description("Certificate " + cert.getCertificateNumber() + " revoked — reason: " + reason)
                 .build());
-        if (cert.getStatus() == CertificateStatus.REVOKED) {
-            throw AppException.badRequest("Certificate is already revoked");
+        if (cert.getStatus() != CertificateStatus.ACTIVE) {
+            throw AppException.badRequest("Only a valid certificate can be taken back.");
         }
+        if (reason == null || reason.isBlank()) throw AppException.badRequest("Give a reason.");
         cert.setStatus(CertificateStatus.REVOKED);
         cert.setRevokedReason(reason);
         cert.setRevokedBy(currentUsername());
         cert.setRevokedAt(java.time.LocalDateTime.now());
         log.info("Certificate {} revoked by {}", cert.getCertificateNumber(), currentUsername());
-        return toResponse(certificateRepository.save(cert));
+        certificateRepository.saveAndFlush(cert);
+        repeat(cert, "Certificate " + cert.getCertificateNumber() + " taken back");
+        return toResponse(cert);
     }
 
     // ── Expiry (called by scheduler) ─────────────────────────
@@ -151,13 +155,18 @@ public class CertificateService {
         if (lapsed.isEmpty()) return;
         lapsed.forEach(c -> {
             c.setStatus(CertificateStatus.EXPIRED);
-            if (c.getEnrollment() != null) {
-                c.getEnrollment().setStatus(
-                        com.qms.module.lms.enums.EnrollmentStatus.EXPIRED);
-            }
+            repeat(c, "Certificate " + c.getCertificateNumber() + " has expired");
         });
         certificateRepository.saveAll(lapsed);
         log.info("Expired {} lapsed training certificates", lapsed.size());
+    }
+
+    /** The training behind the certificate no longer counts, and the person gets the course again. */
+    private void repeat(TrainingCertificate c, String reason) {
+        Enrollment old = c.getEnrollment();
+        if (old == null || old.getStatus() != com.qms.module.lms.enums.EnrollmentStatus.COMPLETED) return;
+        if (retraining.wanted(old)) retraining.closeAndRepeat(old, com.qms.module.lms.enums.EnrollmentStatus.EXPIRED, reason);
+        else old.setStatus(com.qms.module.lms.enums.EnrollmentStatus.EXPIRED);
     }
 
     public List<CertificateResponse> getExpiringSoon(int warningDays) {

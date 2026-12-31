@@ -1,5 +1,9 @@
 package com.qms.module.reports.service;
 
+import com.qms.common.util.ZoneIds;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import com.qms.common.product.Products;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,6 +54,11 @@ public class ReportManagerService {
     private final CsvExporter               csvExporter;
     private final ObjectMapper               objectMapper;
     private final Products                   products;
+    private final com.qms.module.user.repository.UserRepository users;
+    private final com.qms.module.notification.service.EmailNotificationService emails;
+
+    @Value("${qms.email.base-url:https://qms.baserastech.com}")
+    private String baseUrl;
 
     @Value("${reports.storage.path:./report-files}")
     private String storagePath;
@@ -78,11 +87,78 @@ public class ReportManagerService {
                 .createdByUsername(currentUsername())
                 .build();
 
+        plan(report, req.getSchedule());
         report = reportRepository.save(report);
         log.info("Report '{}' created by {} for module {}", report.getName(), currentUsername(), report.getModule());
 
         // Auto-run on creation
         return toResponse(executeReport(report));
+    }
+
+    // ── Schedule ──────────────────────────────────────────────
+
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.REPORT,
+             entityType = "SavedReport", entityIdArgIndex = 0,
+             captureOldValue = true, description = "Schedule of a report changed")
+    @Transactional
+    public ReportResponse schedule(Long id, SavedReport.Schedule schedule) {
+        SavedReport report = findById(id);
+        if (Boolean.TRUE.equals(report.getIsDisabled())) throw AppException.badRequest("Enable the report first.");
+        plan(report, schedule);
+        return toResponse(reportRepository.save(report));
+    }
+
+    public boolean isMine(Long id) { return java.util.Objects.equals(findById(id).getCreatedByUserId(), currentUserId()); }
+
+    private void plan(SavedReport r, SavedReport.Schedule schedule) {
+        r.setSchedule(schedule);
+        r.setNextRunAt(schedule == null ? null : nextRun(schedule, ZoneIds.nowApp()));
+        if (schedule != null) coverLastPeriod(r);
+    }
+
+    /** 07:00 tomorrow, on Monday, or on the first of the month. */
+    static LocalDateTime nextRun(SavedReport.Schedule schedule, LocalDateTime now) {
+        LocalDate day = switch (schedule) {
+            case DAILY   -> now.toLocalDate().plusDays(1);
+            case WEEKLY  -> now.toLocalDate().with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+            case MONTHLY -> now.toLocalDate().with(TemporalAdjusters.firstDayOfNextMonth());
+        };
+        return day.atTime(7, 0);
+    }
+
+    /** The day, week or month that ended yesterday. */
+    private static void coverLastPeriod(SavedReport r) {
+        LocalDate today = LocalDate.now(ZoneIds.app());
+        r.setDateTo(today.minusDays(1));
+        r.setDateFrom(switch (r.getSchedule()) {
+            case DAILY   -> today.minusDays(1);
+            case WEEKLY  -> today.minusWeeks(1);
+            case MONTHLY -> today.minusMonths(1);
+        });
+    }
+
+    /** Runs what is due. Every report on its own, so one that fails does not stop the others. */
+    @Transactional
+    public int runDue(LocalDateTime now) {
+        List<SavedReport> due = reportRepository.findByNextRunAtLessThanEqualAndIsDeletedFalse(now).stream()
+                .filter(r -> !Boolean.TRUE.equals(r.getIsDisabled()) && products.hasArea(r.getModule().name())).toList();
+        for (SavedReport r : due) {
+            r.setNextRunAt(nextRun(r.getSchedule(), now));
+            coverLastPeriod(r);
+            tell(executeReport(r));
+        }
+        return due.size();
+    }
+
+    /** Tells the owner by mail, if a mail server is set up. */
+    private void tell(SavedReport r) {
+        if (r.getStatus() != ReportStatus.COMPLETED || r.getCreatedByUserId() == null) return;
+        users.findByIdAndIsDeletedFalse(r.getCreatedByUserId())
+                .filter(u -> Boolean.TRUE.equals(u.getIsActive()) && u.getEmail() != null && !u.getEmail().isBlank())
+                .ifPresent(u -> emails.notifyUser("REPORT_SUBSCRIPTION_READY", u, Map.of(
+                        "subscriptionName", r.getName(), "reportKind", r.getModule().name(),
+                        "generatedAt", r.getLastRunAt().toString(), "filename", r.getFileName(),
+                        "downloadUrl", baseUrl + "/reports?view=saved")));
     }
 
     // ── Update ────────────────────────────────────────────────
@@ -335,6 +411,7 @@ public class ReportManagerService {
                 .fileSizeBytes(r.getFileSizeBytes())
                 .lastRunAt(r.getLastRunAt())
                 .runCount(r.getRunCount())
+                .schedule(r.getSchedule()).nextRunAt(r.getNextRunAt())
                 .lastRunError(r.getLastRunError())
                 .isDisabled(r.getIsDisabled())
                 .createdByUsername(r.getCreatedByUsername())

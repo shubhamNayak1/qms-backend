@@ -53,6 +53,7 @@ public class CapaService {
 
     private final com.qms.module.user.repository.TcdPolicyRepository tcdPolicies;
     private final CapaRepository           capaRepository;
+    private final com.qms.module.qms.investigation.InvestigationRepository investigations;
     private final QmsWorkflowEngine        workflowEngine;
     private final RecordNumberGenerator    recordNumberGenerator;
     private final QmsRecordMapper          recordMapper;
@@ -287,6 +288,9 @@ public class CapaService {
             default               -> capa.setSource("Internal");
         }
         capa.setCapaType("Corrective");
+        // The root cause found in the investigation is taken over.
+        investigations.findByRecordTypeAndRecordId(parent.getRecordType(), parent.getId())
+                .ifPresent(i -> capa.setRootCause(i.getRootCause()));
 
         // Legacy compat — populate the deviation-specific column when
         // appropriate so any old report/UI that still keys on it keeps working.

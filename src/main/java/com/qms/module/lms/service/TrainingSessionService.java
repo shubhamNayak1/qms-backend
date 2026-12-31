@@ -39,6 +39,7 @@ import java.util.List;
 public class TrainingSessionService {
 
     private final TrainingSessionRepository    sessionRepository;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final TrainingProgramRepository    programRepository;
     private final TrainingAttendanceRepository attendanceRepository;
     private final EnrollmentRepository         enrollmentRepository;
@@ -107,6 +108,8 @@ public class TrainingSessionService {
                 .createdBy(currentUsername())
                 .build();
 
+        requireRoomFree(session);
+        useQualifiedTrainer(session, req.getQualifiedTrainerId());
         TrainingSession saved = sessionRepository.save(session);
         log.info("Session created for program {} on {}", programId, req.getSessionDate());
         return toResponse(saved);
@@ -149,7 +152,39 @@ public class TrainingSessionService {
             session.setMaxParticipants(req.getMaxParticipants());
         }
         if (req.getNotes() != null) session.setNotes(req.getNotes());
+        requireRoomFree(session);
+        useQualifiedTrainer(session, req.getQualifiedTrainerId() != null ? req.getQualifiedTrainerId() : session.getQualifiedTrainerId());
         return toResponse(sessionRepository.save(session));
+    }
+
+    /** One room, one session at a time. */
+    private void requireRoomFree(TrainingSession s) {
+        if (s.getClassroom() == null) return;
+        LocalDate to = s.getSessionEndDate() == null ? s.getSessionDate() : s.getSessionEndDate();
+        sessionRepository.findInWindow(s.getSessionDate(), to).stream()
+                .filter(o -> !o.getId().equals(s.getId()) && o.getClassroom() != null && o.getClassroom().getId().equals(s.getClassroom().getId()))
+                .filter(o -> s.getStartTime() == null || s.getEndTime() == null || o.getStartTime() == null || o.getEndTime() == null
+                        || s.getStartTime().isBefore(o.getEndTime()) && o.getStartTime().isBefore(s.getEndTime()))
+                .findFirst().ifPresent(o -> { throw AppException.conflict(s.getClassroom().getName() + " is already booked at that time for " + o.getProgram().getTitle() + "."); });
+    }
+
+    /** Once somebody is qualified for a training, only a person from that list may give it. */
+    private void useQualifiedTrainer(TrainingSession s, Long id) {
+        var able = jdbc.queryForList("SELECT t.id, t.user_id, t.name FROM lms_trainer t JOIN lms_trainer_program p ON p.trainer_id = t.id WHERE p.program_id = ? AND t.active", s.getProgram().getId());
+        if (able.isEmpty()) return;
+        var t = able.stream().filter(x -> x.get("id").equals(id)).findFirst()
+                .orElseThrow(() -> AppException.badRequest("Choose a trainer who is qualified for this training."));
+        s.setQualifiedTrainerId(id);
+        s.setTrainerId((Long) t.get("user_id"));
+        s.setTrainerName((String) t.get("name"));
+    }
+
+    /** No classroom training while the induction is still open. */
+    private void requireInductionDone(TrainingSession session, Enrollment e) {
+        if (session.getProgram().getTrainingType() == com.qms.module.lms.enums.TrainingType.INDUCTION) return;
+        boolean open = enrollmentRepository.findByUserIdAndIsDeletedFalse(e.getUserId()).stream()
+                .anyMatch(x -> x.getProgram().getTrainingType() == com.qms.module.lms.enums.TrainingType.INDUCTION && (Retraining.OPEN.contains(x.getStatus()) || x.getStatus() == EnrollmentStatus.FAILED));
+        if (open) throw AppException.badRequest(e.getUserName() + " has to finish the induction before a classroom training.");
     }
 
     private static void requireTimes(LocalDate from, LocalDate to, LocalTime start, LocalTime end) {
@@ -252,6 +287,7 @@ public class TrainingSessionService {
             var assigned = enrollmentRepository.findByIdAndIsDeletedFalse(a.getEnrollmentId())
                     .filter(e -> e.getProgram().getId().equals(session.getProgram().getId()) && e.getUserId().equals(a.getUserId()))
                     .orElseThrow(() -> AppException.badRequest("One of these people is not assigned to this training."));
+            if (Boolean.TRUE.equals(a.getIsPresent())) requireInductionDone(session, assigned);
             TrainingAttendance attendance = attendanceRepository
                     .findBySession_IdAndEnrollmentId(sessionId, a.getEnrollmentId())
                     .orElseGet(() -> TrainingAttendance.builder()
@@ -354,6 +390,7 @@ public class TrainingSessionService {
                 .meetingLink(s.getMeetingLink())
                 .trainerId(s.getTrainerId())
                 .trainerName(s.getTrainerName())
+                .qualifiedTrainerId(s.getQualifiedTrainerId())
                 .coordinatorId(s.getCoordinatorId())
                 .coordinatorName(s.getCoordinatorName())
                 .maxParticipants(s.getMaxParticipants())

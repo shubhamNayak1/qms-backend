@@ -36,7 +36,9 @@ public final class EnrollmentSpecification {
                         cb.not(root.get("status").in(
                                 EnrollmentStatus.COMPLETED,
                                 EnrollmentStatus.WAIVED,
-                                EnrollmentStatus.CANCELLED))
+                                EnrollmentStatus.CANCELLED,
+                                EnrollmentStatus.EXPIRED,
+                                EnrollmentStatus.RETRAINING))
                 ));
             }
             return cb.and(predicates.toArray(Predicate[]::new));

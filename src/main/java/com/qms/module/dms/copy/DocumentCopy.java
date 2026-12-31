@@ -55,6 +55,10 @@ public class DocumentCopy {
     @Column(name = "closing_note")   private String closingNote;
     @Column(name = "replaces_id", updatable = false) private Long replacesId;
 
+    /** 1 = printed once; every reprint counts one more. */
+    @Builder.Default
+    @Column(name = "print_count", nullable = false) private int printCount = 1;
+
     /** "Ravi Kumar, Packaging line 2" */
     public String place() {
         return java.util.stream.Stream.of(custodianName, department, location)

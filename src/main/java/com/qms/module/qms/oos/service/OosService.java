@@ -1,5 +1,10 @@
 package com.qms.module.qms.oos.service;
 
+import com.qms.common.enums.AuditAction;
+import com.qms.common.enums.AuditModule;
+import com.qms.module.audit.annotation.Audited;
+import com.qms.module.qms.register.RegisterAccess;
+import static com.qms.module.qms.register.RegisterAccess.required;
 import com.qms.common.enums.Priority;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
@@ -54,6 +59,8 @@ public class OosService {
     private final com.qms.module.qms.common.service.RecordNumberGenerator numbers;
     private final OosRepository     repo;
     private final OrgSecurityService orgSecurity;
+    private final RegisterAccess     registers;
+    private final com.qms.module.qms.capa.repository.CapaRepository capas;
 
     @Transactional(readOnly = true)
     public List<OosResponse> list() {
@@ -68,11 +75,10 @@ public class OosService {
         return OosResponse.from(load(id));
     }
 
+    @Audited(action = AuditAction.CREATE, module = AuditModule.QMS, entityType = "Oos", description = "OOS raised")
     @Transactional
     public OosResponse create(OosRequest req) {
-        if (req.getProductName() == null || req.getBatchNumber() == null || req.getTestName() == null) {
-            throw AppException.badRequest("productName, batchNumber and testName are required.");
-        }
+        check(req);
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
         LocalDate today = LocalDate.now(ZoneIds.app());
@@ -104,6 +110,39 @@ public class OosService {
         return OosResponse.from(repo.save(o));
     }
 
+    private static void check(OosRequest req) {
+        required(req.getProductName(), "Product");
+        required(req.getBatchNumber(), "Batch number");
+        required(req.getTestName(), "Test");
+        required(req.getSpecification(), "Specification");
+        required(req.getObservedResult(), "Observed result");
+    }
+
+    /** Corrections before it is handed in. */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Oos", description = "OOS draft changed", entityIdArgIndex = 0)
+    @Transactional
+    public OosResponse update(Long id, OosRequest req) {
+        Oos o = load(id);
+        if (o.getStatus() != QmsStatus.DRAFT) throw AppException.badRequest("Only a draft can be edited.");
+        check(req);
+        registers.before(OosResponse.from(o));
+        o.setTitle(nonBlank(req.getTitle(), "OOS: " + req.getProductName() + " / " + req.getBatchNumber()));
+        o.setDescription(req.getDescription());
+        if (req.getPriority() != null) o.setPriority(req.getPriority());
+        o.setProductName(req.getProductName());
+        o.setBatchNumber(req.getBatchNumber());
+        o.setTestName(req.getTestName());
+        o.setTestMethod(req.getTestMethod());
+        o.setSpecification(req.getSpecification());
+        o.setObservedResult(req.getObservedResult());
+        o.setSampleReference(req.getSampleReference());
+        o.setAnalystName(req.getAnalystName());
+        o.setLimsReference(req.getLimsReference());
+        o.setDueDate(req.getDueDate());
+        return OosResponse.from(repo.save(o));
+    }
+
+    @Audited(action = AuditAction.SUBMIT, module = AuditModule.QMS, entityType = "Oos", description = "OOS handed in", entityIdArgIndex = 0)
     @Transactional
     public OosResponse submit(Long id) {
         Oos o = load(id);
@@ -114,6 +153,7 @@ public class OosService {
         return OosResponse.from(repo.save(o));
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Oos", description = "OOS investigation phase recorded", entityIdArgIndex = 0)
     @Transactional
     public OosResponse advancePhase(Long id, OosPhaseAdvanceRequest req) {
         Oos o = load(id);
@@ -121,6 +161,8 @@ public class OosService {
             throw AppException.badRequest(
                     "Phase advance only allowed while status = PENDING_INVESTIGATION (now " + o.getStatus() + ").");
         }
+        required(req.getNarrative(), "What was done and found");
+        registers.before(OosResponse.from(o));
         // Stamp the narrative onto the CURRENT phase.
         switch (o.getOosPhase()) {
             case IA_PRELIMINARY       -> o.setPhaseIaNarrative(req.getNarrative());
@@ -136,9 +178,11 @@ public class OosService {
             catch (IllegalArgumentException e) {
                 throw AppException.badRequest("Unknown oosOutcome: " + req.getOutcome());
             }
+            required(req.getOutcomeJustification(), "Reason for the outcome");
             o.setOosOutcome(outcome);
             o.setOutcomeJustification(req.getOutcomeJustification());
             if (outcome == Oos.OosOutcome.CONFIRMED_OOS) {
+                if (req.getLinkedCapaId() != null && capas.findById(req.getLinkedCapaId()).isEmpty()) throw AppException.badRequest("Choose an existing CAPA.");
                 o.setLinkedCapaId(req.getLinkedCapaId());
             }
             o.setStatus(QmsStatus.PENDING_HEAD_QA);
@@ -157,6 +201,7 @@ public class OosService {
         return OosResponse.from(repo.save(o));
     }
 
+    @Audited(action = AuditAction.CLOSE, module = AuditModule.QMS, entityType = "Oos", description = "OOS closed", entityIdArgIndex = 0)
     @Transactional
     public OosResponse close(Long id, String comment) {
         Oos o = load(id);
@@ -167,6 +212,8 @@ public class OosService {
         if (o.getOosOutcome() == null) {
             throw AppException.badRequest("Cannot close without an oosOutcome set.");
         }
+        registers.requireSomeoneElse(o.getRaisedById(), "OOS");
+        registers.before(OosResponse.from(o));
         o.setStatus(QmsStatus.CLOSED);
         o.setClosedAt(ZoneIds.nowApp());
         if (comment != null && !comment.isBlank()) {
@@ -176,6 +223,7 @@ public class OosService {
         return OosResponse.from(repo.save(o));
     }
 
+    @Audited(action = AuditAction.REJECT, module = AuditModule.QMS, entityType = "Oos", description = "OOS sent back", entityIdArgIndex = 0)
     @Transactional
     public OosResponse reject(Long id, String comment) {
         Oos o = load(id);
@@ -183,11 +231,14 @@ public class OosService {
             throw AppException.badRequest(
                     "OOS must be at PENDING_HEAD_QA to reject (now " + o.getStatus() + ").");
         }
-        o.setStatus(QmsStatus.REJECTED);
-        if (comment != null && !comment.isBlank()) {
-            o.setDescription((o.getDescription() == null ? "" : o.getDescription() + "\n\n")
-                    + "[QA reject] " + comment);
-        }
+        required(comment, "Reason");
+        registers.requireSomeoneElse(o.getRaisedById(), "OOS");
+        registers.before(OosResponse.from(o));
+        // Back to the same phase; the outcome has to be found again.
+        o.setStatus(QmsStatus.PENDING_INVESTIGATION);
+        o.setOosOutcome(null);
+        o.setOutcomeJustification(null);
+        o.setDescription((o.getDescription() == null ? "" : o.getDescription() + "\n\n") + "[Sent back by QA] " + comment.trim());
         return OosResponse.from(repo.save(o));
     }
 

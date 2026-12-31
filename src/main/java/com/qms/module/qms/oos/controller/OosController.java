@@ -36,33 +36,39 @@ public class OosController {
     private final OosService service;
 
     @GetMapping
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<OosResponse>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<OosResponse>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
+    @PreAuthorize("@registers.may('OOS_MANAGE')")
     @Operation(summary = "Create a new OOS (DRAFT)")
     public ResponseEntity<ApiResponse<OosResponse>> create(@RequestBody OosRequest req) {
         return ApiResponse.created("OOS created", service.create(req));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("@registers.may('OOS_MANAGE')")
+    public ResponseEntity<ApiResponse<OosResponse>> update(@PathVariable Long id, @RequestBody OosRequest req) {
+        return ApiResponse.ok(service.update(id, req));
+    }
+
     @PostMapping("/{id}/submit")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
+    @PreAuthorize("@registers.may('OOS_MANAGE')")
     @Operation(summary = "Submit DRAFT → PENDING_INVESTIGATION (starts Phase IA)")
     public ResponseEntity<ApiResponse<OosResponse>> submit(@PathVariable Long id) {
         return ApiResponse.ok(service.submit(id));
     }
 
     @PostMapping("/{id}/advance")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','QA')")
+    @PreAuthorize("@registers.may('OOS_MANAGE')")
     @Operation(summary = "Record the current-phase narrative and advance (or terminate via outcome)")
     public ResponseEntity<ApiResponse<OosResponse>> advance(
             @PathVariable Long id, @RequestBody OosPhaseAdvanceRequest req) {
@@ -70,7 +76,7 @@ public class OosController {
     }
 
     @PostMapping("/{id}/close")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('OOS_DECIDE')")
     @Operation(summary = "Head-QA closes an OOS at PENDING_HEAD_QA")
     public ResponseEntity<ApiResponse<OosResponse>> close(
             @PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
@@ -78,7 +84,7 @@ public class OosController {
     }
 
     @PostMapping("/{id}/reject")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('OOS_DECIDE')")
     @Operation(summary = "Head-QA rejects an OOS at PENDING_HEAD_QA")
     public ResponseEntity<ApiResponse<OosResponse>> reject(
             @PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {

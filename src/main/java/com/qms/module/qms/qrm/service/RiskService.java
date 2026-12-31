@@ -1,5 +1,10 @@
 package com.qms.module.qms.qrm.service;
 
+import com.qms.common.enums.AuditAction;
+import com.qms.common.enums.AuditModule;
+import com.qms.module.audit.annotation.Audited;
+import com.qms.module.qms.register.RegisterAccess;
+import static com.qms.module.qms.register.RegisterAccess.required;
 import com.qms.common.exception.AppException;
 import com.qms.common.util.ZoneIds;
 import com.qms.module.org.service.OrgSecurityService;
@@ -37,6 +42,7 @@ public class RiskService {
     private final RiskControlRepository controlRepo;
     private final RiskReviewRepository  reviewRepo;
     private final OrgSecurityService    orgSecurity;
+    private final RegisterAccess        registers;
 
     // ── Risk CRUD ─────────────────────────────────────────────
 
@@ -51,6 +57,7 @@ public class RiskService {
                 .orElseThrow(() -> AppException.notFound("Risk", id));
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Risk", description = "Risk saved")
     @Transactional
     public Risk save(Risk req) {
         Risk row = req.getId() == null ? new Risk()
@@ -60,6 +67,16 @@ public class RiskService {
         if (row.getId() == null) {
             row.setRiskNumber(nextRiskNumber(LocalDate.now(ZoneIds.app())));
         }
+        else {
+            if (row.getStatus() == Risk.Status.CLOSED) throw AppException.badRequest("This risk is closed. Reopen it with a review first.");
+            registers.before(row);
+        }
+        required(req.getTitle(), "Title");
+        score(req.getSeverity(), "Severity"); score(req.getOccurrence(), "Occurrence"); score(req.getDetectability(), "Detectability");
+        // Accepting and closing are decisions of a review.
+        Risk.Status wanted = req.getStatus() == null ? row.getStatus() == null ? Risk.Status.OPEN : row.getStatus() : req.getStatus();
+        if (wanted != row.getStatus() && wanted != Risk.Status.OPEN && wanted != Risk.Status.MITIGATING)
+            throw AppException.badRequest("A risk is accepted or closed with a review.");
         row.setTitle(req.getTitle());
         row.setDescription(req.getDescription());
         row.setProcessArea(req.getProcessArea());
@@ -68,14 +85,15 @@ public class RiskService {
         row.setSeverity(req.getSeverity());
         row.setOccurrence(req.getOccurrence());
         row.setDetectability(req.getDetectability());
-        row.setStatus(req.getStatus() == null ? Risk.Status.OPEN : req.getStatus());
+        row.setStatus(wanted);
         row.setOwnerId(req.getOwnerId());
         row.setOwnerName(req.getOwnerName());
         row.setDepartmentId(req.getDepartmentId());
         row.setSourceRecordType(req.getSourceRecordType());
         row.setSourceRecordId(req.getSourceRecordId());
         row.setReviewFrequencyMonths(req.getReviewFrequencyMonths());
-        row.setNextReviewDate(req.getNextReviewDate());
+        row.setNextReviewDate(req.getNextReviewDate() == null && req.getReviewFrequencyMonths() != null
+                ? LocalDate.now(ZoneIds.app()).plusMonths(req.getReviewFrequencyMonths()) : req.getNextReviewDate());
 
         int rpn = RiskScoring.rpn(
                 nvl(row.getSeverity()),
@@ -101,11 +119,16 @@ public class RiskService {
         return controlRepo.findAllByRiskIdAndIsDeletedFalseOrderByIdAsc(riskId);
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Risk", description = "Risk control saved", entityIdArgIndex = 0)
     @Transactional
     public RiskControl saveControl(Long riskId, RiskControl req) {
-        get(riskId); // existence guard
+        Risk risk = get(riskId);
+        if (risk.getStatus() == Risk.Status.CLOSED) throw AppException.badRequest("This risk is closed. Reopen it with a review first.");
+        required(req.getDescription(), "Description");
+        for (Integer v : new Integer[]{req.getPostSeverity(), req.getPostOccurrence(), req.getPostDetectability()}) if (v != null) score(v, "Each score");
         RiskControl row = req.getId() == null ? new RiskControl()
                 : controlRepo.findById(req.getId())
+                        .filter(c -> c.getRiskId().equals(riskId))
                         .orElseThrow(() -> AppException.notFound("RiskControl", req.getId()));
         row.setRiskId(riskId);
         row.setKind(req.getKind() == null ? RiskControl.Kind.EXISTING : req.getKind());
@@ -121,6 +144,8 @@ public class RiskService {
             row.setPostRpn(RiskScoring.rpn(
                     req.getPostSeverity(), req.getPostOccurrence(), req.getPostDetectability()));
         }
+        else row.setPostRpn(null);
+        if (risk.getStatus() == Risk.Status.OPEN && row.getKind() != RiskControl.Kind.EXISTING) risk.setStatus(Risk.Status.MITIGATING);
         return controlRepo.save(row);
     }
 
@@ -131,24 +156,38 @@ public class RiskService {
         return reviewRepo.findAllByRiskIdAndIsDeletedFalseOrderByReviewedAtDesc(riskId);
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Risk", description = "Risk reviewed", entityIdArgIndex = 0)
     @Transactional
     public RiskReview postReview(Long riskId, RiskReview req) {
         Risk risk = get(riskId);
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
+        required(req.getNarrative(), "What was reviewed");
+        RiskReview.Outcome outcome = required(req.getOutcome(), "Result of the review");
+        boolean closed = risk.getStatus() == Risk.Status.CLOSED;
+        if (closed != (outcome == RiskReview.Outcome.REOPENED) && (closed || risk.getStatus() != Risk.Status.ACCEPTED))
+            throw AppException.badRequest(closed ? "This risk is closed. Only reopening is possible." : "Only a closed or accepted risk can be reopened.");
+        if (outcome == RiskReview.Outcome.CLOSED && controls(riskId).stream()
+                .anyMatch(c -> c.getKind() != RiskControl.Kind.EXISTING && c.getCompletedAt() == null))
+            throw AppException.badRequest("Some measures are not done yet, so the risk can't be closed.");
+        registers.before(risk);
+        LocalDate next = req.getNextReviewDate() != null || risk.getReviewFrequencyMonths() == null || outcome == RiskReview.Outcome.CLOSED
+                ? req.getNextReviewDate() : LocalDate.now(ZoneIds.app()).plusMonths(risk.getReviewFrequencyMonths());
         RiskReview row = RiskReview.builder()
                 .riskId(riskId)
                 .reviewedAt(ZoneIds.nowApp())
                 .reviewedById(me.getId())
                 .reviewedByName(me.getFullName())
-                .outcome(req.getOutcome() == null ? RiskReview.Outcome.UNCHANGED : req.getOutcome())
+                .outcome(outcome)
                 .narrative(req.getNarrative())
-                .nextReviewDate(req.getNextReviewDate())
+                .nextReviewDate(next)
                 .build();
         RiskReview saved = reviewRepo.save(row);
 
-        if (req.getNextReviewDate() != null) risk.setNextReviewDate(req.getNextReviewDate());
-        if (saved.getOutcome() == RiskReview.Outcome.CLOSED) risk.setStatus(Risk.Status.CLOSED);
+        if (next != null || outcome == RiskReview.Outcome.CLOSED) risk.setNextReviewDate(next);
+        if (outcome == RiskReview.Outcome.CLOSED) risk.setStatus(Risk.Status.CLOSED);
+        if (outcome == RiskReview.Outcome.ACCEPTED) risk.setStatus(Risk.Status.ACCEPTED);
+        if (outcome == RiskReview.Outcome.REOPENED) risk.setStatus(Risk.Status.OPEN);
         riskRepo.save(risk);
         return saved;
     }
@@ -220,6 +259,10 @@ public class RiskService {
         numbers.oneAtATime("risk");
         long seq = riskRepo.countByRiskNumberStartingWith(prefix) + 1;
         return String.format("%s%04d", prefix, seq);
+    }
+
+    private static void score(Integer v, String label) {
+        if (v == null || v < 1 || v > 5) throw AppException.badRequest(label + " must be between 1 and 5.");
     }
 
     private static int nvl(Integer v) { return v == null ? 1 : v; }

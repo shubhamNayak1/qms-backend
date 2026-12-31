@@ -27,7 +27,7 @@ public class Supplier extends BaseEntity {
     private Category category = Category.RAW_MATERIAL;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 20)
+    @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
     private Status status = Status.DRAFT;
 

@@ -47,6 +47,8 @@ public class EnrollmentResponse {
     private String           assignmentReason;
     private String           waiverReason;
     private String           waivedByName;
+    private String           cancelReason;
+    private String           cancelledByName;
 
     // ── Attendance ────────────────────────────────────────────
     private Boolean          attendanceMarked;
@@ -59,6 +61,11 @@ public class EnrollmentResponse {
 
     // ── Retraining link ───────────────────────────────────────
     private Long             retrainingOfEnrollmentId;
+    /** A one-to-one session is still needed before the exam. */
+    private boolean          coachingOpen;
+    private LocalDateTime    coachedAt;
+    private String           coachedBy;
+    private String           coachingNote;
 
     private boolean          overdue;
     private boolean          compliant;

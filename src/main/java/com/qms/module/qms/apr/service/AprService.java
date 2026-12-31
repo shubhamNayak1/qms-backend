@@ -1,5 +1,10 @@
 package com.qms.module.qms.apr.service;
 
+import com.qms.common.enums.AuditAction;
+import com.qms.common.enums.AuditModule;
+import com.qms.module.audit.annotation.Audited;
+import com.qms.module.qms.register.RegisterAccess;
+import static com.qms.module.qms.register.RegisterAccess.required;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qms.common.exception.AppException;
@@ -7,10 +12,6 @@ import com.qms.common.util.ZoneIds;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.apr.entity.Apr;
 import com.qms.module.qms.apr.repository.AprRepository;
-import com.qms.module.qms.capa.repository.CapaRepository;
-import com.qms.module.qms.complaint.repository.MarketComplaintRepository;
-import com.qms.module.qms.oos.repository.OosRepository;
-import com.qms.module.qms.oot.repository.OotSignalRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -46,11 +47,9 @@ public class AprService {
 
     private final com.qms.module.qms.common.service.RecordNumberGenerator numbers;
     private final AprRepository              aprRepo;
-    private final CapaRepository             capaRepo;
-    private final MarketComplaintRepository  complaintRepo;
-    private final OosRepository              oosRepo;
-    private final OotSignalRepository        ootSignalRepo;
     private final OrgSecurityService         orgSecurity;
+    private final RegisterAccess             registers;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final ObjectMapper               mapper;
 
     @Transactional(readOnly = true)
@@ -66,17 +65,31 @@ public class AprService {
                 .orElseThrow(() -> AppException.notFound("APR", id));
     }
 
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Apr", description = "Product review saved")
     @Transactional
     public Apr create(Apr req) {
         if (req.getProductName() == null || req.getPeriodFrom() == null || req.getPeriodTo() == null) {
-            throw AppException.badRequest("productName, periodFrom and periodTo are required.");
+            throw AppException.badRequest("Product and both dates are required.");
         }
         if (req.getPeriodTo().isBefore(req.getPeriodFrom())) {
-            throw AppException.badRequest("periodTo must be on or after periodFrom.");
+            throw AppException.badRequest("The end must not be before the start.");
+        }
+        if (req.getId() != null) {
+            Apr row = get(req.getId());
+            if (row.getStatus() != Apr.Status.DRAFT && row.getStatus() != Apr.Status.GENERATED && row.getStatus() != Apr.Status.REJECTED)
+                throw AppException.badRequest("This review is with QA or finished, so it can't be edited.");
+            registers.before(row);
+            boolean moved = !row.getPeriodFrom().equals(req.getPeriodFrom()) || !row.getPeriodTo().equals(req.getPeriodTo())
+                    || !row.getProductName().equals(req.getProductName());
+            row.setProductName(req.getProductName());
+            row.setPeriodFrom(req.getPeriodFrom());
+            row.setPeriodTo(req.getPeriodTo());
+            row.setNarrative(req.getNarrative());
+            if (moved) { row.setCountsJson(null); row.setStatus(Apr.Status.DRAFT); }   // collected for another period
+            return aprRepo.save(row);
         }
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
-
         Apr row = Apr.builder()
                 .aprNumber(nextAprNumber(LocalDate.now(ZoneIds.app())))
                 .productName(req.getProductName())
@@ -91,10 +104,11 @@ public class AprService {
     }
 
     /** Builds the counts_json and flips status DRAFT → GENERATED. */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Apr", description = "Records of the period collected", entityIdArgIndex = 0)
     @Transactional
     public Apr generate(Long id) {
         Apr row = get(id);
-        if (row.getStatus() != Apr.Status.DRAFT && row.getStatus() != Apr.Status.GENERATED) {
+        if (row.getStatus() != Apr.Status.DRAFT && row.getStatus() != Apr.Status.GENERATED && row.getStatus() != Apr.Status.REJECTED) {
             throw AppException.badRequest("Can only (re)generate from DRAFT or GENERATED (now " + row.getStatus() + ").");
         }
         Map<String, Object> counts = aggregate(row.getProductName(), row.getPeriodFrom(), row.getPeriodTo());
@@ -105,16 +119,19 @@ public class AprService {
         return aprRepo.save(row);
     }
 
+    @Audited(action = AuditAction.SUBMIT, module = AuditModule.QMS, entityType = "Apr", description = "Product review handed in", entityIdArgIndex = 0)
     @Transactional
     public Apr submitForReview(Long id) {
         Apr row = get(id);
         if (row.getStatus() != Apr.Status.GENERATED) {
             throw AppException.badRequest("APR must be GENERATED before UNDER_REVIEW (now " + row.getStatus() + ").");
         }
+        required(row.getNarrative(), "The assessment text");
         row.setStatus(Apr.Status.UNDER_REVIEW);
         return aprRepo.save(row);
     }
 
+    @Audited(action = AuditAction.APPROVE, module = AuditModule.QMS, entityType = "Apr", description = "Product review decided", entityIdArgIndex = 0)
     @Transactional
     public Apr approve(Long id, String decision, String comment) {
         Apr row = get(id);
@@ -123,6 +140,9 @@ public class AprService {
         }
         var me = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("Authentication required."));
+        registers.requireSomeoneElse(row.getRaisedById(), "review");
+        if ("REJECT".equalsIgnoreCase(decision)) required(comment, "Reason");
+        registers.before(row);
         LocalDateTime now = ZoneIds.nowApp();
         row.setApprovedById(me.getId());
         row.setApprovedByName(me.getFullName());
@@ -141,6 +161,7 @@ public class AprService {
         return aprRepo.save(row);
     }
 
+    @Audited(action = AuditAction.CLOSE, module = AuditModule.QMS, entityType = "Apr", description = "Product review closed", entityIdArgIndex = 0)
     @Transactional
     public Apr close(Long id) {
         Apr row = get(id);
@@ -154,52 +175,25 @@ public class AprService {
 
     // ── Aggregator ────────────────────────────────────────────
 
+    /** The quality records of the product in the period, as a snapshot: later changes don't alter an approved review. */
     private Map<String, Object> aggregate(String product, LocalDate from, LocalDate to) {
-        Map<String, Object> out = new TreeMap<>();
-
-        long capaCount = capaRepo.findAll().stream()
-                .filter(c -> !Boolean.TRUE.equals(c.getIsDeleted()))
-                .filter(c -> product.equalsIgnoreCase(c.getProductName()))
-                .filter(c -> inWindow(c.getCreatedAt(), from, to))
-                .count();
-        out.put("capa", capaCount);
-
-        long complaintCount = complaintRepo.findAll().stream()
-                .filter(c -> !Boolean.TRUE.equals(c.getIsDeleted()))
-                .filter(c -> product.equalsIgnoreCase(c.getProductName()))
-                .filter(c -> inWindow(c.getCreatedAt(), from, to))
-                .count();
-        out.put("marketComplaints", complaintCount);
-
-        long oosCount = oosRepo.findAll().stream()
-                .filter(o -> !Boolean.TRUE.equals(o.getIsDeleted()))
-                .filter(o -> product.equalsIgnoreCase(o.getProductName()))
-                .filter(o -> o.getRaisedDate() != null && !o.getRaisedDate().isBefore(from) && !o.getRaisedDate().isAfter(to))
-                .count();
-        out.put("oos", oosCount);
-
-        long ootSignalCount = ootSignalRepo.findAll().stream()
-                .filter(s -> !Boolean.TRUE.equals(s.getIsDeleted()))
-                .filter(s -> product.equalsIgnoreCase(s.getProductName()))
-                .filter(s -> {
-                    LocalDate d = s.getObservedAt() == null ? null : s.getObservedAt().toLocalDate();
-                    return d != null && !d.isBefore(from) && !d.isAfter(to);
-                })
-                .count();
-        out.put("ootSignals", ootSignalCount);
-
-        out.put("notes", "Deviation / Incident / CC are not yet product-indexed — "
-                + "their contribution to APR lands when those entities gain a product_name column.");
-        out.put("windowFrom", Objects.toString(from, null));
-        out.put("windowTo",   Objects.toString(to,   null));
-        out.put("product",    product);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        String rec = "SELECT id, record_number AS number, title, status FROM %s WHERE is_deleted = FALSE AND %s AND created_at >= ? AND created_at < ? ORDER BY id";
+        String is = "LOWER(product_name) = LOWER(?)", has = "POSITION(LOWER(?) IN LOWER(COALESCE(%s, ''))) > 0";
+        add(out, "deviations", rec.formatted("qms_deviation", has.formatted("product_batch")), product, from, to);
+        add(out, "complaints", rec.formatted("qms_market_complaint", is), product, from, to);
+        add(out, "changeControls", rec.formatted("qms_change_control", has.formatted("product_material")), product, from, to);
+        add(out, "capas", rec.formatted("qms_capa", is), product, from, to);
+        add(out, "oos", rec.formatted("qms_oos", is), product, from, to);
+        add(out, "ootSignals", "SELECT id, COALESCE(batch_number, '') AS number, test_name || ': ' || signal_kind AS title, CASE WHEN acknowledged_at IS NULL THEN 'OPEN' ELSE 'ANSWERED' END AS status "
+                + "FROM qms_oot_signal WHERE is_deleted = FALSE AND LOWER(product_name) = LOWER(?) AND observed_at >= ? AND observed_at < ? ORDER BY id", product, from, to);
+        add(out, "recalls", "SELECT id, recall_number AS number, reason AS title, status FROM qms_recall WHERE is_deleted = FALSE AND LOWER(product_name) = LOWER(?) AND created_at >= ? AND created_at < ? ORDER BY id", product, from, to);
+        add(out, "risks", "SELECT id, risk_number AS number, title, risk_level || ', ' || status AS status FROM qms_risk WHERE is_deleted = FALSE AND LOWER(product_name) = LOWER(?) AND created_at >= ? AND created_at < ? ORDER BY id", product, from, to);
         return out;
     }
 
-    private static boolean inWindow(LocalDateTime ts, LocalDate from, LocalDate to) {
-        if (ts == null) return false;
-        LocalDate d = ts.toLocalDate();
-        return !d.isBefore(from) && !d.isAfter(to);
+    private void add(Map<String, Object> out, String key, String sql, String product, LocalDate from, LocalDate to) {
+        out.put(key, jdbc.queryForList(sql, product, from.atStartOfDay(), to.plusDays(1).atStartOfDay()));
     }
 
     private String nextAprNumber(LocalDate today) {

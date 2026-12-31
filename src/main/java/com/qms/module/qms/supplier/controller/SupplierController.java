@@ -24,32 +24,32 @@ public class SupplierController {
     private final SupplierService service;
 
     @GetMapping
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<Supplier>>> list() {
         return ApiResponse.ok(service.list());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<Supplier>> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER','DEPT_HEAD')")
+    @PreAuthorize("@registers.may('SUPPLIER_MANAGE')")
     @Operation(summary = "Create / update supplier (id in body for updates)")
     public ResponseEntity<ApiResponse<Supplier>> save(@RequestBody Supplier req) {
         return ApiResponse.ok(service.save(req));
     }
 
     @GetMapping("/{id}/qualifications")
-    @PreAuthorize("@qmsAccess.seesAny()")
+    @PreAuthorize("@registers.sees()")
     public ResponseEntity<ApiResponse<List<SupplierQualification>>> qualifications(@PathVariable Long id) {
         return ApiResponse.ok(service.qualifications(id));
     }
 
     @PostMapping("/{id}/qualifications")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','QA_MANAGER')")
+    @PreAuthorize("@registers.may('SUPPLIER_QUALIFY')")
     @Operation(summary = "Record a qualification outcome — auto-updates supplier status + next_requal_date")
     public ResponseEntity<ApiResponse<SupplierQualification>> record(
             @PathVariable("id") Long supplierId, @RequestBody SupplierQualification req) {

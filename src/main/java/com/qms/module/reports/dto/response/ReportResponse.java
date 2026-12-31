@@ -28,6 +28,10 @@ public class ReportResponse {
     private Long         fileSizeBytes;
     private LocalDateTime lastRunAt;
     private Integer       runCount;
+
+    /** DAILY, WEEKLY or MONTHLY: runs by itself and sets its own dates. Empty: only by hand. */
+    private com.qms.module.reports.entity.SavedReport.Schedule schedule;
+    private LocalDateTime nextRunAt;
     private String        lastRunError;
     private Boolean       isDisabled;
     private String        createdByUsername;

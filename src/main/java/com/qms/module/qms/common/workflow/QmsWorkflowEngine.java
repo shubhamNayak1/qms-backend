@@ -150,23 +150,19 @@ public class QmsWorkflowEngine {
         // clicking Approve too early.
         requireDeptCommentsComplete(record, current, newStatus);
 
-        // Market Complaint 45-day SLA: closure beyond 45 days from creation
-        // is only allowed when an approved target-date extension is on
-        // record. Forces the regulator-required extension flow.
-        requireMcExtensionForLateClose(record, current, newStatus);
-
         // Deviation: every dept-attachment row must be APPROVED before the
         // record can move from PENDING_ATTACHMENTS to PENDING_VERIFICATION
         // (see flow chart's "All Department Attachment Should approved").
         requireDeptAttachmentsApproved(record, current, newStatus);
 
-        // Deviation 30-day SLA — same pattern as the MC 45-day rule. Forces
-        // an approved target-date extension when closure is late.
-        requireExtensionForLateClose30(record, current, newStatus);
+        // Closing later than the days set in Admin > Policies needs an
+        // approved target-date extension (all types but Change Control).
+        requireExtensionForLateClose(record, newStatus);
 
         // Every named workflow action (submit / approve / reject / close /
         // cancel) is e-signed. The signature is verified and stored here, in
         // the same transaction and only after every guard above has passed.
+        if (newStatus == QmsStatus.CLOSED || newStatus == QmsStatus.PENDING_FINAL_CLOSURE) requireVerificationFieldsFilled(record);
         StageRequiredFields.check(record, current, newStatus, isReturn);
         StageRequiredFields.checkExtra(record, workflowRules.extraRequiredFields(record.getRecordType(), current),
                 newStatus, isReturn);
@@ -258,7 +254,7 @@ public class QmsWorkflowEngine {
         // auto-target still helps the audit report show "due-vs-actual".
         if (current == QmsStatus.PENDING_HEAD_QA
                 && (newStatus == QmsStatus.PENDING_VERIFICATION
-                    || newStatus == QmsStatus.PENDING_ATTACHMENTS
+                    || newStatus == QmsStatus.PENDING_ATTACHMENTS || newStatus == QmsStatus.PENDING_CLOSURE
                     || newStatus == QmsStatus.CLOSED)
                 && record.getTargetCompletionDate() == null && record.getCategory() != null) {
             // Batch B RED-3 (2026-07-19): tester reference doc revises the day
@@ -560,7 +556,6 @@ public class QmsWorkflowEngine {
                     "Cannot close a record in status " + record.getStatus() +
                     ". Allowed transitions: " + workflowRules.allowedFrom(record.getRecordType(), record.getStatus()));
         }
-        requireVerificationFieldsFilled(record);
         transition(record, QmsStatus.CLOSED, comment);
     }
 
@@ -578,13 +573,13 @@ public class QmsWorkflowEngine {
         // and the close-side guard. The narrative captures it instead.
         if (!missing.isEmpty()) {
             throw AppException.badRequest(
-                "Cannot close record — the following verification field(s) must be filled first: "
+                "This record cannot go on to closure — the following verification field(s) must be filled first: "
                 + String.join(", ", missing) + ".");
         }
         // Round-3 R29: effective/implemented date cannot be in the past.
         if (record.getVerificationEffectiveOn().isBefore(LocalDate.now())) {
             throw AppException.badRequest(
-                "Cannot close record — Effective / Implemented On date " +
+                "This record cannot go on to closure — Effective / Implemented On date " +
                 record.getVerificationEffectiveOn() + " is before today. Pick today or a future date.");
         }
     }
@@ -753,19 +748,26 @@ public class QmsWorkflowEngine {
         if (!applies) return;
         if (from != QmsStatus.PENDING_ATTACHMENTS) return;
         boolean isForward = switch (to) {
-            case PENDING_VERIFICATION -> true;
+            case PENDING_VERIFICATION, PENDING_CLOSURE -> true;
             case DRAFT, REJECTED, CANCELLED -> false;
             // Another stage: only an edited workflow sends the record on to one from here.
             default -> !isReturnToPriorStage(record, to);
         };
         if (!isForward) return;
 
+        var open = deptActionItemRepository.findOpenMandatory(record.getRecordType(), record.getId());
+        if (!open.isEmpty()) {
+            throw AppException.badRequest("Complete the mandatory action plans first: "
+                    + open.stream().map(a -> String.format("AI-%06d", a.getId())).collect(java.util.stream.Collectors.joining(", ")) + ".");
+        }
+
         long unapproved = deptAttachmentRepository
                 .countByRecordTypeAndRecordIdAndStatusNotAndIsDeletedFalse(
                         record.getRecordType(), record.getId(), "APPROVED");
         if (unapproved > 0) {
             String nextLabel;
-            if (to != QmsStatus.PENDING_VERIFICATION) nextLabel = "the next stage";
+            if (to == QmsStatus.PENDING_CLOSURE) nextLabel = "Closure";
+            else if (to != QmsStatus.PENDING_VERIFICATION) nextLabel = "the next stage";
             else switch (record.getRecordType()) {
                 case DEVIATION -> nextLabel = "Investigation Summary";
                 case CAPA      -> nextLabel = "Verification/Add";
@@ -778,64 +780,17 @@ public class QmsWorkflowEngine {
         }
     }
 
-    /**
-     * 30-day SLA on closure for Deviation and Incident. Mirrors the MC
-     * 45-day rule but at 30 days. If closure is attempted past day 30,
-     * the engine requires an APPROVED target-date extension.
-     */
-    private void requireExtensionForLateClose30(QmsRecord record, QmsStatus from, QmsStatus to) {
-        boolean applies =
-                record.getRecordType() == com.qms.common.enums.QmsRecordType.DEVIATION
-             || record.getRecordType() == com.qms.common.enums.QmsRecordType.INCIDENT
-             || record.getRecordType() == com.qms.common.enums.QmsRecordType.CAPA;
-        if (!applies) return;
-        if (to != QmsStatus.CLOSED) return;
-        if (record.getCreatedAt() == null) return;
-
-        long daysSinceCreation = ChronoUnit.DAYS.between(
-                record.getCreatedAt().toLocalDate(), LocalDate.now());
-        if (daysSinceCreation <= 30) return;
-
-        String extStatus = record.getTargetDateExtensionStatus();
-        if (!"APPROVED".equalsIgnoreCase(extStatus)) {
-            String typeLabel = record.getRecordType().name().replace("_", " ");
-            throw AppException.badRequest(
-                    "This " + typeLabel + " is " + daysSinceCreation +
-                    " days old and cannot be closed without an approved target-date extension. " +
-                    "Request an extension from the Target Date Extension panel and have it approved first. " +
-                    "The first extension is decided by the department HOD or QA, later ones by the Site Head.");
-        }
-    }
-
-    /**
-     * Market Complaint 45-day SLA. Per the spec, every MC must reach CLOSED
-     * within 45 days of creation. If not, the closure path is blocked until
-     * a target-date extension is requested AND approved.
-     *
-     * The extension lifecycle is already modelled inline on QmsRecord via
-     * {@code targetDateExtensionStatus} (PENDING / APPROVED / REJECTED). Here
-     * we only enforce the close-side gate; requesting / deciding extensions
-     * lives in TargetDateExtensionService.
-     */
-    private void requireMcExtensionForLateClose(QmsRecord record,
-                                                 QmsStatus from,
-                                                 QmsStatus to) {
-        if (record.getRecordType() != com.qms.common.enums.QmsRecordType.MARKET_COMPLAINT) return;
-        if (to != QmsStatus.CLOSED) return;
-        if (record.getCreatedAt() == null) return;
-
-        long daysSinceCreation = ChronoUnit.DAYS.between(
-                record.getCreatedAt().toLocalDate(), LocalDate.now());
-        if (daysSinceCreation <= 45) return;
-
-        String extStatus = record.getTargetDateExtensionStatus();
-        if (!"APPROVED".equalsIgnoreCase(extStatus)) {
-            throw AppException.badRequest(
-                    "This Market Complaint is " + daysSinceCreation +
-                    " days old and cannot be closed without an approved target-date extension. " +
-                    "Request an extension from the Target Date Extension panel and have it approved first. " +
-                    "The first extension is decided by the department HOD or QA, later ones by the Site Head.");
-        }
+    /** After the closing days set in Admin > Policies a record closes only with an APPROVED target-date extension. */
+    private void requireExtensionForLateClose(QmsRecord record, QmsStatus to) {
+        if (to != QmsStatus.CLOSED || record.getCreatedAt() == null
+                || record.getRecordType() == com.qms.common.enums.QmsRecordType.CHANGE_CONTROL) return;
+        int limit = policyDays(record.getRecordType());
+        long age = ChronoUnit.DAYS.between(record.getCreatedAt().toLocalDate(), LocalDate.now());
+        if (age <= limit || "APPROVED".equalsIgnoreCase(record.getTargetDateExtensionStatus())) return;
+        throw AppException.badRequest("This record is " + age + " days old and the limit is " + limit
+                + " days. It cannot be closed without an approved target-date extension. "
+                + "Request an extension from the Target Date Extension panel and have it approved first. "
+                + "The first extension is decided by the department HOD or QA, later ones by the Site Head.");
     }
 
     /**

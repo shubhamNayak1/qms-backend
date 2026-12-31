@@ -58,7 +58,7 @@ class ProductsTest {
 
     @Test
     void aSharedPageAsksOnlyTheProductsThatAreOn() {
-        BellSource qms = new QmsBell(null, null, null, null, null, null), lms = new LmsBell(null, null, null);
+        BellSource qms = new QmsBell(null, null, null, null, null, null, null, null, null), lms = new LmsBell(null, null, null);
         assertThat(new Products("LMS").activeParts(List.of(qms, lms))).containsExactly(lms);
         assertThat(new Products("LMS,QMS").activeParts(List.of(qms, lms))).containsExactly(qms, lms);
     }

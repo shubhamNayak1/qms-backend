@@ -92,10 +92,12 @@ public class QmsCapaAssessmentService {
         LocalDate baseDate = capa.getClosedDate() != null
                 ? capa.getClosedDate()
                 : LocalDate.now();
+        boolean days = "DAYS_30_60_90".equalsIgnoreCase(frequency);
+        if (days) count = 3;
         int monthGap = monthsForFrequency(frequency);
 
         for (int i = 1; i <= count; i++) {
-            LocalDate due = monthGap > 0 ? baseDate.plusMonths((long) i * monthGap) : null;
+            LocalDate due = days ? baseDate.plusDays(30L * i) : monthGap > 0 ? baseDate.plusMonths((long) i * monthGap) : null;
             QmsCapaAssessment row = QmsCapaAssessment.builder()
                     .capaId(capaId)
                     .sequenceNo(i)

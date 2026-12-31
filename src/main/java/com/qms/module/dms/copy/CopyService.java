@@ -105,16 +105,34 @@ public class CopyService {
         Document doc = readable(old.getDocumentId());
         if (!doc.isEffective()) throw AppException.badRequest("Version " + old.getVersion() + " is no longer effective. Close this copy and issue one of the current version.");
         if (old.getType() == DocumentCopyType.CERTIFIED) permissions.require(DmsAction.CERTIFY);
-        if (old.getExpiresOn() != null && !old.getExpiresOn().isAfter(today())) throw AppException.badRequest("The time of this copy is over. Issue a new one.");
+        if (past(old)) throw AppException.badRequest("The time of this copy is over. Issue a new one.");
         finish(old, req.outcome(), req.reason());
         DocumentCopy next = create(old.toBuilder().id(null).receivedAt(null).recalledAt(null).recallReason(null).returnBy(null)
-                .closedAt(null).closedByName(null).closingNote(null).reason(req.reason().trim()).build(), 1, old.getId()).get(0);
+                .closedAt(null).closedByName(null).closingNote(null).printCount(1).reason(req.reason().trim()).build(), 1, old.getId()).get(0);
         record(old, "REPLACED", "By " + next.getCopyNumber());
         logDownload(doc);
         audit(doc.getId(), "Copy " + old.getCopyNumber() + " (" + old.getStatus().label().toLowerCase(Locale.ROOT) + ") replaced by "
                 + next.getCopyNumber() + ". Reason: " + req.reason());
         return file(doc, List.of(next));
     }
+
+    /** The same copy on paper again, for example after a paper jam. The number stays and the reprint is counted. */
+    @Audited(action = AuditAction.DOWNLOAD, module = AuditModule.DOCUMENT, entityType = "Document", captureNewValue = false, captureOldValue = false)
+    @Transactional
+    public Issued reprint(Long copyId, CopyDtos.Reprint req) {
+        DocumentCopy c = managed(copyId);
+        Document doc = readable(c.getDocumentId());
+        if (!actions(c, doc).contains("reprint")) throw AppException.badRequest("This copy can't be printed again. Only a printed copy in use, of an effective version, can.");
+        c.setPrintCount(c.getPrintCount() + 1);
+        copies.saveAndFlush(c);
+        String what = "Reprint " + (c.getPrintCount() - 1) + ". Reason: " + req.reason().trim();
+        record(c, "REPRINTED", what);
+        logDownload(doc);
+        audit(doc.getId(), "Copy " + c.getCopyNumber() + " printed again. " + what);
+        return file(doc, List.of(c));
+    }
+
+    private boolean past(DocumentCopy c) { return c.getExpiresOn() != null && !c.getExpiresOn().isAfter(today()); }
 
     private List<DocumentCopy> create(DocumentCopy base, int quantity, Long replaces) {
         copies.lockNumbers(base.getDocNumber());
@@ -487,6 +505,7 @@ public class CopyService {
         if (isKeeper(c) && inUse && c.getReceivedAt() == null) can.add("receive");
         if (manage && inUse) can.addAll(List.of("transfer", "recall"));
         if (manage && doc != null && doc.isEffective() && (c.getType() != DocumentCopyType.CERTIFIED || permissions.has(DmsAction.CERTIFY))) can.add("replace");
+        if (can.contains("replace") && inUse && c.getMedium() == DocumentCopy.Medium.PRINTED && !past(c)) can.add("reprint");
         if (manage || (isKeeper(c) && !inUse)) can.add("close");
         return can;
     }
@@ -501,7 +520,7 @@ public class CopyService {
                 c.getClosedAt(), c.getClosedByName(), c.getClosingNote(),
                 c.getReplacesId() == null ? null : copies.findById(c.getReplacesId()).map(DocumentCopy::getCopyNumber).orElse(null),
                 c.getStatus().open() ? null : copies.findFirstByReplacesId(c.getId()).map(DocumentCopy::getCopyNumber).orElse(null),
-                c.getStatement(), actions(c, doc));
+                c.getStatement(), c.getPrintCount(), actions(c, doc));
     }
 
     private CopyDtos.Request response(CopyRequest r) {

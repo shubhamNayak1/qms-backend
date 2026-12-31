@@ -18,13 +18,15 @@ class QmsPermissionListTest {
     private final String sql;
 
     QmsPermissionListTest() throws Exception {
-        sql = Files.readString(Path.of("src/main/resources/db/migration/V129__qms_permissions.sql"));
+        // V152 adds the verification review of deviations and incidents to the first list.
+        sql = Files.readString(Path.of("src/main/resources/db/migration/V129__qms_permissions.sql"))
+                + Files.readString(Path.of("src/main/resources/db/migration/V152__closing_route.sql"));
     }
 
     @Test
     void everyActionHasItsPermissionWithTheSameNameAndNothingIsExtra() {
         Set<String> inSql = new HashSet<>();
-        Matcher m = Pattern.compile("\\('([A-Z0-9_]+)', '([^']+)', '(QMS_[A-Z_]+)'").matcher(sql);
+        Matcher m = Pattern.compile("\\('([A-Z0-9_]+)',\\s+'([^']+)',\\s+'(QMS_[A-Z_]+)'").matcher(sql);
         while (m.find()) inSql.add(m.group(1) + "|" + m.group(2) + "|" + m.group(3));
 
         Set<String> inCode = new HashSet<>();
@@ -37,7 +39,7 @@ class QmsPermissionListTest {
                 assertThat(QmsAction.modules()).contains(module);
             }
         }
-        assertThat(inCode).hasSize(144).isEqualTo(inSql);
+        assertThat(inCode).hasSize(146).isEqualTo(inSql);
     }
 
     @Test

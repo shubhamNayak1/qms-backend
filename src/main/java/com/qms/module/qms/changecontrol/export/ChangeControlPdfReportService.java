@@ -80,6 +80,7 @@ public class ChangeControlPdfReportService {
     private final com.qms.module.admin.pdftemplate.service.PdfTemplateService pdfTemplateService;
     private final QmsDepartmentCommentService     deptCommentService;
     private final QmsDepartmentActionItemService  actionItemService;
+    private final com.qms.module.qms.common.export.PlanPdfTables plans;
     private final QmsDepartmentAttachmentService  deptAttachmentService;
     private final QmsRecordAttachmentRepository   attachmentRepository;
 
@@ -364,20 +365,19 @@ public class ChangeControlPdfReportService {
             // Action items block — one row per item so the "Action Items /
             // Target Date" pattern from the reference doc reads naturally.
             if (!items.isEmpty()) {
-                PdfPTable ait = new PdfPTable(new float[]{0.5f, 6f, 1.5f, 1.5f, 2f});
+                PdfPTable ait = new PdfPTable(new float[]{0.5f, 4f, 1.4f, 2f, 1.3f, 2.4f, 2f});
                 ait.setWidthPercentage(100);
                 ait.setSpacingBefore(2);
-                addHeader(ait, "#");
-                addHeader(ait, "Action Item");
-                addHeader(ait, "Target Date");
-                addHeader(ait, "Status");
-                addHeader(ait, "Completed By/On");
+                for (String h : new String[]{"#", "Action Item", "Target Date", "Extended To", "Status", "Action Taken", "Completed By/On"}) addHeader(ait, h);
                 int i = 1;
                 for (QmsDepartmentActionItemResponse a : items) {
                     addBody(ait, String.valueOf(i++));
-                    addBody(ait, safe(a.getDescription()));
+                    addBody(ait, safe(a.getDescription()) + (Boolean.FALSE.equals(a.getMandatory()) ? " (not mandatory)" : ""));
                     addBody(ait, a.getTargetDate() != null ? DATE_FMT.format(a.getTargetDate()) : "—");
+                    addBody(ait, a.getExtensionDate() == null ? "—" : DATE_FMT.format(a.getExtensionDate())
+                            + (a.getTargetDate() == null ? "" : " (" + java.time.temporal.ChronoUnit.DAYS.between(a.getTargetDate(), a.getExtensionDate()) + " days)") + ": " + safe(a.getExtensionReason()));
                     addBody(ait, safe(a.getStatus()));
+                    addBody(ait, safe(a.getActionTaken()));
                     addBody(ait, (a.getCompletedByName() != null ? safe(a.getCompletedByName()) : "—")
                             + (a.getCompletedAt() != null ? " / " + DT_FMT.format(a.getCompletedAt()) : ""));
                 }
@@ -529,33 +529,9 @@ public class ChangeControlPdfReportService {
      */
     private void renderExtensionRequest(Document doc, ChangeControlResponse cc)
             throws DocumentException {
-        boolean any = cc.getTargetDateExtensionDate() != null
-                || (cc.getTargetDateExtensionReason() != null && !cc.getTargetDateExtensionReason().isBlank())
-                || (cc.getTargetDateExtensionStatus() != null && !cc.getTargetDateExtensionStatus().isBlank())
-                || cc.getTargetDateExtensionRequestedAt() != null
-                || cc.getTargetDateExtensionDecidedAt() != null;
-        if (!any) return;
-
+        PdfPTable t = plans.extensions(com.qms.common.enums.QmsRecordType.CHANGE_CONTROL, cc.getId());
+        if (t == null) return;
         sectionBanner(doc, "Closure Target Date — Extension");
-        PdfPTable t = singleColTable();
-        if (cc.getTargetCompletionDate() != null) {
-            addLabeled(t, "Original Closure Target Date",
-                    DATE_FMT.format(cc.getTargetCompletionDate()));
-        }
-        if (cc.getTargetDateExtensionDate() != null) {
-            addLabeled(t, "Requested New Target Date",
-                    DATE_FMT.format(cc.getTargetDateExtensionDate()));
-        }
-        addLabeled(t, "Reason", safe(cc.getTargetDateExtensionReason()));
-        addLabeled(t, "Status", safe(cc.getTargetDateExtensionStatus()));
-        if (cc.getTargetDateExtensionRequestedAt() != null) {
-            addLabeled(t, "Requested On",
-                    DT_FMT.format(cc.getTargetDateExtensionRequestedAt()));
-        }
-        if (cc.getTargetDateExtensionDecidedAt() != null) {
-            addLabeled(t, "Decided On",
-                    DT_FMT.format(cc.getTargetDateExtensionDecidedAt()));
-        }
         doc.add(t);
     }
 
@@ -689,6 +665,9 @@ public class ChangeControlPdfReportService {
             case PENDING_CUSTOMER_COMMENT:  return "Awaiting Customer Comment";
             case PENDING_HEAD_QA:           return "Awaiting Head-QA Approval";
             case PENDING_VERIFICATION:      return "Awaiting Verification";
+            case PENDING_CLOSURE:           return "Awaiting Closure by the Initiator";
+            case PENDING_CLOSURE_HOD:       return "Awaiting HOD Closure";
+            case PENDING_FINAL_CLOSURE:     return "Awaiting Final Closure";
             case CLOSED:                    return "Closed";
             case REJECTED:                  return "Rejected";
             case CANCELLED:                 return "Cancelled";

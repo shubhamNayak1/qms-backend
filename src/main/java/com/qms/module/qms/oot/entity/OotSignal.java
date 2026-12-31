@@ -49,5 +49,6 @@ public class OotSignal extends BaseEntity {
     @Column(name = "linked_capa_id")      private Long linkedCapaId;
 
     @Column(name = "acknowledged_at")     private LocalDateTime acknowledgedAt;
+    @Column(name = "acknowledged_by_name", length = 150) private String acknowledgedByName;
     @Column(name = "acknowledged_by")     private Long          acknowledgedBy;
 }
