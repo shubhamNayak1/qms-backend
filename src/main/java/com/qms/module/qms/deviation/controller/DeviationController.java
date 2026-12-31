@@ -189,18 +189,15 @@ public class DeviationController {
     /**
      * Cross-module handoff: spawns a CAPA from this Deviation. Stamps the
      * new CAPA's record number on the Deviation's {@code linked_capa_number}.
-     * Idempotent — returns null when already linked.
+     * Refused when it already has one.
      */
     @PostMapping("/{id}/spawn-capa")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<com.qms.module.qms.capa.dto.response.CapaResponse>> spawnCapa(
             @PathVariable Long id,
-            @RequestParam(required = false) String preliminaryInvestigation) {
-        var capa = deviationService.spawnCapa(id, preliminaryInvestigation);
-        return ApiResponse.ok(capa == null
-                ? "Deviation already linked to a CAPA — no new record created"
-                : "CAPA spawned from Deviation",
-                capa);
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        var capa = deviationService.spawnCapa(id, body == null ? null : body.get("reason"));
+        return ApiResponse.ok("CAPA raised", capa);
     }
 
 }

@@ -59,6 +59,7 @@ public class SecurityConfig {
     private static final String[] PUBLIC_URLS = {
             // Auth endpoints that do NOT require a token
             "/api/v1/auth/login",
+            "/api/v1/auth/captcha",
             "/api/v1/auth/refresh",
             "/api/v1/auth/logout",
             "/api/v1/auth/forgot-password",

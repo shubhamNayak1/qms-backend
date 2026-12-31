@@ -232,25 +232,23 @@ public class ChangeControlService {
     /**
      * Cross-module CAPA spawn — called when this Change Control needs a
      * CAPA cross-link. Stamps the new CAPA's record number on this CC's
-     * {@code linked_capa_number}. Idempotent.
+     * {@code linked_capa_number}. Refused when it already has one.
      */
     @Audited(action = AuditAction.SUBMIT, module = AuditModule.CHANGE_CONTROL,
              entityType = "ChangeControl", entityIdArgIndex = 0,
-             description = "Change Control spawned a CAPA cross-link")
+             description = "CAPA raised from this record")
     @Transactional
-    public ChangeControlResponse spawnCapa(Long id, String preliminaryInvestigation) {
+    public ChangeControlResponse spawnCapa(Long id, String reason) {
         ChangeControl cc = findById(id);
-        access.requireOn(cc, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
+        access.requireMayRaiseCapa(cc);
         if (cc.getLinkedCapaNumber() != null && !cc.getLinkedCapaNumber().isBlank()) {
-            log.info("Change Control {} already linked to CAPA {}; skipping spawn.",
-                    cc.getRecordNumber(), cc.getLinkedCapaNumber());
-            return toResponse(cc);
+            throw AppException.badRequest("This record already has " + cc.getLinkedCapaNumber() + ".");
         }
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(cc)))
                 .build());
 
-        CapaResponse capa = capaService.spawnFromParent(cc, preliminaryInvestigation);
+        CapaResponse capa = capaService.spawnFromParent(cc, reason);
         cc.setLinkedCapaNumber(capa.getRecordNumber());
         log.info("Spawned CAPA {} from Change Control {}",
                 capa.getRecordNumber(), cc.getRecordNumber());

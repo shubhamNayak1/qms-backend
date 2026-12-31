@@ -48,6 +48,7 @@ class AuthServiceTest {
     @Mock private com.qms.module.security.ipwhitelist.service.IpWhitelistService ipWhitelistService;
 
     @Mock private UserSessionService sessions;
+    @Mock private com.qms.module.security.captcha.CaptchaService captcha;
     @Mock private com.qms.module.user.repository.PasswordPolicyRepository policies;
     @Mock private PasswordPolicyService passwordPolicyService;
     @Mock private com.qms.module.license.service.LicenseService licenseService;
@@ -252,5 +253,18 @@ class AuthServiceTest {
 
             verify(sessions).endCurrent("LOGOUT");
         }
+    }
+
+    @Test
+    @DisplayName("login — with a picture due, the password is not looked at until it is solved")
+    void login_pictureDue_passwordNotChecked() {
+        when(ipWhitelistService.isAllowedPreAuth(any())).thenReturn(true);
+        when(captcha.isNeededFor("john")).thenReturn(true);
+        LoginRequest req = new LoginRequest();
+        req.setUsernameOrEmail("john");
+        req.setPassword("whatever");
+        assertThatThrownBy(() -> authService.login(req, new org.springframework.mock.web.MockHttpServletRequest()))
+                .isInstanceOf(AppException.class).hasMessageContaining("picture");
+        org.mockito.Mockito.verifyNoInteractions(authenticationManager);
     }
 }

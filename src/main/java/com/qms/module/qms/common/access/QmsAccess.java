@@ -144,6 +144,16 @@ public class QmsAccess {
         if (!canView(me, r)) requireView(r);
     }
 
+    /** Raising a CAPA from this record: once it is handed in and until it is finished. */
+    public void requireMayRaiseCapa(QmsRecord r) {
+        requireOn(r, QmsAction.RAISE_CAPA);
+        if (!takesCapa(r.getStatus())) {
+            throw AppException.badRequest("A CAPA is raised from a record that is handed in and not finished yet.");
+        }
+    }
+
+    private static boolean takesCapa(QmsStatus at) { return at != QmsStatus.DRAFT && !isFinished(at); }
+
     /** A permission that works on records of the person's own department. */
     public void requireInDepartment(QmsRecordType type, QmsAction action, Long departmentId) {
         QmsActor me = me();
@@ -276,6 +286,7 @@ public class QmsAccess {
             boolean ok = switch (a) {
                 case LINE_ITEMS -> edit;
                 case CHANGE_CATEGORY, EXTENSION_REQUEST -> !r.isTerminal();
+                case RAISE_CAPA -> takesCapa(r.getStatus());
                 case DEPT_EFFECTIVENESS_SUBMIT -> me.inDepartment(r.getDepartmentId());
                 default -> true;
             };

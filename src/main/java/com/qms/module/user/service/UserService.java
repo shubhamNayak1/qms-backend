@@ -293,6 +293,29 @@ public class UserService {
         return userMapper.toUserResponse(saved);
     }
 
+    /** Takes one role away, as decided in an access review; the other roles stay. */
+    @Audited(action = AuditAction.ROLE_REMOVED, module = AuditModule.USER,
+             entityType = "User", entityIdArgIndex = 0)
+    @Transactional
+    public UserResponse removeRole(Long userId, Long roleId, String why) {
+        User user = findById(userId);
+        VendorAccount.requireEditable(user);
+        Role role = user.getRoles().stream().filter(r -> r.getId().equals(roleId)).findFirst().orElse(null);
+        if (role != null) {
+            if ("ADMIN".equals(role.getName()) && Boolean.TRUE.equals(user.getIsActive())
+                    && userRepository.countOthersWithRole("ADMIN", userId) == 0) {
+                throw AppException.badRequest("This is the only administrator. Give somebody else the Admin role first.");
+            }
+            AuditContextHolder.set(AuditContext.builder()
+                    .oldValue(auditSerializer.serialize(userMapper.toUserResponse(user)))
+                    .description("Role " + role.getName() + " removed from " + user.getUsername() + ": " + why)
+                    .build());
+            user.removeRole(role);
+            log.info("Role {} removed from user '{}': {}", role.getName(), user.getUsername(), why);
+        }
+        return userMapper.toUserResponse(userRepository.save(user));
+    }
+
     @Audited(action = AuditAction.PASSWORD_CHANGED, module = AuditModule.USER,
              entityType = "User", entityIdArgIndex = 0, captureNewValue = false)
     @Transactional
@@ -629,6 +652,8 @@ public class UserService {
                 .moduleAccess(moduleAccess)
                 .qaHead(orgSecurityService.isUserQaHead(user))
                 .products(products.active())
+                .sessionIdleMinutes(securitySettings.getInt(
+                        com.qms.module.security.settings.service.SecuritySettingsService.K_SESSION_IDLE_MINUTES))
                 .build();
     }
 

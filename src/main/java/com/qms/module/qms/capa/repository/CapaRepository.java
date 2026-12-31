@@ -24,6 +24,10 @@ public interface CapaRepository extends JpaRepository<Capa, Long>, JpaSpecificat
 
     boolean existsByRecordNumberAndIsDeletedFalse(String recordNumber);
 
+    /** The latest CAPA made for a record, leaving out one status (cancelled ones). */
+    Optional<Capa> findFirstByParentRecordTypeAndParentRecordIdAndStatusNotAndIsDeletedFalseOrderByIdDesc(
+            String parentRecordType, Long parentRecordId, QmsStatus leftOut);
+
     // ── Dashboard counters ───────────────────────────────────
 
     long countByStatusAndIsDeletedFalse(QmsStatus status);

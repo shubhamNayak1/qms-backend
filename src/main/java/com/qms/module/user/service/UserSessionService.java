@@ -1,6 +1,7 @@
 package com.qms.module.user.service;
 
 import com.qms.common.util.ZoneIds;
+import com.qms.module.security.settings.service.SecuritySettingsService;
 import com.qms.module.user.entity.UserSession;
 import com.qms.module.user.repository.UserSessionRepository;
 import lombok.RequiredArgsConstructor;
@@ -35,9 +36,23 @@ public class UserSessionService {
     @Value("${security.session.concurrent-limit:5}")
     private int concurrentLimit;
 
-    /** A session lasts as long as the refresh token that can continue it. */
+    /** A session never lasts longer unused than the refresh token that can continue it. */
     @Value("${jwt.refresh-token-expiry-ms}")
     private long lifetimeMs;
+
+    private final SecuritySettingsService settings;
+
+    /**
+     * The page signs an idle person out on the minute. This ends the session of a page that
+     * was simply closed, a little later: a page in use only calls the server now and then.
+     */
+    private static final int SLACK_MINUTES = 5;
+
+    private LocalDateTime endsUnused(LocalDateTime now) {
+        Duration idle = Duration.ofMinutes(settings.getInt(SecuritySettingsService.K_SESSION_IDLE_MINUTES) + SLACK_MINUTES);
+        Duration longest = Duration.ofMillis(lifetimeMs);
+        return now.plus(idle.compareTo(longest) < 0 ? idle : longest);
+    }
 
     /** Request attribute holding the session of the signed-in caller. */
     public static final String KEY = "qms.sessionKey";
@@ -54,7 +69,7 @@ public class UserSessionService {
                 .userAgent(cut(ua, 500))
                 .createdAtTs(now)
                 .lastSeenAt(now)
-                .expiresAt(now.plus(Duration.ofMillis(lifetimeMs)))
+                .expiresAt(endsUnused(now))
                 .build();
         s = repo.save(s);
         enforceConcurrentLimit(userId);
@@ -65,13 +80,13 @@ public class UserSessionService {
         return s == null || s.length() <= max ? s : s.substring(0, max);
     }
 
-    /** True while the session of a token may be used; notes at most every five minutes that it was. */
+    /** True while the session of a token may be used; notes at most once a minute that it was. */
     @Transactional
     public boolean use(String key) {
         UserSession s = key == null ? null : live(key);
         if (s == null) return false;
         LocalDateTime now = ZoneIds.nowApp();
-        if (s.getLastSeenAt().isBefore(now.minusMinutes(5))) repo.touch(key, now);
+        if (s.getLastSeenAt().isBefore(now.minusMinutes(1))) repo.touch(key, now, endsUnused(now));
         return true;
     }
 
@@ -91,7 +106,7 @@ public class UserSessionService {
         LocalDateTime now = ZoneIds.nowApp();
         s.setRefreshKey(UUID.randomUUID().toString());
         s.setLastSeenAt(now);
-        s.setExpiresAt(now.plus(Duration.ofMillis(lifetimeMs)));
+        s.setExpiresAt(endsUnused(now));
         return s.getRefreshKey();
     }
 

@@ -54,6 +54,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void initFilterBean() {
         this.rules = List.of(
                 new Rule("/api/v1/auth/login",            "POST", loginRpm),
+                new Rule("/api/v1/auth/captcha",          "POST", loginRpm * 3),
                 new Rule("/api/v1/auth/forgot-password",  "POST", forgotRpm),
                 new Rule("/api/v1/auth/reset-password",   "POST", resetRpm),
                 new Rule("/api/v1/auth/e-sign",           "POST", esignRpm, true),

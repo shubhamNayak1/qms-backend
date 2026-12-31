@@ -29,8 +29,8 @@ public interface UserSessionRepository extends JpaRepository<UserSession, Long> 
     List<UserSession> findActiveByUser(@Param("userId") Long userId, @Param("now") LocalDateTime now);
 
     @Modifying
-    @Query("UPDATE UserSession s SET s.lastSeenAt = :now WHERE s.sessionKey = :key")
-    void touch(@Param("key") String key, @Param("now") LocalDateTime now);
+    @Query("UPDATE UserSession s SET s.lastSeenAt = :now, s.expiresAt = :until WHERE s.sessionKey = :key")
+    void touch(@Param("key") String key, @Param("now") LocalDateTime now, @Param("until") LocalDateTime until);
 
     /** Sessions still open; those of the BaserasTech support account only for that account itself. */
     @Query("""

@@ -162,9 +162,9 @@ public class ChangeControlController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<ChangeControlResponse>> spawnCapa(
             @PathVariable Long id,
-            @RequestParam(required = false) String preliminaryInvestigation) {
-        return ApiResponse.ok("CAPA spawned from Change Control",
-                changeControlService.spawnCapa(id, preliminaryInvestigation));
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        return ApiResponse.ok("CAPA raised",
+                changeControlService.spawnCapa(id, body == null ? null : body.get("reason")));
     }
 
     /**

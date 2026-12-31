@@ -165,12 +165,9 @@ public class MarketComplaintController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<com.qms.module.qms.capa.dto.response.CapaResponse>> spawnCapa(
             @PathVariable Long id,
-            @RequestParam(required = false) String preliminaryInvestigation) {
-        var capa = complaintService.spawnCapa(id, preliminaryInvestigation);
-        return ApiResponse.ok(capa == null
-                ? "Market Complaint already linked to a CAPA — no new record created"
-                : "CAPA spawned from Market Complaint",
-                capa);
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        var capa = complaintService.spawnCapa(id, body == null ? null : body.get("reason"));
+        return ApiResponse.ok("CAPA raised", capa);
     }
 
 }
