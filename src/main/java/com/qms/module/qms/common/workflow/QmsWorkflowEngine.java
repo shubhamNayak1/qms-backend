@@ -68,6 +68,8 @@ public class QmsWorkflowEngine {
     // successful transition. Best-effort; never breaks the transition.
     private final com.qms.module.notification.service.QmsRecordNotifier notifier;
     // Phase 4 Stage 7B — formal CC# issuance at QA review.
+    private final com.qms.module.qms.duty.RecordDuties duties;
+
     private final JdbcTemplate jdbcTemplate;
 
     private static final TypeReference<List<StatusHistoryEntry>> HISTORY_TYPE =
@@ -163,6 +165,7 @@ public class QmsWorkflowEngine {
         // cancel) is e-signed. The signature is verified and stored here, in
         // the same transaction and only after every guard above has passed.
         if (newStatus == QmsStatus.CLOSED || newStatus == QmsStatus.PENDING_FINAL_CLOSURE) requireVerificationFieldsFilled(record);
+        if (newStatus == QmsStatus.CLOSED) duties.requireDoneForClosing(record);
         StageRequiredFields.check(record, current, newStatus, isReturn);
         StageRequiredFields.checkExtra(record, workflowRules.extraRequiredFields(record.getRecordType(), current),
                 newStatus, isReturn);

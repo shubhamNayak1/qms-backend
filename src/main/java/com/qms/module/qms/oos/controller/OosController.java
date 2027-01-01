@@ -75,6 +75,14 @@ public class OosController {
         return ApiResponse.ok(service.advancePhase(id, req));
     }
 
+    @PostMapping("/{id}/raise-capa")
+    @PreAuthorize("@registers.may('OOS_MANAGE') or @registers.may('OOS_DECIDE')")
+    @Operation(summary = "Make a draft CAPA for this OOS and link it")
+    public ResponseEntity<ApiResponse<OosResponse>> raiseCapa(
+            @PathVariable Long id, @RequestBody(required = false) com.qms.module.qms.register.RegisterCapa.Wish body) {
+        return ApiResponse.ok(service.raiseCapa(id, body));
+    }
+
     @PostMapping("/{id}/close")
     @PreAuthorize("@registers.may('OOS_DECIDE')")
     @Operation(summary = "Head-QA closes an OOS at PENDING_HEAD_QA")

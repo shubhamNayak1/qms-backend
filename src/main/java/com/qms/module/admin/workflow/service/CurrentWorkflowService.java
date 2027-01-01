@@ -65,6 +65,7 @@ public class CurrentWorkflowService {
     private final WorkflowTransitionRepository txRepo;
     private final QmsWorkflowEngine            engine;
     private final com.qms.module.qms.common.access.QmsAccess access;
+    private final com.qms.module.qms.duty.RecordDuties duties;
 
     /** FORWARD = what "Approve" does; OPTION = another way on; BACK / REJECT / CANCEL as named. */
     public enum MoveKind { FORWARD, OPTION, BACK, REJECT, CANCEL }
@@ -123,6 +124,7 @@ public class CurrentWorkflowService {
      * @param canReturnToDraft a rejected or reopened record this user may take back to draft
      * @param can         what the signed-in person may do on this record: permission names, EDIT and WITHDRAW
      * @param departments the departments they act for
+     * @param duties      what the record still asks for besides the workflow, and dutiesDone what was recorded
      * @param sendBackTo  earlier stages the signed-in user may send this record back to
      */
     public record RecordWorkflow(String source, Integer version, boolean nextChanged,
@@ -130,7 +132,9 @@ public class CurrentWorkflowService {
                                  boolean canReopen, boolean canReject,
                                  Set<String> can, Set<Long> departments, List<String> sendBackTo,
                                  List<OptionalNext> optionalNext, boolean canReturnToDraft,
-                                 List<WorkflowDesignerService.StageField> fields) {}
+                                 List<WorkflowDesignerService.StageField> fields,
+                                 List<com.qms.module.qms.duty.RecordDuties.Duty> duties,
+                                 List<com.qms.module.qms.duty.RecordDuties.Fact> dutiesDone) {}
 
     @Transactional(readOnly = true)
     public RecordWorkflow forRecord(QmsRecord record) {
@@ -138,6 +142,9 @@ public class CurrentWorkflowService {
         QmsStatus at = record.getStatus();
         CurrentWorkflow live = current(type.name());
         var rights = access.rightsOn(record);
+
+        Set<String> can = new HashSet<>(rights.can());
+        if (can.contains("RAISE_CAPA") && duties.liveCapa(record) != null) can.remove("RAISE_CAPA");   // one CAPA per record
 
         List<ScreenMove> moves = moves(type, at).stream().map(m -> {
             QmsStatus to = QmsStatus.valueOf(m.toStatus());
@@ -154,12 +161,13 @@ public class CurrentWorkflowService {
                 route(live), moves,
                 at == CLOSED && engine.canMove(record, DRAFT),
                 engine.canMove(record, REJECTED),
-                rights.can(), rights.departments(),
+                can, rights.departments(),
                 engine.sendBackTargets(record).stream().map(Enum::name).toList(),
                 engine.optionalStages(record).stream().map(s -> new OptionalNext(s.setting(), s.status().name(),
                         label(at, s.status(), MoveKind.FORWARD))).toList(),
                 (at == REJECTED || at == REOPENED) && engine.canMove(record, DRAFT),
-                designer.stageFields(live.definitionId(), type, at));
+                designer.stageFields(live.definitionId(), type, at),
+                duties.open(record), duties.facts(record));
     }
 
     /** Main route plus the side stages it can go on to, each placed after the stage that leads to it. */

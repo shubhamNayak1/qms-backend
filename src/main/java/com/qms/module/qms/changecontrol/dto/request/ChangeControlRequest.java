@@ -103,12 +103,8 @@ public class ChangeControlRequest extends QmsBaseRequest {
     // Phase 4 Stage 7E — Customer / regulatory notification toggles.
     private Boolean customerNotificationRequired;
     private String  customerNotificationEmail;
-    private Boolean customerNotificationSent;
-    private java.time.LocalDateTime customerNotificationSentAt;
     private Boolean regulatoryNotificationRequired;
     private String  regulatoryNotificationAuthority;
-    private Boolean regulatoryNotificationSent;
-    private java.time.LocalDateTime regulatoryNotificationSentAt;
 
     // Stage 15A (Batch-8) — QRM linkage (mirrors Deviation).
     private Boolean qrmRequired;

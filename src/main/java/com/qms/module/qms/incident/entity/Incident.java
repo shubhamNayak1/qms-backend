@@ -15,7 +15,7 @@ import java.time.LocalDate;
         @Index(name = "idx_inc_severity", columnList = "severity")
 })
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
-public class Incident extends QmsRecord {
+public class Incident extends QmsRecord implements com.qms.module.qms.duty.CapaFlag {
 
     /** Safety / Quality / Environmental / Equipment / Personnel */
     @Column(name = "incident_type", length = 80)
@@ -52,6 +52,12 @@ public class Incident extends QmsRecord {
     @Column(name = "capa_required")
     @Builder.Default
     private Boolean capaRequired = false;
+
+    @Column(name = "capa_not_needed_reason", columnDefinition = "TEXT")
+    private String capaNotNeededReason;
+
+    @Column(name = "capa_not_needed_by", length = 150)
+    private String capaNotNeededBy;
 
     /**
      * CAPA record number generated at HOD Assessment when capaRequired flips
@@ -131,4 +137,7 @@ public class Incident extends QmsRecord {
 
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.INCIDENT); }
+
+    @Override public String capaNumber() { return linkedCapaNumber; }
+    @Override public void capaNumber(String number) { linkedCapaNumber = number; capaReference = number; }
 }

@@ -40,6 +40,7 @@ public class OotService {
     private final OrgSecurityService  orgSecurity;
     private final RegisterAccess      registers;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final com.qms.module.qms.register.RegisterCapa capas;
 
     // ── Rule CRUD ─────────────────────────────────────────────
 
@@ -133,9 +134,29 @@ public class OotService {
 
     @Transactional(readOnly = true)
     public List<OotSignal> listSignals(Long ruleId, boolean unackOnly) {
-        if (ruleId != null) return signalRepo.findAllByRuleIdAndIsDeletedFalseOrderByObservedAtDesc(ruleId);
-        if (unackOnly)      return signalRepo.findAllByAcknowledgedAtIsNullAndIsDeletedFalseOrderByObservedAtDesc();
-        return signalRepo.findAllByIsDeletedFalseOrderByObservedAtDesc();
+        List<OotSignal> rows = ruleId != null ? signalRepo.findAllByRuleIdAndIsDeletedFalseOrderByObservedAtDesc(ruleId)
+                : unackOnly ? signalRepo.findAllByAcknowledgedAtIsNullAndIsDeletedFalseOrderByObservedAtDesc()
+                : signalRepo.findAllByIsDeletedFalseOrderByObservedAtDesc();
+        var numbers = capas.numbers(rows.stream().map(OotSignal::getLinkedCapaId).toList());
+        rows.forEach(s -> s.setLinkedCapaNumber(s.getLinkedCapaId() == null ? null : numbers.get(s.getLinkedCapaId())));
+        return rows;
+    }
+
+    /** Raises a CAPA for a signal, answered or not. */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "OotSignal", description = "CAPA raised from this signal", entityIdArgIndex = 0)
+    @Transactional
+    public OotSignal raiseCapa(Long signalId, com.qms.module.qms.register.RegisterCapa.Wish wish) {
+        OotSignal s = signalRepo.findById(signalId).orElseThrow(() -> AppException.notFound("OotSignal", signalId));
+        registers.before(s);
+        var capa = capas.raise("OOT", s.getId(), s.getNumber(), s.getLinkedCapaId(), s.getProductName(), s.getBatchNumber(), "Out of trend: " + s.getProductName() + " / " + s.getTestName(),
+                "Out-of-trend signal " + s.getNumber() + ": " + s.getProductName() + ", " + s.getTestName()
+                        + (s.getBatchNumber() == null || s.getBatchNumber().isBlank() ? "" : ", batch " + s.getBatchNumber())
+                        + ". Result: " + s.getObservedValue().stripTrailingZeros().toPlainString() + ". Signal: " + inWords(s.getSignalKind()) + "."
+                        + (s.getNarrative() == null ? "" : "\n" + s.getNarrative()), wish,
+                s.getSeverity() == OotSignal.Severity.CRITICAL ? com.qms.common.enums.Priority.HIGH : com.qms.common.enums.Priority.MEDIUM);
+        s.setLinkedCapaId(capa.getId());
+        s.setLinkedCapaNumber(capa.getRecordNumber());
+        return signalRepo.save(s);
     }
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "OotSignal", description = "Out-of-trend signal answered", entityIdArgIndex = 0)
@@ -157,7 +178,20 @@ public class OotService {
         s.setNarrative(narrative);
         if (linkedOosId       != null) s.setLinkedOosId(linkedOosId);
         if (linkedDeviationId != null) s.setLinkedDeviationId(linkedDeviationId);
-        if (linkedCapaId      != null) s.setLinkedCapaId(linkedCapaId);
+        if (linkedCapaId != null) {
+            capas.requireLive(linkedCapaId);
+            s.setLinkedCapaId(linkedCapaId);
+        }
         return signalRepo.save(s);
+    }
+
+    private static String inWords(OotSignal.SignalKind k) {
+        return switch (k) {
+            case ABOVE_UCL        -> "above the upper limit";
+            case BELOW_LCL        -> "below the lower limit";
+            case RUN_ABOVE_TARGET -> "seven results in a row above the target";
+            case RUN_BELOW_TARGET -> "seven results in a row below the target";
+            case CUSUM_DRIFT      -> "slow drift";
+        };
     }
 }

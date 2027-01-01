@@ -43,6 +43,7 @@ public class RecordReminders {
     private final QmsMails                 mails;
     private final EmailNotificationService emails;
     private final DepartmentRepository     departments;
+    private final com.qms.module.qms.duty.RecordDuties duties;
 
     @Value("${qms.notify.due-soon.days:7,3,1}")
     private Set<Long> daysBefore;
@@ -60,6 +61,13 @@ public class RecordReminders {
                 overdue(crew, r, late);
             }
         }
+        // Reports to an authority and the end of temporary changes, at the same distances.
+        duties.allOpen().forEach((r, open) -> open.forEach(d -> {
+            if (d.due() == null) return;
+            long late = ChronoUnit.DAYS.between(d.due(), today);
+            if (daysBefore.contains(-late) || late == 0 || (late > 0 && (late - 1) % 7 == 0))
+                crew.who(a -> com.qms.module.qms.duty.RecordDuties.may(a, r, d.key())).forEach(u -> mails.duty(r, d, u));
+        }));
     }
 
     private void overdue(QmsNextPeople.Crew crew, QmsRecord r, long late) {

@@ -47,8 +47,12 @@ public class OotSignal extends BaseEntity {
     @Column(name = "linked_oos_id")       private Long linkedOosId;
     @Column(name = "linked_deviation_id") private Long linkedDeviationId;
     @Column(name = "linked_capa_id")      private Long linkedCapaId;
+    /** Filled for the list; null when there is none or it was cancelled. */
+    @Transient                            private String linkedCapaNumber;
 
     @Column(name = "acknowledged_at")     private LocalDateTime acknowledgedAt;
     @Column(name = "acknowledged_by_name", length = 150) private String acknowledgedByName;
     @Column(name = "acknowledged_by")     private Long          acknowledgedBy;
+
+    public String getNumber() { return getId() == null ? null : "OOT-" + getId(); }
 }

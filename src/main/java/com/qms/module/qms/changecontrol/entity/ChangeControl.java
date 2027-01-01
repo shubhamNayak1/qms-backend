@@ -267,6 +267,12 @@ public class ChangeControl extends QmsRecord {
     @Column(name = "customer_notification_sent_at")
     private java.time.LocalDateTime customerNotificationSentAt;
 
+    @Column(name = "customer_notification_note", columnDefinition = "TEXT")
+    private String customerNotificationNote;
+
+    @Column(name = "customer_notification_by", length = 150)
+    private String customerNotificationBy;
+
     // ── Phase 4 Stage 7E — Regulatory notification ─────────────────
     // Distinct from regulatory_submission_* (pre-approval dossier).
     // This is the POST-approval notification to the regulator that the
@@ -284,6 +290,27 @@ public class ChangeControl extends QmsRecord {
 
     @Column(name = "regulatory_notification_sent_at")
     private java.time.LocalDateTime regulatoryNotificationSentAt;
+
+    @Column(name = "regulatory_notification_note", columnDefinition = "TEXT")
+    private String regulatoryNotificationNote;
+
+    @Column(name = "regulatory_notification_by", length = 150)
+    private String regulatoryNotificationBy;
+
+    // ── The end of a temporary change ─────────────────────────────
+
+    @Column(name = "temporary_ended_on")
+    private LocalDate temporaryEndedOn;
+
+    /** BACK (to the earlier state) or PERMANENT. */
+    @Column(name = "temporary_end_outcome", length = 20)
+    private String temporaryEndOutcome;
+
+    @Column(name = "temporary_end_note", columnDefinition = "TEXT")
+    private String temporaryEndNote;
+
+    @Column(name = "temporary_ended_by", length = 150)
+    private String temporaryEndedBy;
 
     // ── Stage 15A (Batch-8) — QRM linkage (mirrors Deviation V88) ──────
     // Free-text reference into the QRM document register. qrmOutcome and
@@ -304,4 +331,12 @@ public class ChangeControl extends QmsRecord {
 
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.CHANGE_CONTROL); }
+
+    /** The day the change took effect; until that is recorded, the planned day. */
+    public LocalDate temporaryStart() { return getVerificationEffectiveOn() != null ? getVerificationEffectiveOn() : implementationDate; }
+
+    /** When a temporary change is over, or null while its start or length is not known. */
+    public LocalDate temporaryEnd() {
+        return temporaryStart() == null || temporaryPeriodDays == null ? null : temporaryStart().plusDays(temporaryPeriodDays);
+    }
 }

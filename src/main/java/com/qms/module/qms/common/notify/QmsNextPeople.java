@@ -42,6 +42,11 @@ public class QmsNextPeople {
                     r.getRaisedById(), open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId()))).map(Map.Entry::getKey).toList();
         }
 
+        /** Everyone this is true of. */
+        public List<User> who(Predicate<QmsActor> is) {
+            return people.entrySet().stream().filter(e -> is.test(e.getValue())).map(Map.Entry::getKey).toList();
+        }
+
         /** No department owes a comment, or a file, at this step. */
         public boolean departmentsDone(QmsRecord r) {
             return (r.getStatus() == QmsStatus.PENDING_DEPT_COMMENT ? open.commentsOn(r.getRecordType(), r.getId()) : open.filesOn(r.getRecordType(), r.getId())).isEmpty();

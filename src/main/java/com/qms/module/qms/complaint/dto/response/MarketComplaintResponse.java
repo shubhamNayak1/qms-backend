@@ -25,6 +25,7 @@ public class MarketComplaintResponse extends QmsBaseResponse {
     private Boolean   reportableToAuthority;
     private String    authorityReportReference;
     private LocalDate authorityReportDate;
+    private LocalDate authorityReportDue;
     private String    resolutionDetails;
     private String    customerResponse;
     private LocalDate customerNotifiedDate;

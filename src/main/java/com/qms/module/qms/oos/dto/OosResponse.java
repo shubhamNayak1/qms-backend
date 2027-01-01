@@ -23,6 +23,8 @@ public class OosResponse {
     private String     oosOutcome;
     private String     outcomeJustification;
     private Long       linkedCapaId;
+    /** Null when there is none, or when it was cancelled. */
+    private String     linkedCapaNumber;
 
     private String     productName;
     private String     batchNumber;
@@ -39,6 +41,7 @@ public class OosResponse {
     private String     phaseIiNarrative;
     private String     phaseIiiNarrative;
 
+    private Long       raisedById;
     private String     raisedByName;
     private String     assignedToName;
     private String     departmentName;
@@ -71,6 +74,7 @@ public class OosResponse {
                 .phaseIbNarrative(o.getPhaseIbNarrative())
                 .phaseIiNarrative(o.getPhaseIiNarrative())
                 .phaseIiiNarrative(o.getPhaseIiiNarrative())
+                .raisedById(o.getRaisedById())
                 .raisedByName(o.getRaisedByName())
                 .assignedToName(o.getAssignedToName())
                 .departmentName(o.getDepartmentName())

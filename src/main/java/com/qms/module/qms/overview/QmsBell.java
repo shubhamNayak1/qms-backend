@@ -41,6 +41,7 @@ public class QmsBell implements BellSource {
     private final com.qms.module.qms.investigation.InvestigationRepository investigations;
     private final com.qms.module.qms.common.service.QmsRecordLookupService records;
     private final com.qms.module.qms.common.repository.QmsDepartmentActionItemRepository actions;
+    private final com.qms.module.qms.duty.RecordDuties duties;
 
     /** Statuses that require a manager / QA-officer to act (approval queue). */
     private static final List<QmsStatus> MANAGER_APPROVAL_STATUSES = List.of(
@@ -72,6 +73,7 @@ public class QmsBell implements BellSource {
         items.addAll(buildPositionalQmsNotifications(r.today(), items));
         items.addAll(investigations(r.id(), r.today()));
         items.addAll(actionPlans(r.today()));
+        items.addAll(duties(r.today()));
         return items;
     }
 
@@ -96,6 +98,25 @@ public class QmsBell implements BellSource {
                     .actionRequired(late ? "Take an extension, then complete the action" : "Complete the action")
                     .link(resolveQmsLink(type) + "/" + r.getId()).createdAt(a.getCreatedAt()).build());
         }
+        return items;
+    }
+
+    /** Notices and reports this person has to give, and temporary changes that are over or end within a week. */
+    private List<NotificationItem> duties(LocalDate today) {
+        var me = access.me();
+        if (me.systemAccount()) return List.of();
+        List<NotificationItem> items = new ArrayList<>();
+        duties.allOpen().forEach((r, open) -> open.forEach(d -> {
+            if (!com.qms.module.qms.duty.RecordDuties.may(me, r, d.key())) return;
+            if (d.key() == com.qms.module.qms.duty.RecordDuties.Key.TEMPORARY && (d.due() == null || d.due().isAfter(today.plusDays(7)))) return;
+            boolean late = d.due() != null && d.due().isBefore(today);
+            String type = r.getRecordType().name();
+            items.add(NotificationItem.builder().id(r.getId()).recordNumber(r.getRecordNumber()).title(r.getTitle())
+                    .message(d.text() + ": " + r.getRecordNumber() + (late ? ". This is late." : "."))
+                    .severity(late ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING).category(NotificationCategory.QMS)
+                    .module(type).status(r.getStatus().name()).dueDate(d.due()).overdue(late)
+                    .actionRequired("Record it under Still to do").link(resolveQmsLink(type) + "/" + r.getId()).createdAt(r.getUpdatedAt()).build());
+        }));
         return items;
     }
 
