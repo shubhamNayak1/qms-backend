@@ -55,6 +55,7 @@ public class MarketComplaintService {
     private final AuditValueSerializer      auditSerializer;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.qms.common.access.QmsAccess access;
+    private final com.qms.module.qms.duty.RecordDuties duties;
 
     public PageResponse<MarketComplaintResponse> search(QmsStatus status, Priority priority,
                                                          String category, Long assignedTo,
@@ -212,15 +213,13 @@ public class MarketComplaintService {
     public com.qms.module.qms.capa.dto.response.CapaResponse spawnCapa(Long id, String reason) {
         MarketComplaint mc = findById(id);
         access.requireMayRaiseCapa(mc);
-        if (mc.getCapaReference() != null && !mc.getCapaReference().isBlank()) {
-            throw AppException.badRequest("This record already has " + mc.getCapaReference() + ".");
-        }
+        duties.requireNoCapa(mc);
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(mc)))
                 .build());
 
         var capa = capaService.spawnFromParent(mc, reason);
-        mc.setCapaRequired(true);
+        mc.takeCapaRequired(true);
         mc.setCapaReference(capa.getRecordNumber());
         complaintRepository.save(mc);
         log.info("Spawned CAPA {} from Market Complaint {}",
@@ -257,14 +256,13 @@ public class MarketComplaintService {
         if (req.getComplaintSource()           != null) mc.setComplaintSource(req.getComplaintSource());
         if (req.getReceivedDate()              != null) mc.setReceivedDate(req.getReceivedDate());
         if (req.getReportableToAuthority()     != null) mc.setReportableToAuthority(req.getReportableToAuthority());
-        if (req.getAuthorityReportReference()  != null) mc.setAuthorityReportReference(req.getAuthorityReportReference());
-        if (req.getAuthorityReportDate()       != null) mc.setAuthorityReportDate(req.getAuthorityReportDate());
+        if (req.getAuthorityReportDue()        != null) mc.setAuthorityReportDue(req.getAuthorityReportDue());
         if (req.getResolutionDetails()         != null) mc.setResolutionDetails(HtmlSanitizer.sanitize(req.getResolutionDetails()));
         if (req.getCustomerResponse()          != null) mc.setCustomerResponse(HtmlSanitizer.sanitize(req.getCustomerResponse()));
         if (req.getCustomerNotifiedDate()      != null) mc.setCustomerNotifiedDate(req.getCustomerNotifiedDate());
         if (req.getCustomerSatisfied()         != null) mc.setCustomerSatisfied(req.getCustomerSatisfied());
         if (req.getCapaReference()             != null) mc.setCapaReference(req.getCapaReference());
-        if (req.getCapaRequired()              != null) mc.setCapaRequired(req.getCapaRequired());
+        mc.takeCapaRequired(req.getCapaRequired());
         if (req.getSampleReturned()            != null) mc.setSampleReturned(req.getSampleReturned());
         if (req.getInvestigationFindings()     != null) mc.setInvestigationFindings(HtmlSanitizer.sanitize(req.getInvestigationFindings()));
         if (req.getImpactAssessment()          != null) mc.setImpactAssessment(HtmlSanitizer.sanitize(req.getImpactAssessment()));
@@ -288,6 +286,7 @@ public class MarketComplaintService {
         r.setReportableToAuthority(mc.getReportableToAuthority());
         r.setAuthorityReportReference(mc.getAuthorityReportReference());
         r.setAuthorityReportDate(mc.getAuthorityReportDate());
+        r.setAuthorityReportDue(Boolean.TRUE.equals(mc.getReportableToAuthority()) ? mc.reportDue() : null);
         r.setResolutionDetails(mc.getResolutionDetails());
         r.setCustomerResponse(mc.getCustomerResponse());
         r.setCustomerNotifiedDate(mc.getCustomerNotifiedDate());

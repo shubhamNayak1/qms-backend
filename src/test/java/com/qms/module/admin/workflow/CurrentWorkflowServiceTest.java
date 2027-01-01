@@ -28,7 +28,7 @@ class CurrentWorkflowServiceTest {
             mock(com.qms.module.qms.common.workflow.QmsWorkflowEngine.class);
     private final com.qms.module.qms.common.access.QmsAccess access = mock(com.qms.module.qms.common.access.QmsAccess.class);
     private final CurrentWorkflowService service = new CurrentWorkflowService(designer, rules, txRepo, engine,
-            access);
+            access, mock(com.qms.module.qms.duty.RecordDuties.class));
 
     /** Rows of the active version; empty means the built-in flow is live. */
     private final List<WorkflowTransition> active = new ArrayList<>();

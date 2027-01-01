@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
         @Index(name = "idx_dev_assigned", columnList = "assigned_to_id")
 })
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
-public class Deviation extends QmsRecord {
+public class Deviation extends QmsRecord implements com.qms.module.qms.duty.CapaFlag {
 
     /**
      * Parent Incident this Deviation was raised against. Per Kedar-sir spec
@@ -64,6 +64,12 @@ public class Deviation extends QmsRecord {
     @Column(name = "capa_required")
     @Builder.Default
     private Boolean capaRequired = false;
+
+    @Column(name = "capa_not_needed_reason", columnDefinition = "TEXT")
+    private String capaNotNeededReason;
+
+    @Column(name = "capa_not_needed_by", length = 150)
+    private String capaNotNeededBy;
 
     /** Reference to the linked CAPA record number. */
     @Column(name = "capa_reference", length = 30)
@@ -240,4 +246,7 @@ public class Deviation extends QmsRecord {
 
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.DEVIATION); }
+
+    @Override public String capaNumber() { return linkedCapaNumber; }
+    @Override public void capaNumber(String number) { linkedCapaNumber = number; capaReference = number; }
 }

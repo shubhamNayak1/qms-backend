@@ -59,6 +59,7 @@ public class ChangeControlService {
     private final com.qms.module.qms.changecontrol.cft.repository.CftGroupRepository cftGroupRepository;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7 — row-level ACL.
     private final com.qms.module.qms.common.access.QmsAccess access;
+    private final com.qms.module.qms.duty.RecordDuties duties;
     /**
      * Used to resolve the Initiator's attachment to its DMS title/version
      * when the {@code initialAttachmentRef} parses as a numeric document id.
@@ -242,9 +243,7 @@ public class ChangeControlService {
     public ChangeControlResponse spawnCapa(Long id, String reason) {
         ChangeControl cc = findById(id);
         access.requireMayRaiseCapa(cc);
-        if (cc.getLinkedCapaNumber() != null && !cc.getLinkedCapaNumber().isBlank()) {
-            throw AppException.badRequest("This record already has " + cc.getLinkedCapaNumber() + ".");
-        }
+        duties.requireNoCapa(cc);
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(cc)))
                 .build());
@@ -379,57 +378,17 @@ public class ChangeControlService {
             cc.setCftIndividualDeptIds(csv.isEmpty() ? null : csv);
         }
 
-        // Phase 4 Stage 7E — Customer / regulatory notification toggles.
-        // No cross-field validation: the "sent" flag is the user's audit
-        // acknowledgement, set via the mark-sent endpoint or straight edit.
+        // Who has to be told of the change. That it was done is recorded through RecordDuties.
         if (req.getCustomerNotificationRequired()   != null) cc.setCustomerNotificationRequired(req.getCustomerNotificationRequired());
         if (req.getCustomerNotificationEmail()      != null) cc.setCustomerNotificationEmail(req.getCustomerNotificationEmail());
-        if (req.getCustomerNotificationSent()       != null) cc.setCustomerNotificationSent(req.getCustomerNotificationSent());
-        if (req.getCustomerNotificationSentAt()     != null) cc.setCustomerNotificationSentAt(req.getCustomerNotificationSentAt());
         if (req.getRegulatoryNotificationRequired()  != null) cc.setRegulatoryNotificationRequired(req.getRegulatoryNotificationRequired());
         if (req.getRegulatoryNotificationAuthority() != null) cc.setRegulatoryNotificationAuthority(req.getRegulatoryNotificationAuthority());
-        if (req.getRegulatoryNotificationSent()      != null) cc.setRegulatoryNotificationSent(req.getRegulatoryNotificationSent());
-        if (req.getRegulatoryNotificationSentAt()    != null) cc.setRegulatoryNotificationSentAt(req.getRegulatoryNotificationSentAt());
 
         // Stage 15A (Batch-8) — QRM linkage.
         if (req.getQrmRequired()    != null) cc.setQrmRequired(req.getQrmRequired());
         if (req.getQrmReference()   != null) cc.setQrmReference(req.getQrmReference().isBlank() ? null : req.getQrmReference().trim());
         if (req.getQrmOutcome()     != null) cc.setQrmOutcome(req.getQrmOutcome());
         if (req.getQrmCompletedAt() != null) cc.setQrmCompletedAt(req.getQrmCompletedAt());
-    }
-
-    /**
-     * Phase 4 Stage 7E — mark a notification as sent and stamp the time.
-     *
-     * {@code which} is CUSTOMER or REGULATORY. The endpoint is idempotent
-     * — re-calling it on an already-sent notification just refreshes the
-     * timestamp. Required flag is auto-flipped on so an audit report can't
-     * show "sent = true, required = false".
-     */
-    @Audited(action = AuditAction.UPDATE, module = AuditModule.CHANGE_CONTROL,
-             entityType = "ChangeControl", entityIdArgIndex = 0,
-             description = "CC notification marked sent")
-    @Transactional
-    public ChangeControlResponse markNotificationSent(Long id, String which) {
-        ChangeControl cc = findById(id);
-        access.requireOn(cc, com.qms.module.qms.common.access.QmsAction.MARK_NOTIFICATION_SENT);
-        String w = which == null ? "" : which.trim().toUpperCase();
-        java.time.LocalDateTime now = java.time.LocalDateTime.now();
-        switch (w) {
-            case "CUSTOMER" -> {
-                cc.setCustomerNotificationRequired(true);
-                cc.setCustomerNotificationSent(true);
-                cc.setCustomerNotificationSentAt(now);
-            }
-            case "REGULATORY" -> {
-                cc.setRegulatoryNotificationRequired(true);
-                cc.setRegulatoryNotificationSent(true);
-                cc.setRegulatoryNotificationSentAt(now);
-            }
-            default -> throw com.qms.common.exception.AppException.badRequest(
-                    "which must be CUSTOMER or REGULATORY — got '" + which + "'");
-        }
-        return toResponse(changeControlRepository.save(cc));
     }
 
     private ChangeControlResponse toResponse(ChangeControl cc) {

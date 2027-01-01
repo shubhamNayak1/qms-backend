@@ -57,6 +57,7 @@ public class IncidentService {
     private final AuditValueSerializer  auditSerializer;
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.qms.common.access.QmsAccess access;
+    private final com.qms.module.qms.duty.RecordDuties duties;
 
     public PageResponse<IncidentResponse> search(QmsStatus status, Priority priority,
                                                   String severity, String incidentType,
@@ -304,16 +305,14 @@ public class IncidentService {
         Incident i = findById(id);
         access.requireMayRaiseCapa(i);
 
-        if (i.getLinkedCapaNumber() != null && !i.getLinkedCapaNumber().isBlank()) {
-            throw AppException.badRequest("This record already has " + i.getLinkedCapaNumber() + ".");
-        }
+        duties.requireNoCapa(i);
 
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(i)))
                 .build());
 
         CapaResponse capa = capaService.spawnFromParent(i, reason);
-        i.setCapaRequired(true);
+        i.takeCapaRequired(true);
         i.setLinkedCapaNumber(capa.getRecordNumber());
         i.setCapaReference(capa.getRecordNumber());
         incidentRepository.save(i);
@@ -346,7 +345,7 @@ public class IncidentService {
         if (req.getImmediateAction()          != null) i.setImmediateAction(HtmlSanitizer.sanitize(req.getImmediateAction()));
         if (req.getInvestigationDetails()     != null) i.setInvestigationDetails(req.getInvestigationDetails());
         if (req.getCapaReference()            != null) i.setCapaReference(req.getCapaReference());
-        if (req.getCapaRequired()             != null) i.setCapaRequired(req.getCapaRequired());
+        i.takeCapaRequired(req.getCapaRequired());
         if (req.getLinkedCapaNumber()         != null) i.setLinkedCapaNumber(req.getLinkedCapaNumber());
         if (req.getInjuryInvolved()           != null) i.setInjuryInvolved(req.getInjuryInvolved());
         if (req.getInjuryDetails()            != null) i.setInjuryDetails(req.getInjuryDetails());

@@ -16,7 +16,7 @@ import java.time.LocalDate;
         @Index(name = "idx_mc_product",  columnList = "product_name")
 })
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
-public class MarketComplaint extends QmsRecord {
+public class MarketComplaint extends QmsRecord implements com.qms.module.qms.duty.CapaFlag {
 
     // ── Origin / linkage ──────────────────────────────────────
     /**
@@ -82,6 +82,12 @@ public class MarketComplaint extends QmsRecord {
     @Column(name = "authority_report_date")
     private LocalDate authorityReportDate;
 
+    @Column(name = "authority_report_due")
+    private LocalDate authorityReportDue;
+
+    @Column(name = "authority_report_by", length = 150)
+    private String authorityReportBy;
+
     // ── Resolution ────────────────────────────────────────────
     @Column(name = "resolution_details", columnDefinition = "TEXT")
     private String resolutionDetails;
@@ -103,6 +109,12 @@ public class MarketComplaint extends QmsRecord {
     @Builder.Default
     private Boolean capaRequired = false;
 
+    @Column(name = "capa_not_needed_reason", columnDefinition = "TEXT")
+    private String capaNotNeededReason;
+
+    @Column(name = "capa_not_needed_by", length = 150)
+    private String capaNotNeededBy;
+
     /** Was the complained product returned for investigation? */
     @Column(name = "sample_returned")
     @Builder.Default
@@ -117,4 +129,17 @@ public class MarketComplaint extends QmsRecord {
 
     @PrePersist
     private void prePersist() { setRecordType(QmsRecordType.MARKET_COMPLAINT); }
+
+    @Override public String capaNumber() { return capaReference; }
+    @Override public void capaNumber(String number) { capaReference = number; }
+
+    /** Days after receipt, when no other date was set. */
+    private static final int REPORT_WITHIN_DAYS = 15;
+
+    /** By when the authority must have the report. */
+    public LocalDate reportDue() {
+        if (authorityReportDue != null) return authorityReportDue;
+        LocalDate from = receivedDate != null ? receivedDate : getCreatedAt() == null ? null : getCreatedAt().toLocalDate();
+        return from == null ? null : from.plusDays(REPORT_WITHIN_DAYS);
+    }
 }

@@ -61,6 +61,7 @@ public class GenericQmsPdfReportService {
     private final com.qms.module.qms.investigation.InvestigationService investigations;
     private final PlanPdfTables plans;
     private final SignatureTable signatures;
+    private final DutyTable dutyTable;
     private final com.qms.module.user.service.SignerNames names;
 
     @Value("${reports.export.company-name:QMS Organisation}")
@@ -101,6 +102,7 @@ public class GenericQmsPdfReportService {
             renderLineItems(doc, rec, recordType);
             renderInvestigation(doc, rec, recordType);
             renderPlans(doc, rec, recordType);
+            dutyTable.render(doc, recordType, rec.getId());
             renderApproval(doc, rec);
             renderStatusHistory(doc, rec);
             signatures.render(doc, recordType, rec.getId());

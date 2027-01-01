@@ -83,6 +83,7 @@ public class ChangeControlPdfReportService {
     private final QmsDepartmentActionItemService  actionItemService;
     private final com.qms.module.qms.common.export.PlanPdfTables plans;
     private final com.qms.module.qms.common.export.SignatureTable signatures;
+    private final com.qms.module.qms.common.export.DutyTable dutyTable;
     private final com.qms.module.user.service.SignerNames names;
     private final QmsDepartmentAttachmentService  deptAttachmentService;
     private final QmsRecordAttachmentRepository   attachmentRepository;
@@ -114,6 +115,7 @@ public class ChangeControlPdfReportService {
             renderExtensionRequest(doc, cc);    // RED-4 — extension raised by / decided
             renderDeptAttachmentTable(doc, cc); // Batch C RED-5 — per-action-item table
             renderVerification(doc, cc);
+            dutyTable.render(doc, QmsRecordType.CHANGE_CONTROL, cc.getId());
             signatures.render(doc, QmsRecordType.CHANGE_CONTROL, cc.getId());
 
             doc.close();

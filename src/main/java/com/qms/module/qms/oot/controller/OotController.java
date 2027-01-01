@@ -97,6 +97,12 @@ public class OotController {
         return ApiResponse.ok(service.acknowledge(id, narrative, oos, dev, capa));
     }
 
+    @PostMapping("/signals/{id}/raise-capa")
+    @PreAuthorize("@registers.may('OOT_RESULTS')")
+    public ResponseEntity<ApiResponse<OotSignal>> raiseCapa(@PathVariable Long id, @RequestBody(required = false) com.qms.module.qms.register.RegisterCapa.Wish body) {
+        return ApiResponse.ok(service.raiseCapa(id, body));
+    }
+
     private static BigDecimal number(Object v) {
         try { return new BigDecimal(String.valueOf(v).trim()); }
         catch (NumberFormatException e) { throw com.qms.common.exception.AppException.badRequest("The result must be a number."); }

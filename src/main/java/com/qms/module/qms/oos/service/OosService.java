@@ -60,19 +60,44 @@ public class OosService {
     private final OosRepository     repo;
     private final OrgSecurityService orgSecurity;
     private final RegisterAccess     registers;
-    private final com.qms.module.qms.capa.repository.CapaRepository capas;
+    private final com.qms.module.qms.register.RegisterCapa capas;
 
     @Transactional(readOnly = true)
     public List<OosResponse> list() {
-        return repo.findAll().stream()
-                .filter(o -> !Boolean.TRUE.equals(o.getIsDeleted()))
-                .map(OosResponse::from)
-                .collect(Collectors.toList());
+        List<Oos> rows = repo.findAll().stream().filter(o -> !Boolean.TRUE.equals(o.getIsDeleted())).toList();
+        var numbers = capas.numbers(rows.stream().map(Oos::getLinkedCapaId).toList());
+        return rows.stream().map(o -> {
+            OosResponse r = OosResponse.from(o);
+            r.setLinkedCapaNumber(o.getLinkedCapaId() == null ? null : numbers.get(o.getLinkedCapaId()));
+            return r;
+        }).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public OosResponse get(Long id) {
-        return OosResponse.from(load(id));
+        return shown(load(id));
+    }
+
+    private OosResponse shown(Oos o) {
+        OosResponse r = OosResponse.from(o);
+        r.setLinkedCapaNumber(capas.number(o.getLinkedCapaId()));
+        return r;
+    }
+
+    /** Raises a CAPA for a result that is not declared invalid. */
+    @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS, entityType = "Oos", description = "CAPA raised from this OOS", entityIdArgIndex = 0)
+    @Transactional
+    public OosResponse raiseCapa(Long id, com.qms.module.qms.register.RegisterCapa.Wish wish) {
+        Oos o = load(id);
+        if (o.getStatus() == QmsStatus.DRAFT) throw AppException.badRequest("Hand in the OOS first, then raise the CAPA.");
+        if (o.getOosOutcome() == Oos.OosOutcome.INVALIDATED) throw AppException.badRequest("The result was found invalid, so it needs no CAPA.");
+        registers.before(OosResponse.from(o));
+        var capa = capas.raise("OOS", o.getId(), o.getRecordNumber(), o.getLinkedCapaId(), o.getProductName(), o.getBatchNumber(), o.getTitle(),
+                "Out-of-specification result " + o.getRecordNumber() + ": " + o.getProductName() + ", batch " + o.getBatchNumber() + ", " + o.getTestName()
+                        + ". Specification: " + o.getSpecification() + ". Observed: " + o.getObservedResult() + "."
+                        + (o.getOutcomeJustification() == null ? "" : "\n" + o.getOutcomeJustification()), wish, o.getPriority());
+        o.setLinkedCapaId(capa.getId());
+        return shown(repo.save(o));
     }
 
     @Audited(action = AuditAction.CREATE, module = AuditModule.QMS, entityType = "Oos", description = "OOS raised")
@@ -182,8 +207,10 @@ public class OosService {
             o.setOosOutcome(outcome);
             o.setOutcomeJustification(req.getOutcomeJustification());
             if (outcome == Oos.OosOutcome.CONFIRMED_OOS) {
-                if (req.getLinkedCapaId() != null && capas.findById(req.getLinkedCapaId()).isEmpty()) throw AppException.badRequest("Choose an existing CAPA.");
-                o.setLinkedCapaId(req.getLinkedCapaId());
+                if (req.getLinkedCapaId() != null) {
+                    capas.requireLive(req.getLinkedCapaId());
+                    o.setLinkedCapaId(req.getLinkedCapaId());
+                }
             }
             o.setStatus(QmsStatus.PENDING_HEAD_QA);
             return OosResponse.from(repo.save(o));

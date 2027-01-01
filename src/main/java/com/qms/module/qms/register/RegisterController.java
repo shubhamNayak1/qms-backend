@@ -25,12 +25,16 @@ import java.util.Map;
 public class RegisterController {
 
     private final RegisterService service;
+    private final RegisterCapa    capas;
 
     @GetMapping("/overview")
     public ResponseEntity<ApiResponse<Map<String, Map<String, Object>>>> overview() { return ApiResponse.ok(service.overview()); }
 
     @GetMapping("/people")
     public ResponseEntity<ApiResponse<List<String>>> people() { return ApiResponse.ok(service.people()); }
+
+    @GetMapping("/capa-people")
+    public ResponseEntity<ApiResponse<List<RegisterCapa.Person>>> capaPeople() { return ApiResponse.ok(capas.people()); }
 
     @GetMapping("/{key}/{id}/files")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> files(@PathVariable String key, @PathVariable Long id) {

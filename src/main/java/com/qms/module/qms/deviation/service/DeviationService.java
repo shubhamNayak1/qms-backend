@@ -61,6 +61,7 @@ public class DeviationService {
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.org.service.OrgSecurityService orgSecurity;
     private final com.qms.module.qms.common.access.QmsAccess access;
+    private final com.qms.module.qms.duty.RecordDuties duties;
 
     public PageResponse<DeviationResponse> search(QmsStatus status, Priority priority,
                                                    Long assignedTo, String department,
@@ -249,15 +250,13 @@ public class DeviationService {
     public CapaResponse spawnCapa(Long id, String reason) {
         Deviation d = findById(id);
         access.requireMayRaiseCapa(d);
-        if (d.getLinkedCapaNumber() != null && !d.getLinkedCapaNumber().isBlank()) {
-            throw AppException.badRequest("This record already has " + d.getLinkedCapaNumber() + ".");
-        }
+        duties.requireNoCapa(d);
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(d)))
                 .build());
 
         CapaResponse capa = capaService.spawnFromParent(d, reason);
-        d.setCapaRequired(true);
+        d.takeCapaRequired(true);
         d.setLinkedCapaNumber(capa.getRecordNumber());
         d.setCapaReference(capa.getRecordNumber());
         deviationRepository.save(d);
@@ -303,7 +302,7 @@ public class DeviationService {
         if (req.getProductBatch()            != null) d.setProductBatch(req.getProductBatch());
         if (req.getProcessArea()             != null) d.setProcessArea(req.getProcessArea());
         if (req.getImpactAssessment()        != null) d.setImpactAssessment(HtmlSanitizer.sanitize(req.getImpactAssessment()));
-        if (req.getCapaRequired()            != null) d.setCapaRequired(req.getCapaRequired());
+        d.takeCapaRequired(req.getCapaRequired());
         if (req.getCapaReference()           != null) d.setCapaReference(req.getCapaReference());
         if (req.getLinkedCapaNumber()        != null) d.setLinkedCapaNumber(req.getLinkedCapaNumber());
         if (req.getRegulatoryReportable()    != null) d.setRegulatoryReportable(req.getRegulatoryReportable());
