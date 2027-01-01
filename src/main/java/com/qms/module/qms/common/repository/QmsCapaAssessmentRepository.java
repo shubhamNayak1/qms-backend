@@ -43,6 +43,24 @@ public interface QmsCapaAssessmentRepository
             """)
     List<QmsCapaAssessment> findDueOrOverdueUnflagged(@Param("today") LocalDate today);
 
+    /** CAPAs with a check that can be filled in now: its day has come, or QA sent it back. */
+    @Query("""
+            SELECT DISTINCT a.capaId FROM QmsCapaAssessment a
+            WHERE a.isDeleted = false
+              AND (a.status = 'REJECTED' OR a.status = 'PENDING' AND (a.dueDate IS NULL OR a.dueDate <= :today))
+            """)
+    java.util.Set<Long> findCapasToCheck(@Param("today") LocalDate today);
+
+    /** Checks nobody has filled in yet, due by this day. */
+    @Query("""
+            SELECT a, c FROM QmsCapaAssessment a, Capa c
+            WHERE a.capaId = c.id AND a.isDeleted = false AND c.isDeleted = false
+              AND a.status IN ('PENDING', 'REJECTED') AND a.dueDate <= :until
+              AND c.status IN (com.qms.common.enums.QmsStatus.EFFECTIVENESS_PENDING, com.qms.common.enums.QmsStatus.EFFECTIVENESS_REVIEW)
+            ORDER BY a.dueDate
+            """)
+    List<Object[]> findOpenUntil(@Param("until") LocalDate until);
+
     /** Count of PENDING rows strictly past their due date — dashboard tile. */
     @Query("""
             SELECT COUNT(a) FROM QmsCapaAssessment a

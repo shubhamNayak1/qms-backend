@@ -62,6 +62,53 @@ public class TrainingMails {
         }
     }
 
+    /** Tells whoever has to look at a training next. */
+    @Async
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void on(TrainingWaits e) {
+        try {
+            Enrollment t = enrollments.findByIdAndIsDeletedFalse(e.enrollmentId()).orElse(null);
+            if (t == null || !WITH_REVIEWER.contains(t.getStatus())) return;
+            String course = t.getProgram().getCode() + " — " + t.getProgram().getTitle();
+            Set<User> to = new LinkedHashSet<>();
+            String what;
+            if (t.getStatus() == EnrollmentStatus.PENDING_REVIEW) {
+                what = "Practical check";
+                active(t.getUserId()).ifPresent(u -> {
+                    headOf(u).ifPresent(to::add);
+                    if (u.getReportingManagerId() != null) active(u.getReportingManagerId()).ifPresent(to::add);
+                });
+                if (t.getProgram().getTrainerId() != null) active(t.getProgram().getTrainerId()).ifPresent(to::add);
+                enrollments.findTrainersOf(t.getProgram().getId()).forEach(id -> active(id).ifPresent(to::add));
+                if (to.isEmpty()) to.addAll(withRole("TRAINING_MANAGER"));
+            } else {
+                boolean hr = t.getStatus() == EnrollmentStatus.PENDING_HR_REVIEW;
+                what = hr ? "HR review of an induction" : "QA approval of an induction";
+                if (hr) to.addAll(withRole("HR"));
+                if (to.isEmpty()) {
+                    to.addAll(withRole("QA_MANAGER"));
+                    for (Department d : departments.findAllByDeptTypeAndIsDeletedFalse(com.qms.module.org.enums.DepartmentType.QA)) if (d.getHodUserId() != null) active(d.getHodUserId()).ifPresent(to::add);
+                }
+            }
+            to.removeIf(u -> u.getId().equals(t.getUserId()));
+            for (User u : to) check(u, what + ": " + t.getUserName(), t.getUserName() + " has done their part of this training. It waits for you now.", course, "/lms/checks");
+        } catch (RuntimeException ex) {
+            log.warn("Mail about the check of training {} failed: {}", e.enrollmentId(), ex.getMessage());
+        }
+    }
+
+    /** The practical check showed that the person has to practise more. */
+    public void practiceNeeded(User trainee, com.qms.module.lms.entity.TrainingProgram p, String by, String remark) {
+        check(trainee, "More practice needed: " + p.getTitle(), by + " checked your work. Practise what is written below and then ask for the check again.", remark, "/lms/my");
+    }
+
+    private void check(User to, String headline, String message, String details, String path) {
+        emails.notifyUser("TRAINING_CHECK", to, Map.of("headline", headline, "message", message, "details", details, "deepLink", baseUrl + path));
+    }
+
+    private List<User> withRole(String role) { return users.findActiveWithRole(role); }
+
     /** Every morning. */
     @Transactional
     public void remind() {

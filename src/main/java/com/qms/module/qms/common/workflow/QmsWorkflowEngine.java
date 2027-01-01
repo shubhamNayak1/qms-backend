@@ -855,7 +855,7 @@ public class QmsWorkflowEngine {
     private boolean isTerminalStatus(QmsStatus s) {
         return s == QmsStatus.CLOSED || s == QmsStatus.REJECTED
             || s == QmsStatus.CANCELLED || s == QmsStatus.DEVIATION_SPAWNED
-            || s == QmsStatus.EFFECTIVENESS_VERIFIED;
+            || s == QmsStatus.EFFECTIVENESS_VERIFIED || s == QmsStatus.EFFECTIVENESS_FAILED;
     }
 
     /**

@@ -96,7 +96,7 @@ public class MobileService {
             SELECT 'CAPA' AS kind, id, record_number, title, status, priority, created_at
               FROM qms_capa
              WHERE is_deleted = FALSE AND assigned_to_id = :uid
-               AND status NOT IN ('CLOSED','REJECTED','EFFECTIVENESS_VERIFIED')
+               AND status NOT IN ('CLOSED','REJECTED','EFFECTIVENESS_VERIFIED','EFFECTIVENESS_FAILED')
             UNION ALL
             SELECT 'DEVIATION', id, record_number, title, status, priority, created_at
               FROM qms_deviation

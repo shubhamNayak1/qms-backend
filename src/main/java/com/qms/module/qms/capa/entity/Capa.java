@@ -50,6 +50,10 @@ public class Capa extends QmsRecord {
     @Column(name = "parent_record_number", length = 30)
     private String parentRecordNumber;
 
+    /** The CAPA that QA raised because this one was found not effective. */
+    @Column(name = "follow_up_capa_id")
+    private Long followUpCapaId;
+
     /** Origin of the CAPA — what triggered it. */
     @Column(name = "source", length = 100)
     private String source;  // Audit, Complaint, Deviation, Inspection, Internal

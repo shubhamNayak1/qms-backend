@@ -13,6 +13,7 @@ public final class CodeWords {
     public static String of(Object value) {
         String code = value == null ? "" : value.toString().strip();
         if (!CODE.matcher(code).matches() || code.length() < 3) return code;
+        if (code.equals("EFFECTIVENESS_FAILED")) return "Not effective";
         String s = code.replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
         s = Character.toUpperCase(s.charAt(0)) + s.substring(1);
         return s.replaceAll("(?i)\\bcapa\\b", "CAPA").replaceAll("\\bqa\\b", "QA")

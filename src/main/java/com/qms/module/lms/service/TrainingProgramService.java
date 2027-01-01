@@ -87,6 +87,7 @@ public class TrainingProgramService {
                 .qualificationCriteria(req.getQualificationCriteria())
                 .trainingType(req.getTrainingType())
                 .trainingSubType(req.getTrainingSubType())
+                .practicalTasks(req.getPracticalTasks())
                 .category(req.getCategory())
                 .department(req.getDepartment())
                 .departments(req.getDepartments())
@@ -139,6 +140,7 @@ public class TrainingProgramService {
         if (req.getQualificationCriteria()      != null) p.setQualificationCriteria(req.getQualificationCriteria());
         if (req.getTrainingType()               != null) p.setTrainingType(req.getTrainingType());
         if (req.getTrainingSubType()            != null) p.setTrainingSubType(req.getTrainingSubType());
+        if (req.getPracticalTasks()             != null) p.setPracticalTasks(req.getPracticalTasks());
         if (req.getCategory()                   != null) p.setCategory(req.getCategory());
         if (req.getDepartment()                 != null) p.setDepartment(req.getDepartment());
         if (req.getDepartments()                != null) p.setDepartments(req.getDepartments());
@@ -438,7 +440,7 @@ public class TrainingProgramService {
                 .description(p.getDescription())
                 // P1 · Batch-9 (TM-13).
                 .qualificationCriteria(p.getQualificationCriteria())
-                .trainingType(p.getTrainingType()).trainingSubType(p.getTrainingSubType())
+                .trainingType(p.getTrainingType()).trainingSubType(p.getTrainingSubType()).practicalTasks(p.getPracticalTasks())
                 .category(p.getCategory()).department(p.getDepartment())
                 .departments(p.getDepartments()).tags(p.getTags()).status(p.getStatus())
                 .isMandatory(p.getIsMandatory())

@@ -184,4 +184,16 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
               AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED','EXPIRED','RETRAINING','PENDING_REVIEW','PENDING_HR_REVIEW','PENDING_QA_APPROVAL')
             """)
     long countOverdueIn(@Param("departments") java.util.Collection<Long> departments, @Param("me") Long me, @Param("today") LocalDate today);
+
+    /** Qualified trainers of a course who have an account. */
+    @Query(value = "SELECT t.user_id FROM lms_trainer t JOIN lms_trainer_program tp ON tp.trainer_id = t.id WHERE t.active AND t.user_id IS NOT NULL AND tp.program_id = :programId", nativeQuery = true)
+    List<Long> findTrainersOf(@Param("programId") Long programId);
+
+    /** The trainee has done their part and somebody else has to look at it. */
+    @Query("""
+            SELECT e FROM Enrollment e JOIN FETCH e.program
+            WHERE e.isDeleted = false AND e.status IN ('PENDING_REVIEW','PENDING_HR_REVIEW','PENDING_QA_APPROVAL')
+            ORDER BY e.id
+            """)
+    List<Enrollment> findWithReviewer();
 }

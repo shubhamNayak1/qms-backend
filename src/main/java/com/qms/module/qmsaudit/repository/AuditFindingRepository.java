@@ -12,4 +12,6 @@ public interface AuditFindingRepository extends JpaRepository<AuditFinding, Long
     long countByAuditId(Long auditId);
 
     long countByAuditIdAndStatusNot(Long auditId, AuditFinding.Status status);
+
+    List<AuditFinding> findAllByStatusAndDueDateLessThanEqual(AuditFinding.Status status, java.time.LocalDate until);
 }

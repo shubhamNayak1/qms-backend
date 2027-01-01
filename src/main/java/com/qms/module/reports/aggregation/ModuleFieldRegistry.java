@@ -65,7 +65,7 @@ public class ModuleFieldRegistry {
             met("assessment_count",          "Assessment Count",      "assessment_count"),             // V24
             met("age_days",                  "Age (Days)",            "COALESCE(CAST(EXTRACT(DAY FROM NOW()-created_at) AS INTEGER),0)"),
             met("is_effective",              "Effective?",            "CASE WHEN is_effective THEN 'Yes' WHEN is_effective=false THEN 'No' ELSE '' END"),
-            met("overdue",                   "Overdue?",              "CASE WHEN due_date < NOW() AND status NOT IN ('CLOSED','CANCELLED','EFFECTIVENESS_VERIFIED') THEN 'Yes' ELSE 'No' END")
+            met("overdue",                   "Overdue?",              "CASE WHEN due_date < NOW() AND status NOT IN ('CLOSED','CANCELLED','EFFECTIVENESS_VERIFIED','EFFECTIVENESS_FAILED') THEN 'Yes' ELSE 'No' END")
         ));
 
         // ── DEVIATION ─────────────────────────────────────────

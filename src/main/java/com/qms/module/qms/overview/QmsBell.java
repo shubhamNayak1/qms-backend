@@ -42,6 +42,7 @@ public class QmsBell implements BellSource {
     private final com.qms.module.qms.common.service.QmsRecordLookupService records;
     private final com.qms.module.qms.common.repository.QmsDepartmentActionItemRepository actions;
     private final com.qms.module.qms.duty.RecordDuties duties;
+    private final com.qms.module.qms.register.RegisterDates registerDates;
 
     /** Statuses that require a manager / QA-officer to act (approval queue). */
     private static final List<QmsStatus> MANAGER_APPROVAL_STATUSES = List.of(
@@ -74,6 +75,7 @@ public class QmsBell implements BellSource {
         items.addAll(investigations(r.id(), r.today()));
         items.addAll(actionPlans(r.today()));
         items.addAll(duties(r.today()));
+        items.addAll(registerDates(r.today()));
         return items;
     }
 
@@ -117,6 +119,25 @@ public class QmsBell implements BellSource {
                     .module(type).status(r.getStatus().name()).dueDate(d.due()).overdue(late)
                     .actionRequired("Record it under Still to do").link(resolveQmsLink(type) + "/" + r.getId()).createdAt(r.getUpdatedAt()).build());
         }));
+        return items;
+    }
+
+    /** Dates of the quality registers that are near or past, one line for each kind of date. */
+    private List<NotificationItem> registerDates(LocalDate today) {
+        var me = access.me();
+        if (me.systemAccount()) return List.of();
+        Map<String, List<com.qms.module.qms.register.RegisterDates.Due>> mine = new java.util.LinkedHashMap<>();
+        for (var d : registerDates.until(today.plusDays(7))) if (registerDates.isMine(d)) mine.computeIfAbsent(d.what(), k -> new ArrayList<>()).add(d);
+        List<NotificationItem> items = new ArrayList<>();
+        mine.forEach((what, list) -> {
+            var first = list.get(0);   // the earliest
+            boolean late = first.due().isBefore(today);
+            String names = list.stream().limit(3).map(d -> d.number() + " " + d.name()).collect(Collectors.joining(", ")) + (list.size() > 3 ? " and " + (list.size() - 3) + " more" : "");
+            items.add(NotificationItem.builder().title(what).message(names + (late ? ". This is late." : "."))
+                    .severity(late ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING).category(NotificationCategory.QMS)
+                    .module("REGISTER_" + first.register().name()).status(late ? "OVERDUE" : "DUE").dueDate(first.due()).overdue(late)
+                    .actionRequired("Record it in the register").link("/qms/registers/" + first.register().name().toLowerCase()).createdAt(first.due().atStartOfDay()).build());
+        });
         return items;
     }
 
@@ -251,7 +272,8 @@ public class QmsBell implements BellSource {
                 marketComplaintRepository.findByStatusIn(WAITING_STATUSES)
         ).flatMap(List::stream)
          .map(r -> (QmsRecord) r)
-         .filter(r -> me.isNext(r.getRecordType(), r.getStatus(), r.getDepartmentId(), r.getRaisedById(),
+         .filter(r -> !open.restsUntilCheck(r.getRecordType(), r.getStatus(), r.getId()))
+         .filter(r -> me.isNext(r.getRecordType(), r.getStatus(), r.getDepartmentId(), r.getRaisedById(), r.getAssignedToId(),
                  open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId())))
          .filter(r -> alreadyShown.add(r.getRecordType().name() + ":" + r.getId()))
          .forEach(r -> {
@@ -445,6 +467,7 @@ public class QmsBell implements BellSource {
             case EFFECTIVENESS_PENDING   -> "Effectiveness — Pending Assessment";
             case EFFECTIVENESS_REVIEW    -> "Effectiveness — Pending Review";
             case EFFECTIVENESS_VERIFIED  -> "Effectiveness Verified";
+            case EFFECTIVENESS_FAILED    -> "Not Effective — Follow-up CAPA";
         };
     }
 

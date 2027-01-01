@@ -2,7 +2,11 @@ package com.qms.module.lms.plan;
 
 import com.qms.common.response.ApiResponse;
 import lombok.RequiredArgsConstructor;
+import com.qms.common.product.ClientStaffOnly;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.web.multipart.MultipartFile;
+import java.nio.charset.StandardCharsets;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,6 +26,8 @@ public class TrainingPlanController {
     private final JobRoleService      roles;
     private final TrainingPlanService plan;
     private final TrainingPlanAccess  access;
+    private final PracticalCheckService  checks;
+    private final EarlierTrainingService earlier;
 
     public record Note(String note) {}
 
@@ -77,6 +83,47 @@ public class TrainingPlanController {
     @PutMapping("/trainers/{id}")
     @PreAuthorize(PLANNER)
     public ResponseEntity<ApiResponse<Void>> saveTrainer(@PathVariable Long id, @RequestBody TrainingPlanService.TrainerInput in) { plan.saveTrainer(id, in); return ApiResponse.ok("Saved", null); }
+
+    // ── Practical checks ──
+
+    @GetMapping("/checks")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> waiting() { return ApiResponse.ok(checks.waiting()); }
+
+    @GetMapping("/enrollments/{id}/checks")
+    @PreAuthorize("@enrollmentOwnerChecker.mayRead(#id)")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> checksOf(@PathVariable Long id) { return ApiResponse.ok(checks.history(id)); }
+
+    @PostMapping("/enrollments/{id}/ask-check")
+    @PreAuthorize("@enrollmentOwnerChecker.check(#id, authentication)")
+    public ResponseEntity<ApiResponse<Void>> askCheck(@PathVariable Long id) { checks.ask(id); return ApiResponse.ok("Your trainer and department head are asked to check", null); }
+
+    @PostMapping("/enrollments/{id}/checks")
+    @ClientStaffOnly
+    public ResponseEntity<ApiResponse<Void>> recordCheck(@PathVariable Long id, @RequestBody PracticalCheckService.Input in) { checks.record(id, in); return ApiResponse.ok("Check saved", null); }
+
+    // ── Earlier and outside training (rows are limited to what the person may see) ──
+
+    @GetMapping("/earlier")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> earlier() { return ApiResponse.ok(earlier.list()); }
+
+    @PostMapping(value = "/earlier", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ClientStaffOnly
+    public ResponseEntity<ApiResponse<Map<String, Long>>> addEarlier(@RequestPart("data") EarlierTrainingService.Input in, @RequestPart(value = "file", required = false) MultipartFile file) {
+        return ApiResponse.created("Saved", Map.of("id", earlier.add(in, file)));
+    }
+
+    @PostMapping("/earlier/{id}/decision")
+    @PreAuthorize(PLANNER)
+    @ClientStaffOnly
+    public ResponseEntity<ApiResponse<Void>> decideEarlier(@PathVariable Long id, @RequestBody EarlierTrainingService.Decision d) { earlier.decide(id, d); return ApiResponse.ok("Saved", null); }
+
+    @GetMapping("/earlier/{id}/files/{fileId}")
+    @PreAuthorize("@enrollmentOwnerChecker.mayReadUser(@earlierTrainingService.personOf(#id)) or @trainingPlanAccess.plan()")
+    public ResponseEntity<byte[]> earlierFile(@PathVariable Long id, @PathVariable Long fileId) {
+        var f = earlier.file(id, fileId);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM).header(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(f.name(), StandardCharsets.UTF_8).build().toString()).body(f.data());
+    }
 
     // ── One-to-one, training record ──
 

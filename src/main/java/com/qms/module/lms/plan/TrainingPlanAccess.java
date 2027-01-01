@@ -22,6 +22,8 @@ public class TrainingPlanAccess {
                 .anyMatch(a -> PLANNERS.contains(a.getAuthority()));
     }
 
+    public boolean qaHead() { return org.isCurrentUserQaHead(); }
+
     /** Head of a person's department: speaks for that person's training needs. */
     public boolean heads(Long departmentId) { return departmentId != null && org.isCurrentUserHodOf(departmentId); }
 

@@ -99,5 +99,8 @@ public enum QmsStatus {
      * Every scheduled assessment cycle has been completed AND accepted.
      * The CAPA is verified effective — final terminal state.
      */
-    EFFECTIVENESS_VERIFIED
+    EFFECTIVENESS_VERIFIED,
+
+    /** A check found that the CAPA did not work; a follow-up CAPA takes over. Final. */
+    EFFECTIVENESS_FAILED
 }

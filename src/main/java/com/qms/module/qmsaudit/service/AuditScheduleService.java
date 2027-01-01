@@ -39,6 +39,7 @@ public class AuditScheduleService {
     private final RecordNumberGenerator   recordNumberGenerator;
     private final UserRepository          userRepository;
     private final com.qms.module.qmsaudit.repository.AuditFindingRepository findingRepository;
+    private final AuditWorkService work;
 
     // ── Create ────────────────────────────────────────────────
 
@@ -97,7 +98,7 @@ public class AuditScheduleService {
 
     @Audited(action = AuditAction.UPDATE, module = AuditModule.QMS_AUDIT,
              entityType = "AuditSchedule", entityIdArgIndex = 0,
-             description = "Audit started — status changed to IN_PROGRESS")
+             description = "Audit started")
     @Transactional
     public AuditScheduleResponse start(Long id) {
         AuditSchedule audit = findById(id);
@@ -120,6 +121,7 @@ public class AuditScheduleService {
         if (audit.getStatus() == AuditScheduleStatus.CANCELLED) {
             throw AppException.badRequest("Cannot complete a cancelled audit.");
         }
+        work.requireAnswered(id);
         audit.setStatus(AuditScheduleStatus.COMPLETED);
         audit.setCompletedDate(LocalDate.now());
         // Findings recorded one by one are counted; a typed number is only for audits without them.

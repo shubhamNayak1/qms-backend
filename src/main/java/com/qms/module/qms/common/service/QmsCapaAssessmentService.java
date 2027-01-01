@@ -4,6 +4,7 @@ import com.qms.common.enums.AuditAction;
 import com.qms.common.enums.AuditModule;
 import com.qms.common.enums.QmsStatus;
 import com.qms.common.exception.AppException;
+import com.qms.common.util.ZoneIds;
 import com.qms.module.audit.annotation.Audited;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.capa.entity.Capa;
@@ -40,6 +41,8 @@ import java.util.List;
  *   any row PENDING       → CAPA at EFFECTIVENESS_PENDING
  *   any row SUBMITTED     → CAPA at EFFECTIVENESS_REVIEW
  *   every row ACCEPTED    → CAPA at EFFECTIVENESS_VERIFIED (terminal)
+ *   an accepted row that says "not effective" → stays at EFFECTIVENESS_REVIEW until a
+ *     follow-up CAPA is raised, then EFFECTIVENESS_FAILED (terminal)
  */
 @Slf4j
 @Service
@@ -47,12 +50,15 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class QmsCapaAssessmentService {
 
+    private static final java.time.format.DateTimeFormatter DAY = java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH);
+
     private final QmsCapaAssessmentRepository assessmentRepository;
     private final CapaRepository              capaRepository;
     private final com.qms.module.qms.common.access.QmsAccess access;
     private final OrgSecurityService          orgSecurity;
     // Phase 4 Stage 7H — EC 12-point questionnaire completeness gate.
     private final com.qms.module.qms.capa.ec.service.CapaEcService ecService;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public List<QmsCapaAssessmentResponse> list(Long capaId) {
         return assessmentRepository
@@ -136,6 +142,11 @@ public class QmsCapaAssessmentService {
                     + " — only PENDING or REJECTED rows can be submitted.");
         }
 
+        if (row.getDueDate() != null && LocalDate.now(ZoneIds.app()).isBefore(row.getDueDate())) {
+            throw AppException.badRequest("This check is for " + row.getDueDate().format(DAY) + ". It can be filled in from that day on.");
+        }
+        if (req.getIsEffective() == null) throw AppException.badRequest("Say whether the CAPA is effective.");
+
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = (auth != null && auth.isAuthenticated()) ? auth.getName() : "SYSTEM";
         Long userId = orgSecurity.currentUser().map(u -> u.getId()).orElse(null);
@@ -217,6 +228,7 @@ public class QmsCapaAssessmentService {
 
     /**
      * Re-evaluates the CAPA's overall status based on its assessment rows:
+     *   • An accepted "not effective" → waits for a follow-up CAPA, then EFFECTIVENESS_FAILED + COMPLETE
      *   • Every row ACCEPTED  → EFFECTIVENESS_VERIFIED + COMPLETE
      *   • Any row SUBMITTED   → EFFECTIVENESS_REVIEW
      *   • Otherwise (some PENDING/REJECTED) → EFFECTIVENESS_PENDING
@@ -239,7 +251,16 @@ public class QmsCapaAssessmentService {
         QmsStatus newStatus;
         String summary;
 
-        if (unaccepted == 0) {
+        if (foundNotEffective(capaId)) {
+            boolean handled = followUp(capaId) != null;
+            newStatus = handled ? QmsStatus.EFFECTIVENESS_FAILED : QmsStatus.EFFECTIVENESS_REVIEW;
+            summary   = handled ? "COMPLETE" : "IN_PROGRESS";
+            if (handled) {   // the follow-up CAPA has its own checks
+                for (QmsCapaAssessment row : assessmentRepository.findAllByCapaIdAndIsDeletedFalseOrderBySequenceNoAsc(capaId)) {
+                    if (!"ACCEPTED".equalsIgnoreCase(row.getStatus())) row.setStatus("NOT_NEEDED");
+                }
+            }
+        } else if (unaccepted == 0) {
             newStatus = QmsStatus.EFFECTIVENESS_VERIFIED;
             summary   = "COMPLETE";
         } else if (submitted > 0) {
@@ -251,13 +272,34 @@ public class QmsCapaAssessmentService {
             summary   = "IN_PROGRESS";
         }
 
+        QmsStatus before = capa.getStatus();
         capa.setStatus(newStatus);
         capa.setAssessmentSummaryStatus(summary);
         capaRepository.save(capa);
+        if (before != newStatus) {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            events.publishEvent(com.qms.module.qms.common.notify.QmsTurn.moved(capa, before, auth == null ? null : auth.getName()));
+        }
 
         log.debug("CAPA {} → {} (pending={}, submitted={}, rejected={}, unaccepted={})",
                 capa.getRecordNumber(), newStatus, pending, submitted, rejected, unaccepted);
     }
+
+    /** QA accepted a check that says the CAPA did not work. */
+    public boolean foundNotEffective(Long capaId) {
+        return assessmentRepository.findAllByCapaIdAndIsDeletedFalseOrderBySequenceNoAsc(capaId).stream()
+                .anyMatch(r -> "ACCEPTED".equalsIgnoreCase(r.getStatus()) && Boolean.FALSE.equals(r.getIsEffective()));
+    }
+
+    /** The CAPA that QA raised to continue this one; a cancelled one does not count. */
+    public Capa followUp(Long capaId) {
+        return capaRepository.findById(capaId).map(Capa::getFollowUpCapaId).flatMap(capaRepository::findById)
+                .filter(c -> !Boolean.TRUE.equals(c.getIsDeleted()) && c.getStatus() != QmsStatus.CANCELLED).orElse(null);
+    }
+
+    /** Called once a follow-up CAPA exists. */
+    @Transactional
+    public void followUpRaised(Long capaId) { promoteCapaStatus(capaId); }
 
     private static int monthsForFrequency(String f) {
         if (f == null) return 0;

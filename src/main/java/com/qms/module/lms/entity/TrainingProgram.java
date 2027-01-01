@@ -78,6 +78,10 @@ public class TrainingProgram extends BaseEntity {
     @Column(name = "training_sub_type", length = 20)
     private TrainingSubType trainingSubType;
 
+    /** On-the-job training: what the trainee has to show at the practical check, one task per line. */
+    @Column(name = "practical_tasks", columnDefinition = "TEXT")
+    private String practicalTasks;
+
     // ── Trainer / coordinator / location ────────────────────
 
     @Column(name = "trainer_id")
