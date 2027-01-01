@@ -75,31 +75,39 @@ class QmsStageRulesTest {
     }
 
     @Test
+    void aDraftWaitsForItsRaiserAndForThePersonItWasGivenTo() {
+        QmsActor p = person(1L, 2L, "CAPA_SUBMIT");
+        assertThat(p.isNext(QmsRecordType.CAPA, DRAFT, 2L, 9L, 1L, Set.of(), Set.of())).isTrue();
+        assertThat(p.isNext(QmsRecordType.CAPA, DRAFT, 2L, 1L, null, Set.of(), Set.of())).isTrue();
+        assertThat(p.isNext(QmsRecordType.CAPA, DRAFT, 2L, 9L, 8L, Set.of(), Set.of())).isFalse();
+    }
+
+    @Test
     void aRecordWaitsForWhoeverHoldsThePermissionOfItsStage() {
         QmsActor p = person(1L, 2L, "CAPA_DEPT_APPROVAL", "CAPA_QA_EVALUATION");
-        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_HOD, 2L, 9L, Set.of(), Set.of())).isTrue();
-        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_HOD, 3L, 9L, Set.of(), Set.of())).as("other department").isFalse();
-        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_QA_REVIEW, 3L, 9L, Set.of(), Set.of())).isTrue();
-        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_QA_REVIEW, 3L, 1L, Set.of(), Set.of())).as("own record").isFalse();
-        assertThat(p.isNext(QmsRecordType.DEVIATION, PENDING_HOD, 2L, 9L, Set.of(), Set.of())).as("other type").isFalse();
-        assertThat(person(1L, 2L, NONE).isNext(QmsRecordType.CAPA, PENDING_HOD, 2L, 9L, Set.of(), Set.of())).isFalse();
+        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_HOD, 2L, 9L, null, Set.of(), Set.of())).isTrue();
+        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_HOD, 3L, 9L, null, Set.of(), Set.of())).as("other department").isFalse();
+        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_QA_REVIEW, 3L, 9L, null, Set.of(), Set.of())).isTrue();
+        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_QA_REVIEW, 3L, 1L, null, Set.of(), Set.of())).as("own record").isFalse();
+        assertThat(p.isNext(QmsRecordType.DEVIATION, PENDING_HOD, 2L, 9L, null, Set.of(), Set.of())).as("other type").isFalse();
+        assertThat(person(1L, 2L, NONE).isNext(QmsRecordType.CAPA, PENDING_HOD, 2L, 9L, null, Set.of(), Set.of())).isFalse();
     }
 
     @Test
     void departmentCommentsWaitForTheDepartmentsAndThenForQa() {
         QmsActor head = person(1L, 3L, "CAPA_DEPT_COMMENT");
         QmsActor qa   = person(2L, 7L, "CAPA_QA_COMPLETE_COMMENTS");
-        assertThat(head.isNext(QmsRecordType.CAPA, PENDING_DEPT_COMMENT, 2L, 9L, Set.of(3L), Set.of())).isTrue();
-        assertThat(qa.isNext(QmsRecordType.CAPA, PENDING_DEPT_COMMENT, 2L, 9L, Set.of(3L), Set.of())).isFalse();
-        assertThat(head.isNext(QmsRecordType.CAPA, PENDING_DEPT_COMMENT, 2L, 9L, Set.of(), Set.of())).isFalse();
-        assertThat(qa.isNext(QmsRecordType.CAPA, PENDING_DEPT_COMMENT, 2L, 9L, Set.of(), Set.of())).isTrue();
+        assertThat(head.isNext(QmsRecordType.CAPA, PENDING_DEPT_COMMENT, 2L, 9L, null, Set.of(3L), Set.of())).isTrue();
+        assertThat(qa.isNext(QmsRecordType.CAPA, PENDING_DEPT_COMMENT, 2L, 9L, null, Set.of(3L), Set.of())).isFalse();
+        assertThat(head.isNext(QmsRecordType.CAPA, PENDING_DEPT_COMMENT, 2L, 9L, null, Set.of(), Set.of())).isFalse();
+        assertThat(qa.isNext(QmsRecordType.CAPA, PENDING_DEPT_COMMENT, 2L, 9L, null, Set.of(), Set.of())).isTrue();
     }
 
     @Test
     void closureWaitsForThePersonWhoRaisedTheRecordOnly() {
         QmsActor p = person(1L, 2L, "CAPA_SUBMIT");
-        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_CLOSURE, 2L, 1L, Set.of(), Set.of())).isTrue();
-        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_CLOSURE, 2L, 9L, Set.of(), Set.of())).isFalse();
+        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_CLOSURE, 2L, 1L, null, Set.of(), Set.of())).isTrue();
+        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_CLOSURE, 2L, 9L, null, Set.of(), Set.of())).isFalse();
     }
 
     @Test
@@ -107,6 +115,6 @@ class QmsStageRulesTest {
         QmsActor admin = new QmsActor(1L, Set.of(2L), Set.of(2L), Set.of("CAPA_QA_EVALUATION"), true);
         assertThat(admin.seesAll(QmsRecordType.CAPA)).isTrue();
         assertThat(admin.has(QmsRecordType.CAPA, QA_EVALUATION)).isFalse();
-        assertThat(admin.isNext(QmsRecordType.CAPA, PENDING_QA_REVIEW, 2L, 9L, Set.of(), Set.of())).isFalse();
+        assertThat(admin.isNext(QmsRecordType.CAPA, PENDING_QA_REVIEW, 2L, 9L, null, Set.of(), Set.of())).isFalse();
     }
 }

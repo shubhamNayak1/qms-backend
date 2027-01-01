@@ -57,7 +57,7 @@ public class RegisterController {
     @GetMapping("/{key}/{id}/report.pdf")
     public ResponseEntity<byte[]> pdf(@PathVariable String key, @PathVariable Long id) { return send(service.pdf(Register.of(key), id), MediaType.APPLICATION_PDF); }
 
-    private static ResponseEntity<byte[]> send(RegisterService.Download d, MediaType type) {
+    private static ResponseEntity<byte[]> send(QualityFiles.Download d, MediaType type) {
         return ResponseEntity.ok().contentType(type).header(HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition.attachment().filename(d.name(), StandardCharsets.UTF_8).build().toString()).body(d.data());
     }

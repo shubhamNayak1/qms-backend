@@ -50,6 +50,8 @@ public class EnrollmentService {
     private final TrainingProgramRepository programRepository;
     private final ContentProgressRepository progressRepository;
     private final CertificateService        certificateService;
+    private final com.qms.module.lms.repository.AssessmentAttemptRepository attempts;
+    private final com.qms.module.lms.repository.ComplianceSubmissionRepository submissions;
     private final com.qms.module.user.repository.UserRepository userRepository;
     private final AuditValueSerializer      auditSerializer;
 
@@ -304,10 +306,61 @@ public class EnrollmentService {
     /** The exam comes after the class and after reading everything that must be read. */
     void requireReadyForExam(Enrollment e) {
         requireReleased(e.getProgram());
+        if (examPassed(e)) throw AppException.badRequest("You have already passed this exam.");
         if ((e.getStatus() == EnrollmentStatus.ALLOCATED || e.getStatus() == EnrollmentStatus.ENROLLED) && !selfPaced(e.getProgram()))
             throw AppException.badRequest("Your attendance must be marked before you can take the exam.");
         if (!contentDone(e))
             throw AppException.badRequest("Read all required training material before you take the exam.");
+    }
+
+    /** Learned at the workplace: somebody who knows the work checks it before it counts. */
+    public static boolean onTheJob(TrainingProgram p) {
+        return p.getTrainingType() == TrainingType.OTJ
+                || p.getTrainingType() != TrainingType.INDUCTION && p.getTrainingSubType() == com.qms.module.lms.enums.TrainingSubType.OJT;
+    }
+
+    private static boolean hasExam(TrainingProgram p) {
+        return Boolean.TRUE.equals(p.getAssessmentRequired()) || Boolean.TRUE.equals(p.getExamEnabled());
+    }
+
+    private boolean examPassed(Enrollment e) {
+        return attempts.existsByEnrollment_IdAndStatus(e.getId(), com.qms.module.lms.enums.AssessmentStatus.PASSED);
+    }
+
+    /** An exam is still to be passed. */
+    boolean examOpen(Enrollment e) { return hasExam(e.getProgram()) && !examPassed(e); }
+
+    /** The practical check comes last. */
+    public void requireReadyForCheck(Enrollment e) {
+        requireReleased(e.getProgram());
+        if (!contentDone(e)) throw AppException.badRequest("Read all required training material first.");
+        if (examOpen(e)) throw AppException.badRequest("Pass the exam first.");
+    }
+
+    /** Hands the training to somebody else and tells them. */
+    @Transactional
+    public void handTo(Enrollment e, EnrollmentStatus next) {
+        e.setStatus(next);
+        enrollmentRepository.save(e);
+        events.publishEvent(new com.qms.module.lms.notify.TrainingWaits(e.getId()));
+    }
+
+    /**
+     * After a passed exam: does somebody else have to look at the training before it is complete?
+     * An induction goes to HR and then QA; on-the-job training waits for the practical check.
+     */
+    boolean checkFollows(Enrollment e, Integer score) {
+        if (onTheJob(e.getProgram())) return true;
+        if (e.getProgram().getTrainingType() != TrainingType.INDUCTION) return false;
+        var sent = submissions.findByEnrollment_Id(e.getId()).orElse(null);
+        if (sent != null && sent.getStatus() == com.qms.module.lms.enums.ComplianceStatus.PENDING) return true;   // the coordinator reads the evidence first
+        if (sent == null) {
+            submissions.save(com.qms.module.lms.entity.ComplianceSubmission.builder().enrollment(e)
+                    .qnaAnswers("[{\"question\":\"Exam\",\"answer\":\"Exam passed with " + score + " %\"}]").status(com.qms.module.lms.enums.ComplianceStatus.PENDING).build());
+            e.setComplianceSubmittedAt(LocalDateTime.now());
+        }
+        handTo(e, EnrollmentStatus.PENDING_HR_REVIEW);
+        return true;
     }
 
     private boolean contentDone(Enrollment e) {
@@ -318,11 +371,10 @@ public class EnrollmentService {
                 .allMatch(c -> done.contains(c.getId()));
     }
 
-    /** Finishes a started training when all is read and neither an exam nor a review of an induction follows. */
+    /** Finishes a started training when all is read and neither an exam, a practical check nor a review of an induction follows. */
     void completeIfNothingFollows(Enrollment e) {
         TrainingProgram p = e.getProgram();
-        boolean exam = Boolean.TRUE.equals(p.getAssessmentRequired()) || Boolean.TRUE.equals(p.getExamEnabled());
-        if (e.getStatus() == EnrollmentStatus.IN_PROGRESS && !exam && p.getTrainingType() != TrainingType.INDUCTION
+        if (e.getStatus() == EnrollmentStatus.IN_PROGRESS && !hasExam(p) && !onTheJob(p) && p.getTrainingType() != TrainingType.INDUCTION
                 && p.getContents().stream().anyMatch(ProgramContent::getIsRequired) && contentDone(e)) {
             completeEnrollment(e, null);
         }
@@ -442,6 +494,8 @@ public class EnrollmentService {
                 .trainingType(e.getProgram() != null ? e.getProgram().getTrainingType() : null)
                 .maxAttempts(e.getProgram() != null ? e.getProgram().getMaxAttempts() : null)
                 .examEnabled(e.getProgram() != null && Boolean.TRUE.equals(e.getProgram().getExamEnabled()))
+                .onTheJob(e.getProgram() != null && onTheJob(e.getProgram()))
+                .examPassed(e.getProgram() != null && onTheJob(e.getProgram()) && hasExam(e.getProgram()) && examPassed(e))
                 .mandatory(e.getProgram() != null && Boolean.TRUE.equals(e.getProgram().getIsMandatory()))
                 .selfPaced(e.getProgram() != null && selfPaced(e.getProgram()))
                 .materials(e.getProgram() == null ? 0 : e.getProgram().getContents().size())

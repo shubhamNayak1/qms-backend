@@ -32,6 +32,7 @@ public class LmsBell implements BellSource {
     private final TrainingCertificateRepository certificateRepository;
     private final AssessmentAttemptRepository   attemptRepository;
     private final DepartmentRepository          departments;
+    private final com.qms.module.lms.plan.PracticalCheckService checks;
 
     @Override
     public List<NotificationItem> items(Reader reader) {
@@ -60,6 +61,22 @@ public class LmsBell implements BellSource {
                         .createdAt(attempt.getSubmittedAt())
                         .build());
             });
+        }
+
+        // Practical checks, and inductions for HR and QA
+        for (var c : checks.waiting()) {
+            String what = switch ((String) c.get("kind")) { case "HR" -> "HR Review"; case "QA" -> "QA Approval"; default -> "Practical Check"; };
+            items.add(NotificationItem.builder()
+                    .id((Long) c.get("enrollmentId"))
+                    .title(what + ": " + c.get("programTitle"))
+                    .message(c.get("userName") + " has done their part of '" + c.get("programTitle") + "'. It waits for you.")
+                    .severity(NotificationSeverity.WARNING)
+                    .category(NotificationCategory.LMS)
+                    .module("TRAINING_CHECK")
+                    .status("PENDING_REVIEW")
+                    .actionRequired("Open the training and record your decision")
+                    .link("/lms/checks")
+                    .build());
         }
 
         // The head of a department: late trainings of their people, as one item

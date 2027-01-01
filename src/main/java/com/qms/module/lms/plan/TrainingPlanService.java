@@ -179,6 +179,13 @@ public class TrainingPlanService {
                        COALESCE((SELECT MAX(s.trainer_name) FROM lms_training_attendance a JOIN lms_training_sessions s ON s.id = a.session_id WHERE a.enrollment_id = e.id AND a.is_present), p.trainer_name) AS "Trainer",
                        (SELECT MAX(c.certificate_number) FROM lms_certificates c WHERE c.enrollment_id = e.id) AS "Certificate"
                   FROM lms_enrollments e JOIN lms_programs p ON p.id = e.program_id WHERE e.user_id = ? AND NOT e.is_deleted AND e.status <> 'CANCELLED' ORDER BY COALESCE(e.completed_at, e.created_at), e.id""", userId));
+        parts.put("Practical checks", jdbc.queryForList("""
+                SELECT p.code AS "Code", p.title AS "Training", c.checked_on AS "Checked on", CASE WHEN c.passed THEN 'Works on their own' ELSE 'More practice needed' END AS "Result",
+                       c.remark AS "Remark", c.checked_by_name AS "Checked by"
+                  FROM lms_practical_check c JOIN lms_enrollments e ON e.id = c.enrollment_id JOIN lms_programs p ON p.id = e.program_id WHERE e.user_id = ? ORDER BY c.id""", userId));
+        parts.put("Earlier and outside training", jdbc.queryForList("""
+                SELECT title AS "Training", provider AS "Given by", completed_on AS "Completed", valid_until AS "Valid until", score || ' %' AS "Score", decided_by_name AS "Accepted by"
+                  FROM lms_earlier_training WHERE user_id = ? AND status = 'ACCEPTED' ORDER BY completed_on, id""", userId));
         parts.put("Training the job role needs and that is not done", jdbc.queryForList("""
                 SELECT p.code AS "Code", p.title AS "Training", CASE %s WHEN 'MISSING' THEN 'Not assigned' WHEN 'LATE' THEN 'Overdue' ELSE 'Open' END AS "State", e.due_date AS "Due"
                   FROM users u JOIN lms_job_role_training n ON n.designation_id = u.designation_id AND n.ended_at IS NULL JOIN lms_programs p ON p.id = n.program_id %s

@@ -144,7 +144,7 @@ public class QmsDashboardService {
             java.util.EnumSet.of(QmsStatus.DRAFT, QmsStatus.REOPENED);
     private static final java.util.Set<QmsStatus> CLOSED_STATUSES =
             java.util.EnumSet.of(QmsStatus.CLOSED, QmsStatus.EFFECTIVENESS_PENDING,
-                    QmsStatus.EFFECTIVENESS_REVIEW, QmsStatus.EFFECTIVENESS_VERIFIED);
+                    QmsStatus.EFFECTIVENESS_REVIEW, QmsStatus.EFFECTIVENESS_VERIFIED, QmsStatus.EFFECTIVENESS_FAILED);
     private static final java.util.Set<QmsStatus> TERMINAL_OTHER =
             java.util.EnumSet.of(QmsStatus.CANCELLED, QmsStatus.REJECTED,
                     QmsStatus.DEVIATION_SPAWNED);

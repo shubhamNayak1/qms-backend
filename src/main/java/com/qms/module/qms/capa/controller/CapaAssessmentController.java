@@ -34,6 +34,7 @@ import java.util.List;
 public class CapaAssessmentController {
 
     private final QmsCapaAssessmentService assessmentService;
+    private final com.qms.module.qms.capa.service.CapaFollowUp followUp;
 
     @GetMapping("/{capaId}/assessments")
     @PreAuthorize("isAuthenticated()")
@@ -60,5 +61,20 @@ public class CapaAssessmentController {
             @Valid @RequestBody QmsCapaAssessmentReviewRequest req) {
         return ApiResponse.ok("Assessment review recorded",
                 assessmentService.review(rowId, req));
+    }
+
+    @GetMapping("/{capaId}/follow-up")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Whether the CAPA was found not effective and which CAPA follows it")
+    public ResponseEntity<ApiResponse<com.qms.module.qms.capa.service.CapaFollowUp.State>> followUp(@PathVariable Long capaId) {
+        return ApiResponse.ok(followUp.state(capaId));
+    }
+
+    @PostMapping("/{capaId}/follow-up")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "QA raises the follow-up CAPA of one that was not effective")
+    public ResponseEntity<ApiResponse<com.qms.module.qms.capa.dto.response.CapaResponse>> raiseFollowUp(
+            @PathVariable Long capaId, @RequestBody com.qms.module.qms.capa.service.CapaFollowUp.Wish wish) {
+        return ApiResponse.created("Follow-up CAPA raised", followUp.raise(capaId, wish));
     }
 }

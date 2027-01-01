@@ -67,16 +67,17 @@ public record QmsActor(Long id, Set<Long> departments, Set<Long> headed,
      * @param openComments departments that still owe a comment on it
      * @param openFiles    departments with a file that is not approved yet
      */
-    public boolean isNext(QmsRecordType type, QmsStatus at, Long recordDepartment, Long raiser,
+    public boolean isNext(QmsRecordType type, QmsStatus at, Long recordDepartment, Long raiser, Long assignee,
                           Set<Long> openComments, Set<Long> openFiles) {
         if (systemAccount || at == null) return false;
         boolean raisedByMe = id != null && id.equals(raiser);
+        boolean mine = raisedByMe || (id != null && id.equals(assignee));   // raised it, or it was handed over to me
         switch (at) {
             case DRAFT, REOPENED -> {
-                return raisedByMe && (has(type, QmsAction.CREATE) || has(type, QmsAction.SUBMIT));
+                return mine && (has(type, QmsAction.CREATE) || has(type, QmsAction.SUBMIT));
             }
             case PENDING_CLOSURE -> {   // the initiator's own step
-                return raisedByMe && has(type, QmsAction.SUBMIT);
+                return mine && has(type, QmsAction.SUBMIT);
             }
             case PENDING_DEPT_COMMENT -> {
                 return openComments.isEmpty() ? has(type, QmsAction.QA_COMPLETE_COMMENTS) && !raisedByMe

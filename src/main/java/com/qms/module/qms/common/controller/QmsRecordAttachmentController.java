@@ -66,7 +66,7 @@ public class QmsRecordAttachmentController {
     /** Closed for good. A CAPA whose effectiveness is still being checked takes evidence. */
     static boolean takesNoMoreFiles(QmsStatus at) {
         return at == QmsStatus.CLOSED || at == QmsStatus.CANCELLED
-                || at == QmsStatus.DEVIATION_SPAWNED || at == QmsStatus.EFFECTIVENESS_VERIFIED;
+                || at == QmsStatus.DEVIATION_SPAWNED || at == QmsStatus.EFFECTIVENESS_VERIFIED || at == QmsStatus.EFFECTIVENESS_FAILED;
     }
 
     /** Some browsers send the whole path; keep the name only. */

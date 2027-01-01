@@ -62,6 +62,10 @@ public class EnrollmentResponse {
     // ── Retraining link ───────────────────────────────────────
     private Long             retrainingOfEnrollmentId;
     /** A one-to-one session is still needed before the exam. */
+    /** Learned at the workplace; a practical check ends it. */
+    private boolean          onTheJob;
+    /** Only for on-the-job training: the exam is done, the practical check is still open. */
+    private boolean          examPassed;
     private boolean          coachingOpen;
     private LocalDateTime    coachedAt;
     private String           coachedBy;

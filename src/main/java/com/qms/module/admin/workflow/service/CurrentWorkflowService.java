@@ -54,11 +54,12 @@ public class CurrentWorkflowService {
             Map.entry(PENDING_FINAL_CLOSURE, "final closure"),
             Map.entry(EFFECTIVENESS_PENDING, "effectiveness check"),
             Map.entry(EFFECTIVENESS_REVIEW, "effectiveness review"),
-            Map.entry(EFFECTIVENESS_VERIFIED, "effectiveness verified"));
+            Map.entry(EFFECTIVENESS_VERIFIED, "effectiveness verified"),
+            Map.entry(EFFECTIVENESS_FAILED, "not effective"));
 
     /** Not a step of the route: outcomes and post-closure checks. */
     private static final Set<QmsStatus> OFF_ROUTE = EnumSet.of(DRAFT, REJECTED, CANCELLED, REOPENED,
-            DEVIATION_SPAWNED, EFFECTIVENESS_PENDING, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED);
+            DEVIATION_SPAWNED, EFFECTIVENESS_PENDING, EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED, EFFECTIVENESS_FAILED);
 
     private final WorkflowDesignerService      designer;
     private final WorkflowRuleResolver         rules;

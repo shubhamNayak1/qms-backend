@@ -206,7 +206,7 @@ public class AssessmentService {
             enrollmentRepository.save(enrollment);
 
             if (passed) {
-                enrollmentService.completeEnrollment(enrollment, percent);
+                if (!enrollmentService.checkFollows(enrollment, percent)) enrollmentService.completeEnrollment(enrollment, percent);
                 log.info("Assessment PASSED: enrollmentId={} score={}%", enrollmentId, percent);
             } else {
                 // Check if max attempts exhausted → trigger retraining
@@ -320,7 +320,7 @@ public class AssessmentService {
 
         enrollment.setLastScore(scorePercent);
         if (passed) {
-            enrollmentService.completeEnrollment(enrollment, scorePercent);
+            if (!enrollmentService.checkFollows(enrollment, scorePercent)) enrollmentService.completeEnrollment(enrollment, scorePercent);
         } else {
             long totalAttempts = attemptRepository.countByEnrollment_Id(enrollment.getId());
             if (totalAttempts >= enrollment.getProgram().getMaxAttempts()) {

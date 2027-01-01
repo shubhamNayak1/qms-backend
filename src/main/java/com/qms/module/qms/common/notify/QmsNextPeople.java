@@ -27,24 +27,40 @@ public class QmsNextPeople {
     /** Everyone who works here, with what they may do and what departments still owe; read once for many records. */
     public final class Crew {
         private final Map<User, QmsActor> people = new LinkedHashMap<>();
+        private final Map<User, java.util.Set<String>> rights = new LinkedHashMap<>();
         private final QmsAccess.OpenWork open = access.openWork();
 
         private Crew() {
             for (User u : users.findAllByIsSystemFalseAndIsDeletedFalse()) {
-                if (Boolean.TRUE.equals(u.getIsActive())) people.put(u, access.actorOf(u, permissions.of(u), false));
+                if (Boolean.TRUE.equals(u.getIsActive())) {
+                    rights.put(u, permissions.of(u));
+                    people.put(u, access.actorOf(u, rights.get(u), false));
+                }
             }
         }
 
         public List<User> next(QmsRecord r) { return next(r, a -> true); }
 
         public List<User> next(QmsRecord r, Predicate<QmsActor> only) {
+            if (open.restsUntilCheck(r.getRecordType(), r.getStatus(), r.getId())) return List.of();
             return people.entrySet().stream().filter(e -> only.test(e.getValue()) && e.getValue().isNext(r.getRecordType(), r.getStatus(), r.getDepartmentId(),
-                    r.getRaisedById(), open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId()))).map(Map.Entry::getKey).toList();
+                    r.getRaisedById(), r.getAssignedToId(), open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId()))).map(Map.Entry::getKey).toList();
         }
 
         /** Everyone this is true of. */
         public List<User> who(Predicate<QmsActor> is) {
             return people.entrySet().stream().filter(e -> is.test(e.getValue())).map(Map.Entry::getKey).toList();
+        }
+
+        /** Everyone with this permission. */
+        public List<User> holding(String permission) {
+            return rights.entrySet().stream().filter(e -> e.getValue().contains(permission)).map(Map.Entry::getKey).toList();
+        }
+
+        /** The one active person with this full name; null for none or several. */
+        public User named(String name) {
+            List<User> same = name == null ? List.of() : people.keySet().stream().filter(u -> name.trim().equalsIgnoreCase(u.getFullName())).toList();
+            return same.size() == 1 ? same.get(0) : null;
         }
 
         /** No department owes a comment, or a file, at this step. */

@@ -35,6 +35,10 @@ public class ProgramRequest {
     @Schema(description = "Sub-type: TEMPORARY, REGULAR, REFRESHER, OJT")
     private TrainingSubType trainingSubType;
 
+    @Schema(description = "On-the-job training: tasks to show at the practical check, one per line")
+    @jakarta.validation.constraints.Size(max = 5000)
+    private String practicalTasks;
+
     // ── Classification ───────────────────────────────────────
 
     @Schema(example = "GMP")

@@ -127,7 +127,8 @@ public final class WorkflowTransition {
         // are seeded by Head QA at closure time.
         CAPA_T.put(CLOSED,               Set.of(REOPENED, EFFECTIVENESS_PENDING));
         CAPA_T.put(EFFECTIVENESS_PENDING, Set.of(EFFECTIVENESS_REVIEW, EFFECTIVENESS_VERIFIED));
-        CAPA_T.put(EFFECTIVENESS_REVIEW,  Set.of(EFFECTIVENESS_PENDING, EFFECTIVENESS_VERIFIED, REJECTED));
+        CAPA_T.put(EFFECTIVENESS_REVIEW,  Set.of(EFFECTIVENESS_PENDING, EFFECTIVENESS_VERIFIED, EFFECTIVENESS_FAILED, REJECTED));
+        CAPA_T.put(EFFECTIVENESS_FAILED, Set.of());
         CAPA_T.put(EFFECTIVENESS_VERIFIED, Set.of());  // terminal
         CAPA_T.put(REJECTED,             Set.of(DRAFT, CANCELLED));
         CAPA_T.put(REOPENED,             Set.of(DRAFT, CANCELLED));

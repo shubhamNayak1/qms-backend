@@ -8,16 +8,14 @@ import com.qms.common.exception.AppException;
 import com.qms.common.util.FactsPdf;
 import com.qms.common.util.ZoneIds;
 import com.qms.module.audit.annotation.Audited;
-import com.qms.module.qms.common.controller.QmsRecordAttachmentController;
+import com.qms.module.audit.service.SignedActions;
 import com.qms.module.admin.pdftemplate.service.PdfTemplateService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -29,12 +27,12 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class RegisterService {
 
-    private static final long MAX_BYTES = 10L * 1024 * 1024;
-
     private final JdbcTemplate jdbc;
     private final RegisterAccess access;
     private final ObjectMapper json;
     private final PdfTemplateService design;
+    private final QualityFiles files;
+    private final SignedActions signed;
 
     @Transactional(readOnly = true)
     public Map<String, Map<String, Object>> overview() {
@@ -59,13 +57,7 @@ public class RegisterService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> files(Register r, Long id) {
-        return jdbc.query("SELECT id, file_name, size_bytes, uploaded_by_name, uploaded_at FROM qms_register_file WHERE register_key = ? AND record_id = ? ORDER BY id",
-                (rs, n) -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("id", rs.getLong(1)); m.put("fileName", rs.getString(2)); m.put("sizeBytes", rs.getLong(3));
-                    m.put("uploadedBy", rs.getString(4)); m.put("uploadedAt", rs.getTimestamp(5).toLocalDateTime());
-                    return m;
-                }, r.name(), id);
+        return files.list(r.name(), id);
     }
 
     @Audited(action = AuditAction.UPLOAD, module = AuditModule.QMS, entityType = "RegisterFile", description = "File added to a quality register")
@@ -73,26 +65,18 @@ public class RegisterService {
     public Map<String, Object> addFile(Register r, Long id, MultipartFile file) {
         if (!access.may(r.getFilePermission())) throw AppException.forbidden("You may not add files here.");
         row(r, id);
-        if (file == null || file.isEmpty()) throw AppException.badRequest("The file is empty.");
-        if (file.getSize() > MAX_BYTES) throw AppException.badRequest("The file is larger than 10 MB.");
-        String name = QmsRecordAttachmentController.plainName(file.getOriginalFilename());
-        QmsRecordAttachmentController.requireAllowedType(name);
-        try {
-            jdbc.update("INSERT INTO qms_register_file (register_key, record_id, file_name, content_type, size_bytes, data, uploaded_by_name, uploaded_at) VALUES (?,?,?,?,?,?,?,?)",
-                    r.name(), id, name, file.getContentType(), file.getSize(), file.getBytes(), access.me().getFullName(), ZoneIds.nowApp());
-        } catch (IOException e) { throw AppException.badRequest("The file could not be read."); }
+        String name = files.add(r.name(), id, file);
         com.qms.module.audit.context.AuditContextHolder.set(com.qms.module.audit.context.AuditContext.builder().entityType(r.getAuditType()).entityId(id)
                 .description("File added: " + name).build());
         return Map.of("fileName", name);
     }
 
-    public record Download(String name, byte[] data) {}
-
+    /** Only the files of the registers; audits and trainings have their own rules. */
     @Transactional(readOnly = true)
-    public Download file(Long fileId) {
-        try {
-            return jdbc.queryForObject("SELECT file_name, data FROM qms_register_file WHERE id = ?", (rs, n) -> new Download(rs.getString(1), rs.getBytes(2)), fileId);
-        } catch (EmptyResultDataAccessException e) { throw AppException.notFound("File", fileId); }
+    public QualityFiles.Download file(Long fileId) {
+        Map<String, Object> f = jdbc.queryForList("SELECT register_key, record_id FROM qms_register_file WHERE id = ?", fileId).stream().findFirst().orElse(null);
+        if (f == null || java.util.Arrays.stream(Register.values()).noneMatch(r -> r.name().equals(f.get("register_key")))) throw AppException.notFound("File", fileId);
+        return files.read((String) f.get("register_key"), ((Number) f.get("record_id")).longValue(), fileId);
     }
 
     // ── History ──
@@ -112,15 +96,16 @@ public class RegisterService {
     // ── Printout ──
 
     @Transactional(readOnly = true)
-    public Download pdf(Register r, Long id) {
+    public QualityFiles.Download pdf(Register r, Long id) {
         Map<String, Object> row = row(r, id);
         List<String[]> facts = new ArrayList<>();
         r.getFacts().forEach((label, col) -> { String v = FactsPdf.text(label, row.get(col)); if (!v.isEmpty()) facts.add(new String[]{label, v}); });
         Map<String, List<Map<String, Object>>> parts = new LinkedHashMap<>();
         r.getParts().forEach(p -> parts.put(p.title(), jdbc.queryForList(p.sql(), id)));
         if (r == Register.APR && row.get("counts_json") != null) collected(String.valueOf(row.get("counts_json")), parts);
+        parts.put("Electronic signatures", signed.of(AuditModule.QMS, r.getAuditType(), List.of(id)));
         String number = FactsPdf.text(row.get(r.getNumberColumn()));
-        return new Download(number.replaceAll("[^A-Za-z0-9._-]+", "_") + ".pdf",
+        return new QualityFiles.Download(number.replaceAll("[^A-Za-z0-9._-]+", "_") + ".pdf",
                 FactsPdf.of(design.companyName(), design.sharedLogoImage(), r.getTitle(), number, FactsPdf.text(row.get(r.getNameColumn())), facts, parts, access.me().getFullName()));
     }
 

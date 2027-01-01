@@ -31,6 +31,15 @@ public interface QmsDepartmentActionItemRepository
             """)
     List<QmsDepartmentActionItem> findOpenMandatory(@Param("type") com.qms.common.enums.QmsRecordType type, @Param("recordId") Long recordId);
 
+    /** Open actions of all departments that are due by a date. */
+    @Query("""
+            SELECT a, c FROM QmsDepartmentActionItem a, QmsDepartmentComment c
+            WHERE a.deptCommentId = c.id AND a.isDeleted = FALSE AND c.isDeleted = FALSE
+              AND a.status <> 'COMPLETED' AND COALESCE(a.extensionDate, a.targetDate) <= :until
+            ORDER BY a.id
+            """)
+    List<Object[]> findOpenUntil(@Param("until") LocalDate until);
+
     /** Open actions of these departments that are due by a date, to remind them. */
     @Query("""
             SELECT a, c FROM QmsDepartmentActionItem a, QmsDepartmentComment c

@@ -41,6 +41,7 @@ public class QmsAccess {
     private final QmsDepartmentAttachmentRepository files;
     private final UserDelegationRepository          delegations;
     private final com.qms.module.qms.investigation.InvestigationRepository investigations;
+    private final com.qms.module.qms.common.repository.QmsCapaAssessmentRepository checks;
 
     /** The signed-in person; read once and reuse when checking many records. */
     public QmsActor me() {
@@ -330,7 +331,11 @@ public class QmsAccess {
     }
 
     /** Departments that still owe something, per record, read once for a whole list. */
-    public record OpenWork(Map<String, Set<Long>> comments, Map<String, Set<Long>> files) {
+    public record OpenWork(Map<String, Set<Long>> comments, Map<String, Set<Long>> files, Set<Long> capasToCheck) {
+        /** Between two effectiveness checks a CAPA waits for nobody. */
+        public boolean restsUntilCheck(QmsRecordType t, QmsStatus at, Long id) {
+            return t == QmsRecordType.CAPA && at == QmsStatus.EFFECTIVENESS_PENDING && !capasToCheck.contains(id);
+        }
         public Set<Long> commentsOn(QmsRecordType t, Long id) { return comments.getOrDefault(t + ":" + id, Set.of()); }
         public Set<Long> filesOn(QmsRecordType t, Long id)    { return files.getOrDefault(t + ":" + id, Set.of()); }
     }
@@ -341,7 +346,7 @@ public class QmsAccess {
                 c.computeIfAbsent(x.getRecordType() + ":" + x.getRecordId(), k -> new HashSet<>()).add(x.getDepartmentId()));
         files.findAllByStatusNotAndIsDeletedFalse("APPROVED").forEach(x ->
                 f.computeIfAbsent(x.getRecordType() + ":" + x.getRecordId(), k -> new HashSet<>()).add(x.getDepartmentId()));
-        return new OpenWork(c, f);
+        return new OpenWork(c, f, checks.findCapasToCheck(java.time.LocalDate.now(com.qms.common.util.ZoneIds.app())));
     }
 
     /** Reads a record type from a URL part such as "change-control", "change-controls" or "CHANGE_CONTROL"; null if it is none. */

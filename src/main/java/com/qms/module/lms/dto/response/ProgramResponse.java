@@ -25,6 +25,7 @@ public class ProgramResponse {
     // ── Training type ─────────────────────────────────────────
     private TrainingType    trainingType;
     private TrainingSubType trainingSubType;
+    private String         practicalTasks;
 
     // ── Classification ────────────────────────────────────────
     private String         category;

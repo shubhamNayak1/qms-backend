@@ -7,6 +7,7 @@ import com.qms.common.enums.QmsRecordType;
 import com.qms.common.exception.AppException;
 import com.qms.module.audit.annotation.Audited;
 import com.qms.module.notification.entity.InAppNotification;
+import com.qms.module.notification.service.EmailNotificationService;
 import com.qms.module.notification.service.InAppNotificationService;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.capa.dto.request.CapaRequest;
@@ -24,12 +25,18 @@ import com.qms.module.user.repository.UserRepository;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /** The findings of an audit, one by one: who takes care, until when, and what came of it. */
 @Service
@@ -44,6 +51,14 @@ public class AuditFindingService {
     private final InAppNotificationService inApp;
     private final QmsAccess                access;
     private final CapaService              capas;
+    private final ApplicationEventPublisher events;
+    private final EmailNotificationService emails;
+
+    @Value("${qms.email.base-url:https://qms.baserastech.com}")
+    private String baseUrl;
+
+    /** A finding was given to its owner. */
+    public record Given(User owner, String audit, String title, AuditFinding finding) {}
 
     public record Entry(@NotNull(message = "Choose how serious it is.") AuditFinding.Severity severity,
                         @NotBlank(message = "Describe the finding.") String text,
@@ -152,6 +167,17 @@ public class AuditFindingService {
     private void tell(User owner, AuditSchedule audit, AuditFinding f) {
         inApp.enqueue(owner.getId(), "AUDIT_FINDING", InAppNotification.Severity.INFO, QmsRecordType.AUDIT_SCHEDULE.name(), audit.getId(),
                 audit.getRecordNumber(), "Audit finding " + audit.getRecordNumber() + "/" + f.getFindingNo() + ", due " + f.getDueDate(), f.getText(), null);
+        if (orgSecurity.currentUser().map(u -> !u.getId().equals(owner.getId())).orElse(true)) events.publishEvent(new Given(owner, audit.getRecordNumber(), audit.getTitle(), f));
+    }
+
+    /** After it is saved, so a mail problem never holds up the finding. */
+    @Async
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void mail(Given g) {
+        AuditFinding f = g.finding();
+        emails.notifyUser("QUALITY_DUE", g.owner(), Map.of("headline", "Audit finding " + g.audit() + "/" + f.getFindingNo() + " was given to you",
+                "message", "You take care of this finding of the audit \"" + g.title() + "\". It is due on " + f.getDueDate() + ".", "details", f.getText(), "deepLink", baseUrl + "/dashboard"));
     }
 
     private AuditFinding open(Long id) {

@@ -101,18 +101,12 @@ public class ComplianceService {
             submission.setStatus(ComplianceStatus.APPROVED);
             submissionRepository.save(submission);
 
-            TrainingType type = enrollment.getProgram().getTrainingType();
-
-            if (type == TrainingType.INDUCTION) {
-                // Induction: move to HR review
-                enrollment.setStatus(EnrollmentStatus.PENDING_HR_REVIEW);
-            } else if (Boolean.TRUE.equals(enrollment.getProgram().getExamEnabled())) {
-                // Exam enabled: stay as PENDING_REVIEW (exam will follow)
-                // Actually we move to a transient "compliance approved" state;
-                // exam will be taken independently via AssessmentController
+            if (enrollmentService.examOpen(enrollment) || EnrollmentService.onTheJob(enrollment.getProgram())) {
+                // The exam or the practical check is still to come
                 enrollment.setStatus(EnrollmentStatus.IN_PROGRESS);
+            } else if (enrollment.getProgram().getTrainingType() == TrainingType.INDUCTION) {
+                enrollmentService.handTo(enrollment, EnrollmentStatus.PENDING_HR_REVIEW);
             } else {
-                // No exam: directly complete
                 enrollmentService.completeEnrollment(enrollment, null);
             }
         } else {
@@ -153,7 +147,7 @@ public class ComplianceService {
         saveReview(submission, reviewer, "HR", req.getDecision(), req.getComments());
 
         if ("APPROVED".equals(req.getDecision())) {
-            enrollment.setStatus(EnrollmentStatus.PENDING_QA_APPROVAL);
+            enrollmentService.handTo(enrollment, EnrollmentStatus.PENDING_QA_APPROVAL);
         } else {
             submission.setStatus(ComplianceStatus.REJECTED);
             submission.setRejectionReason(req.getComments());
@@ -194,7 +188,7 @@ public class ComplianceService {
             submissionRepository.save(submission);
 
             // Complete the enrollment and issue certificate
-            enrollmentService.completeEnrollment(enrollment, null);
+            enrollmentService.completeEnrollment(enrollment, enrollment.getLastScore());
 
             // Auto-generate TNI
             generateTni(enrollment, tniData, reviewer);

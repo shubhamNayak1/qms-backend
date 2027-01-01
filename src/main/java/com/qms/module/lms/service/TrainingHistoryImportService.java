@@ -72,6 +72,7 @@ public class TrainingHistoryImportService {
             // Skip duplicate — a live or completed enrollment already exists.
             boolean duplicate = enrollmentRepository
                     .findFirstByUserIdAndProgram_IdAndIsDeletedFalseOrderByIdDesc(userId, program.getId())
+                    .filter(e -> !e.getStatus().isReplaced())   // cancelled or run out: the earlier one counts
                     .isPresent();
             if (duplicate) {
                 skipped++;

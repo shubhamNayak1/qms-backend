@@ -53,9 +53,9 @@ public class QmsInsightsService implements CalendarSource {
 
     /** Statuses that are no longer "open work". */
     private static final String NOT_OPEN =
-        "('CLOSED','CANCELLED','REJECTED','DEVIATION_SPAWNED','EFFECTIVENESS_PENDING','EFFECTIVENESS_REVIEW','EFFECTIVENESS_VERIFIED')";
+        "('CLOSED','CANCELLED','REJECTED','DEVIATION_SPAWNED','EFFECTIVENESS_PENDING','EFFECTIVENESS_REVIEW','EFFECTIVENESS_VERIFIED','EFFECTIVENESS_FAILED')";
     private static final String CLOSED_SET =
-        "('CLOSED','EFFECTIVENESS_PENDING','EFFECTIVENESS_REVIEW','EFFECTIVENESS_VERIFIED')";
+        "('CLOSED','EFFECTIVENESS_PENDING','EFFECTIVENESS_REVIEW','EFFECTIVENESS_VERIFIED','EFFECTIVENESS_FAILED')";
 
     /** Union of the five record tables with a computed deadline. */
     private static String recordsSql() {
@@ -133,8 +133,8 @@ public class QmsInsightsService implements CalendarSource {
                 .getResultList();
 
         Set<String> notOpen = Set.of("CLOSED", "CANCELLED", "REJECTED", "DEVIATION_SPAWNED",
-                "EFFECTIVENESS_PENDING", "EFFECTIVENESS_REVIEW", "EFFECTIVENESS_VERIFIED");
-        Set<String> closedSet = Set.of("CLOSED", "EFFECTIVENESS_PENDING", "EFFECTIVENESS_REVIEW", "EFFECTIVENESS_VERIFIED");
+                "EFFECTIVENESS_PENDING", "EFFECTIVENESS_REVIEW", "EFFECTIVENESS_VERIFIED", "EFFECTIVENESS_FAILED");
+        Set<String> closedSet = Set.of("CLOSED", "EFFECTIVENESS_PENDING", "EFFECTIVENESS_REVIEW", "EFFECTIVENESS_VERIFIED", "EFFECTIVENESS_FAILED");
 
         // 12-week raised vs closed trend (weeks start Monday).
         LocalDate firstWeek = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(11);
@@ -346,7 +346,7 @@ public class QmsInsightsService implements CalendarSource {
             Long assignee = r[11] == null ? null : ((Number) r[11]).longValue();
             LocalDate deadline = toDate(r[10]);
             String waitingOn = waitingOn(type, status);
-            boolean mineToAct = isMyAction(ctx, openWork, type, id, status, dept, raiser);
+            boolean mineToAct = isMyAction(ctx, openWork, type, id, status, dept, raiser, assignee);
             boolean raisedByMe = me.getId().equals(raiser);
             boolean assignedToMe = me.getId().equals(assignee);
             boolean team = dept != null && hodOf.contains(dept);
@@ -448,9 +448,9 @@ public class QmsInsightsService implements CalendarSource {
 
     /** True when the record's current stage is waiting on this user: they hold the permission for it. */
     private static boolean isMyAction(QmsActor a, QmsAccess.OpenWork open, String type, Long id,
-                                      String status, Long dept, Long raiser) {
+                                      String status, Long dept, Long raiser, Long assignee) {
         QmsRecordType t = QmsRecordType.valueOf(type);
-        return a.isNext(t, QmsStatus.valueOf(status), dept, raiser, open.commentsOn(t, id), open.filesOn(t, id));
+        return !open.restsUntilCheck(t, QmsStatus.valueOf(status), id) && a.isNext(t, QmsStatus.valueOf(status), dept, raiser, assignee, open.commentsOn(t, id), open.filesOn(t, id));
     }
 
     // ── Worklist meta (per module) ─────────────────────────────────────
@@ -471,11 +471,11 @@ public class QmsInsightsService implements CalendarSource {
         QmsAccess.OpenWork openWork = access.openWork();
         LocalDate today = LocalDate.now();
         Set<String> notOpen = Set.of("CLOSED", "CANCELLED", "REJECTED", "DEVIATION_SPAWNED",
-                "EFFECTIVENESS_PENDING", "EFFECTIVENESS_REVIEW", "EFFECTIVENESS_VERIFIED");
+                "EFFECTIVENESS_PENDING", "EFFECTIVENESS_REVIEW", "EFFECTIVENESS_VERIFIED", "EFFECTIVENESS_FAILED");
 
         @SuppressWarnings("unchecked")
         List<Object[]> rows = em.createNativeQuery(
-                "SELECT r.id, r.status, r.department_id, r.raised_by_id, r.created_at, r.closed_date, r.deadline FROM "
+                "SELECT r.id, r.status, r.department_id, r.raised_by_id, r.created_at, r.closed_date, r.deadline, r.assigned_to_id FROM "
               + recordsSql() + " r WHERE r.record_type = '" + mod + "'").getResultList();
 
         Map<String, Object> byId = new LinkedHashMap<>();
@@ -489,7 +489,10 @@ public class QmsInsightsService implements CalendarSource {
             LocalDate closedOn = toDate(r[5]);
             LocalDate deadline = toDate(r[6]);
             boolean open = !notOpen.contains(status);
-            boolean myAction = open && isMyAction(a, openWork, mod, id, status, dept, raiser);
+            Long assignee = r[7] == null ? null : ((Number) r[7]).longValue();
+            // Effectiveness checks come after the record is done, but somebody still has to do them.
+            boolean checking = status.equals("EFFECTIVENESS_PENDING") || status.equals("EFFECTIVENESS_REVIEW");
+            boolean myAction = (open || checking) && isMyAction(a, openWork, mod, id, status, dept, raiser, assignee);
             boolean byMe = a.id() != null && a.id().equals(raiser);
             boolean late = open && deadline != null && deadline.isBefore(today);
             LocalDate end = open || closedOn == null ? today : closedOn;
@@ -500,7 +503,7 @@ public class QmsInsightsService implements CalendarSource {
             m.put("daysLeft", open && deadline != null ? ChronoUnit.DAYS.between(today, deadline) : null);
             m.put("ageDays", created == null ? null : ChronoUnit.DAYS.between(created, end));
             m.put("open", open);
-            m.put("waitingOn", open ? waitingOn(mod, status) : null);
+            m.put("waitingOn", open || (checking && !openWork.restsUntilCheck(QmsRecordType.valueOf(mod), QmsStatus.valueOf(status), id)) ? waitingOn(mod, status) : null);
             m.put("myAction", myAction);
             m.put("raisedByMe", byMe);
             byId.put(String.valueOf(id), m);
@@ -539,6 +542,8 @@ public class QmsInsightsService implements CalendarSource {
             case "PENDING_CLOSURE" -> "Closure by the initiator";
             case "PENDING_CLOSURE_HOD" -> "HOD closure";
             case "PENDING_FINAL_CLOSURE" -> "Final closure";
+            case "EFFECTIVENESS_PENDING" -> "effectiveness check";
+            case "EFFECTIVENESS_REVIEW" -> "QA review of the check";
             default -> status.replace('_', ' ').toLowerCase();
         };
     }
