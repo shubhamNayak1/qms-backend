@@ -75,6 +75,9 @@ public record QmsActor(Long id, Set<Long> departments, Set<Long> headed,
             case DRAFT, REOPENED -> {
                 return raisedByMe && (has(type, QmsAction.CREATE) || has(type, QmsAction.SUBMIT));
             }
+            case PENDING_CLOSURE -> {   // the initiator's own step
+                return raisedByMe && has(type, QmsAction.SUBMIT);
+            }
             case PENDING_DEPT_COMMENT -> {
                 return openComments.isEmpty() ? has(type, QmsAction.QA_COMPLETE_COMMENTS) && !raisedByMe
                         : has(type, QmsAction.DEPT_COMMENT) && inAnyOf(openComments);

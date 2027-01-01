@@ -84,6 +84,10 @@ public class DmsBellService implements BellSource {
                     if (publish && !d.isScheduled()) {
                         out.add(item(d, NotificationSeverity.INFO, "is approved but not effective yet.", "Set its effective date", null, today));
                     }
+                    if (toRead.containsKey(d.getId())) {
+                        LocalDate due = toRead.get(d.getId());
+                        out.add(item(d, due.isBefore(today) ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING, "must be read by you before it is effective.", "Read it and confirm", due, today));
+                    }
                 }
                 case REJECTED -> {
                     if ((owner || author) && !corrected.contains(d.getId())) {

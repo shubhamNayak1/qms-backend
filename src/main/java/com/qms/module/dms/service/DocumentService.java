@@ -309,6 +309,11 @@ public class DocumentService {
             res.setMissingDetails(missing);
         }
         if (!doc.isTerminal() && !doc.isEffective()) res.setReleaseProblem(releaseProblem(doc));
+        if (doc.getStatus() == DocumentStatus.APPROVED) {
+            List<Reading> asked = reading.askedFor(id);
+            res.setReadersAsked(asked.size());
+            res.setReadersDone((int) asked.stream().filter(r -> !r.isOpen()).count());
+        }
         res.setApprovers(DocumentWorkflowService.pendingOf(doc).stream()
                 .map(a -> new PersonResponse(a.getApproverId(), a.getApproverName(), null, null)).toList());
         res.setActions(actionsFor(doc, res.getNewVersionProblem()));
@@ -495,8 +500,12 @@ public class DocumentService {
             next.removeAll(before);
             if (!next.isEmpty()) events.publishEvent(new DocumentEvent(DocumentEvent.Kind.ASKED_TO_APPROVE, id, me, doc.getSubmissionComment(), next));   // whose turn it is now
         }
-        if (doc.getStatus() == DocumentStatus.APPROVED) tell(DocumentEvent.Kind.APPROVED, doc, req.getComments());
-        return toResponse(documentRepository.save(doc));
+        Document saved = documentRepository.save(doc);
+        if (doc.getStatus() == DocumentStatus.APPROVED) {
+            tell(DocumentEvent.Kind.APPROVED, doc, req.getComments());
+            reading.bringUpToDate(doc.getDocNumber());   // people read it before it is in use
+        }
+        return toResponse(saved);
     }
 
     @Audited(action = AuditAction.REJECT, module = AuditModule.DOCUMENT, entityType = "Document", entityIdArgIndex = 0)
@@ -517,8 +526,11 @@ public class DocumentService {
         String problem = releaseProblem(doc);
         if (problem != null) throw AppException.badRequest(problem);
         workflowService.publish(doc, req.getEffectiveDate());
-        if (doc.isScheduled()) tell(DocumentEvent.Kind.SCHEDULED, doc, null);
-        return doc.isEffective() ? goLive(doc) : toResponse(documentRepository.save(doc));
+        if (doc.isEffective()) return goLive(doc);
+        Document saved = documentRepository.save(doc);
+        tell(DocumentEvent.Kind.SCHEDULED, doc, null);
+        reading.bringUpToDate(doc.getDocNumber());   // everyone has read it by that day
+        return toResponse(saved);
     }
 
     /** Called by EffectiveDateScheduler on the scheduled date. */
@@ -549,6 +561,8 @@ public class DocumentService {
         tell(DocumentEvent.Kind.EFFECTIVE, doc, doc.getChangeSummary());
         if (replaced) dependents.changed(doc, "version " + doc.getVersion() + " is effective");
         changes.wentLive(doc);
+        List<String> unread = reading.askedFor(doc.getId()).stream().filter(Reading::isOpen).map(Reading::getUserName).toList();
+        if (!unread.isEmpty()) tell(DocumentEvent.Kind.NOT_ALL_READ, doc, "Not read yet by " + String.join(", ", unread));
         Document saved = documentRepository.save(doc);
         reading.bringUpToDate(doc.getDocNumber());
         return toResponse(saved);
@@ -650,7 +664,10 @@ public class DocumentService {
         requireWork(doc);
         workflowService.withdraw(doc, reason);
         keep(doc);
-        return toResponse(documentRepository.save(doc));
+        Document saved = documentRepository.save(doc);
+        tell(DocumentEvent.Kind.WITHDRAWN, doc, reason);
+        reading.bringUpToDate(doc.getDocNumber());
+        return toResponse(saved);
     }
 
     /** Someone chosen to approve is away or was picked by mistake. */
@@ -1102,9 +1119,9 @@ public class DocumentService {
         return downloadLogRepository.findByDocumentAndUser(documentId, userId).stream().filter(DocumentDownloadLog::isReading).toList();
     }
 
-    /** Effective controlled documents ask each reader to confirm they read them; other ones ask the people on the reading list. */
+    /** Effective controlled documents ask each reader to confirm they read them; other ones, and approved ones, ask the people on the reading list. */
     private boolean needsReading(Document doc, Long userId) {
-        return doc.isEffective() && (Boolean.TRUE.equals(doc.getIsControlled()) || reading.openFor(doc.getId(), userId).isPresent());
+        return doc.isEffective() && Boolean.TRUE.equals(doc.getIsControlled()) || reading.wasAsked(doc.getId(), userId);
     }
 
     private static LocalDateTime acknowledgedAt(List<DocumentDownloadLog> logs) {

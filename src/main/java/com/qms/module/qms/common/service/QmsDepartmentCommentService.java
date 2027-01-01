@@ -12,6 +12,7 @@ import com.qms.module.qms.common.dto.request.QmsDepartmentCommentRequest;
 import com.qms.module.qms.common.dto.response.QmsDepartmentCommentResponse;
 import com.qms.module.qms.common.entity.QmsDepartmentComment;
 import com.qms.module.qms.common.entity.QmsRecord;
+import com.qms.module.qms.common.notify.QmsTurn;
 import com.qms.module.qms.common.repository.QmsDepartmentCommentRepository;
 import com.qms.module.user.entity.User;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,7 @@ public class QmsDepartmentCommentService {
     private final com.qms.module.qms.common.access.QmsAccess access;
     private final OrgSecurityService             orgSecurity;
     private final QmsRowVoids                    voids;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     // ─── Read ────────────────────────────────────────────────
 
@@ -95,6 +97,7 @@ public class QmsDepartmentCommentService {
                 .status("PENDING")
                 .build();
         QmsDepartmentComment saved = repository.save(row);
+        events.publishEvent(QmsTurn.departments(recordType, recordId, QmsTurn.Who.DEPARTMENT, dept.getId()));
         log.info("Comment requested from dept {} on {} #{}", dept.getCode(), recordType, recordId);
         return toResponse(saved);
     }
@@ -150,6 +153,7 @@ public class QmsDepartmentCommentService {
             row.setDoneById(actor.getId());
             row.setDoneByName(actor.getFullName());
         }
+        events.publishEvent(QmsTurn.departments(row.getRecordType(), row.getRecordId(), QmsTurn.Who.NEXT_WHEN_DONE, null));
         return toResponse(repository.save(row));
     }
 
@@ -175,6 +179,7 @@ public class QmsDepartmentCommentService {
         row.setVoidedBy(voids.who());
         row.setVoidedAt(java.time.LocalDateTime.now());
         repository.save(row);
+        events.publishEvent(QmsTurn.departments(row.getRecordType(), row.getRecordId(), QmsTurn.Who.NEXT_WHEN_DONE, null));
         voids.log("QmsDepartmentComment", row.getId(),
                 "Comment request to " + (row.getDepartmentName() == null ? "department" : row.getDepartmentName()), r);
     }

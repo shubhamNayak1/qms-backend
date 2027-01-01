@@ -20,12 +20,14 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class Retraining {
 
-    static final Set<EnrollmentStatus> OPEN = EnumSet.of(EnrollmentStatus.ENROLLED, EnrollmentStatus.ALLOCATED,
+    /** Still to be finished. */
+    public static final Set<EnrollmentStatus> OPEN = EnumSet.of(EnrollmentStatus.ENROLLED, EnrollmentStatus.ALLOCATED,
             EnrollmentStatus.IN_PROGRESS, EnrollmentStatus.PENDING_REVIEW, EnrollmentStatus.PENDING_HR_REVIEW,
             EnrollmentStatus.PENDING_QA_APPROVAL);
 
     private final EnrollmentRepository enrollments;
     private final UserRepository users;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /** Closes the old training with {@code oldStatus} and assigns the course anew. */
     public Enrollment closeAndRepeat(Enrollment old, EnrollmentStatus oldStatus, String reason) {
@@ -46,6 +48,7 @@ public class Retraining {
                 .dueDate(days == null ? null : LocalDate.now(ZoneIds.app()).plusDays(days))
                 .progressPercent(0).attemptsUsed(0)
                 .build());
+        events.publishEvent(new com.qms.module.lms.notify.TrainingAssigned(again.getId()));
         log.info("Training repeated: userId={} program={} reason={}", old.getUserId(), old.getProgram().getCode(), reason);
         return again;
     }

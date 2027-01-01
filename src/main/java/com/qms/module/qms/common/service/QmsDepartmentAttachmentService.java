@@ -17,6 +17,7 @@ import com.qms.module.qms.common.dto.response.QmsDepartmentAttachmentResponse;
 import com.qms.module.qms.common.entity.QmsDepartmentActionItem;
 import com.qms.module.qms.common.entity.QmsDepartmentAttachment;
 import com.qms.module.qms.common.entity.QmsDepartmentComment;
+import com.qms.module.qms.common.notify.QmsTurn;
 import com.qms.module.qms.common.repository.QmsAttachmentVersionRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentActionItemRepository;
 import com.qms.module.qms.common.repository.QmsDepartmentAttachmentRepository;
@@ -73,6 +74,7 @@ public class QmsDepartmentAttachmentService {
     private final com.qms.module.dms.service.DocumentAccessService documentAccess;
     private final OrgSecurityService                 orgSecurity;
     private final QmsRowVoids                        voids;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /** Record screen: every row, voided ones included and marked. */
     public List<QmsDepartmentAttachmentResponse> listForScreen(QmsRecordType recordType, Long recordId) {
@@ -135,6 +137,7 @@ public class QmsDepartmentAttachmentService {
                 .build();
 
         QmsDepartmentAttachment saved = attachmentRepository.save(row);
+        tell(saved, QmsTurn.Who.DEPARTMENT);
         log.info("Dept {} invited to upload attachment on {} {}: row id {}",
                 dept.getName(), recordType, recordId, saved.getId());
         return toResponse(saved);
@@ -229,6 +232,7 @@ public class QmsDepartmentAttachmentService {
                     saved.getId(), e.getMessage());
         }
 
+        tell(saved, QmsTurn.Who.FILE_CHECKER);
         log.info("Dept attachment row {} uploaded by {} (action item {})",
                 saved.getId(), saved.getDepartmentName(), actionItemId);
         return toResponse(saved);
@@ -331,6 +335,7 @@ public class QmsDepartmentAttachmentService {
         row.setDecisionNote(decision.getComment());
 
         QmsDepartmentAttachment saved = attachmentRepository.save(row);
+        tell(saved, decision.getApprove() ? QmsTurn.Who.NEXT_WHEN_DONE : QmsTurn.Who.DEPARTMENT);
         log.info("Dept attachment row {} → {} by {}",
                 rowId, saved.getStatus(), username);
         return toResponse(saved);
@@ -353,6 +358,7 @@ public class QmsDepartmentAttachmentService {
         row.setVoidedBy(voids.who());
         row.setVoidedAt(java.time.LocalDateTime.now());
         attachmentRepository.save(row);
+        tell(row, QmsTurn.Who.NEXT_WHEN_DONE);
         voids.log("QmsDepartmentAttachment", row.getId(),
                 "Attachment row for " + (row.getDepartmentName() == null ? "department" : row.getDepartmentName()), r);
     }
@@ -412,5 +418,9 @@ public class QmsDepartmentAttachmentService {
             }
         }
         return b.build();
+    }
+
+    private void tell(QmsDepartmentAttachment row, QmsTurn.Who who) {
+        events.publishEvent(QmsTurn.departments(row.getRecordType(), row.getRecordId(), who, row.getDepartmentId()));
     }
 }

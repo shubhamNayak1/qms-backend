@@ -33,7 +33,8 @@ import java.util.*;
  *   <li>People who may review, approve or publish also read what is in review or approved,
  *       except TOP_SECRET.</li>
  *   <li>"View Documents" reads only EFFECTIVE documents that are PUBLIC, or
- *       RESTRICTED to their own department.</li>
+ *       RESTRICTED to their own department. People who must read or learn an approved version
+ *       before it is effective open it already then.</li>
  * </ul>
  */
 @Service
@@ -45,13 +46,17 @@ public class DocumentAccessService {
     private final DepartmentRepository departmentRepository;
     private final com.qms.security.EffectivePermissions effective;
     private final com.qms.common.product.Products products;
+    private final org.springframework.beans.factory.ObjectProvider<com.qms.module.dms.access.EarlyReaders> earlyReaders;
 
     /** What approvers and publishers work on. */
     private static final Set<DocumentStatus> DECIDING = Set.of(DocumentStatus.UNDER_REVIEW, DocumentStatus.APPROVED);
 
     /** Who is reading, resolved once per request. */
     public record Viewer(Long userId, boolean superAdmin, boolean library, boolean manager, boolean decider,
-                         Set<String> departments) {
+                         Set<String> departments, Set<Long> early) {
+        public Viewer(Long userId, boolean superAdmin, boolean library, boolean manager, boolean decider, Set<String> departments) {
+            this(userId, superAdmin, library, manager, decider, departments, Set.of());
+        }
         static Viewer nobody() { return new Viewer(null, false, false, false, false, Set.of()); }
     }
 
@@ -64,7 +69,12 @@ public class DocumentAccessService {
         Set<String> depts = me.map(this::departmentsOf).orElse(Set.of());
         return new Viewer(me.map(User::getId).orElse(null), superAdmin, permissions.has(DmsAction.VIEW),
                 permissions.has(DmsAction.VIEW_ALL),
-                permissions.has(DmsAction.APPROVE) || permissions.has(DmsAction.CHECK) || permissions.has(DmsAction.PUBLISH), Set.copyOf(depts));
+                permissions.has(DmsAction.APPROVE) || permissions.has(DmsAction.CHECK) || permissions.has(DmsAction.PUBLISH), Set.copyOf(depts), me.map(u -> earlyFor(u.getId())).orElse(Set.of()));
+    }
+
+    /** Approved versions this person has to know before they are in use. */
+    private Set<Long> earlyFor(Long userId) {
+        return earlyReaders.stream().flatMap(e -> e.documentsFor(userId).stream()).collect(java.util.stream.Collectors.toSet());
     }
 
     /** The names and codes of this person's department, in lower case. */
@@ -81,12 +91,17 @@ public class DocumentAccessService {
     }
 
     /** Whether someone else may read this document. */
-    public boolean canRead(Document doc, User u) {
+    public boolean canRead(Document doc, User u) { return canRead(doc, viewer(u, earlyFor(u.getId()))); }
+
+    /** Whether someone else may read this document once it is effective. */
+    public boolean canReadInUse(Document doc, User u) { return canRead(doc, viewer(u, Set.of(doc.getId()))); }
+
+    private Viewer viewer(User u, Set<Long> early) {
         Set<String> has = effective.of(u);
-        return canRead(doc, new Viewer(u.getId(), u.getRoles().stream().anyMatch(r -> "SUPER_ADMIN".equals(r.getName())),
+        return new Viewer(u.getId(), u.getRoles().stream().anyMatch(r -> "SUPER_ADMIN".equals(r.getName())),
                 has.contains(DmsAction.VIEW.permission()), has.contains(DmsAction.VIEW_ALL.permission()),
                 has.contains(DmsAction.APPROVE.permission()) || has.contains(DmsAction.CHECK.permission()) || has.contains(DmsAction.PUBLISH.permission()),
-                departmentsOf(u)));
+                departmentsOf(u), early);
     }
 
     public boolean canRead(Document doc) {
@@ -104,7 +119,7 @@ public class DocumentAccessService {
                 && (v.manager() || (v.decider() && DECIDING.contains(doc.getStatus())))) return true;
         if (v.userId() != null && doc.getApprovals().stream().anyMatch(a ->
                 v.userId().equals(a.getApproverId()) && a.getDecision() != DocumentStatus.WITHDRAWN)) return true;
-        if (!v.library() || doc.getStatus() != DocumentStatus.EFFECTIVE) return false;
+        if (!v.library() || !(doc.isEffective() || doc.getStatus() == DocumentStatus.APPROVED && doc.getId() != null && v.early().contains(doc.getId()))) return false;
         return switch (level) {
             case PUBLIC -> true;
             case RESTRICTED -> doc.getDepartment() != null
@@ -161,7 +176,8 @@ public class DocumentAccessService {
                             cb.lower(cb.trim(root.get("department"))).in(v.departments())));
                 }
                 any.add(cb.and(
-                        cb.equal(root.get("status"), DocumentStatus.EFFECTIVE),
+                        v.early().isEmpty() ? cb.equal(root.get("status"), DocumentStatus.EFFECTIVE)
+                                : cb.or(cb.equal(root.get("status"), DocumentStatus.EFFECTIVE), root.get("id").in(v.early())),
                         cb.or(level.toArray(Predicate[]::new))));
             }
             // no rights at all: an empty OR matches nothing

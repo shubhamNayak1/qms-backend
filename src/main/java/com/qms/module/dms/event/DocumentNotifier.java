@@ -96,6 +96,8 @@ public class DocumentNotifier {
                         "A document is in use without approval. Approve or refuse it by " + doc.getEmergencyCheckBy() + ".");
             }
             case SCHEDULED -> status(e, doc, own, "Effective date set", "Your document becomes effective on " + doc.getEffectiveDate() + ".");
+            case WITHDRAWN -> { }   // the training hears of it
+            case NOT_ALL_READ -> action(e, doc, owner, "In use, but not read by everyone", "Your document is effective, and some people have not confirmed reading it.");
             case EFFECTIVE -> {
                 status(e, doc, own, "Now effective", "Your document is now effective.");
                 Set<Long> readers = earlierReaders(doc);
@@ -108,7 +110,8 @@ public class DocumentNotifier {
             case REVIEW_SOON -> action(e, doc, owner, "Review due soon", "Your document is due for periodic review on " + doc.getReviewDate() + ".");
             case REVIEW_DUE -> action(e, doc, owner, "Review due", "The periodic review of your document was due on " + doc.getReviewDate() + ".");
             case REVIEW_ESCALATED -> action(e, doc, e.people(), "Review overdue", "The periodic review of a document was due on " + doc.getReviewDate() + " and is still open.");
-            case READ_ASKED -> action(e, doc, e.people(), "Please read", "Read this document and confirm that you understood it" + readBy(doc, e) + ".");
+            case READ_ASKED -> action(e, doc, e.people(), "Please read", "Read this document and confirm that you understood it" + readBy(doc, e) + "."
+                    + (doc.isEffective() ? "" : " It is approved and not in use yet; until then the current version applies."));
             case READ_SOON -> action(e, doc, e.people(), "Reading due tomorrow", "You were asked to read a document. Please read it and confirm.");
             case READ_LATE -> action(e, doc, e.people(), "Reading overdue", "You were asked to read a document. Please read it and confirm.");
             case READ_ESCALATED -> action(e, doc, e.people(), "Reading overdue", "People who must read a document are late.");

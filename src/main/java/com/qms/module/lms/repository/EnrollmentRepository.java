@@ -160,4 +160,28 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long>, J
               AND e.id = (SELECT MAX(l.id) FROM Enrollment l WHERE l.isDeleted = false AND l.userId = e.userId AND l.program.id = :programId)
             """)
     List<Enrollment> findLatestCompleted(@Param("programId") Long programId);
+
+    List<Enrollment> findByProgram_IdAndAssignmentReasonAndIsDeletedFalse(Long programId, String reason);
+
+    List<Enrollment> findByProgram_IdAndStatusInAndIsDeletedFalse(Long programId, java.util.Collection<EnrollmentStatus> statuses);
+
+    /** Approved documents, not in use yet, of the courses this person is taking or took. */
+    @Query("""
+            SELECT d.id FROM Document d
+            WHERE d.status = com.qms.module.dms.enums.DocumentStatus.APPROVED AND EXISTS (
+                SELECT 1 FROM Enrollment e WHERE e.userId = :userId AND e.isDeleted = false
+                  AND e.status NOT IN ('CANCELLED','EXPIRED','RETRAINING','WAIVED')
+                  AND (EXISTS (SELECT 1 FROM ProgramContent c WHERE c.program = e.program AND c.dmsDocumentId = d.id)
+                    OR EXISTS (SELECT 1 FROM ProgramDocumentLink l WHERE l.program = e.program AND l.dmsDocumentId = d.id)))
+            """)
+    java.util.Set<Long> findApprovedDocumentsOf(@Param("userId") Long userId);
+
+    /** Late trainings of the people in these departments. */
+    @Query("""
+            SELECT COUNT(e) FROM Enrollment e, User u
+            WHERE u.id = e.userId AND u.departmentId IN :departments AND u.id <> :me AND u.isActive = true AND u.isDeleted = false
+              AND e.isDeleted = false AND e.isBackdated = false AND e.dueDate < :today
+              AND e.status NOT IN ('COMPLETED','WAIVED','CANCELLED','EXPIRED','RETRAINING','PENDING_REVIEW','PENDING_HR_REVIEW','PENDING_QA_APPROVAL')
+            """)
+    long countOverdueIn(@Param("departments") java.util.Collection<Long> departments, @Param("me") Long me, @Param("today") LocalDate today);
 }

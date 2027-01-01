@@ -10,6 +10,7 @@ import com.qms.module.audit.context.AuditContextHolder;
 import com.qms.module.dms.access.*;
 import com.qms.module.dms.entity.Document;
 import com.qms.module.dms.entity.DocumentDownloadLog;
+import com.qms.module.dms.enums.DocumentStatus;
 import com.qms.module.dms.event.DocumentEvent;
 import com.qms.module.dms.repository.DocumentDownloadLogRepository;
 import com.qms.module.dms.repository.DocumentRepository;
@@ -69,8 +70,8 @@ public class ReadingService {
                 .filter(r -> r.getEndedAt() == null || r.getReadAt() != null)
                 .map(r -> new PersonView(r.getUserId(), r.getUserName(), r.getDepartment(),
                         r.getReadAt() != null ? "READ" : r.getDueOn().isBefore(today) ? "LATE" : "OPEN", r.getDueOn(), r.getReadAt())).toList());
-        if (doc.isEffective()) {
-            covered(now).keySet().stream().filter(u -> !access.canRead(doc, u))
+        if (isAsked(doc)) {
+            covered(now).keySet().stream().filter(u -> !access.canReadInUse(doc, u))
                     .forEach(u -> list.add(new PersonView(u.getId(), DmsPeople.nameOf(u), u.getDepartment(), "NO_ACCESS", null, null)));
         }
         return new View(mayEdit(doc), now.stream().map(r -> new RuleView(r.getId(), r.getKind(), r.getTargetName(), r.getDays(), r.getAddedByName())).toList(), list);
@@ -117,34 +118,47 @@ public class ReadingService {
         return view(doc);
     }
 
+    /** Versions people read: the one in use, and an approved one so that everybody knows it by its effective date. */
+    private static boolean isAsked(Document d) { return d.isEffective() || d.getStatus() == DocumentStatus.APPROVED; }
+
     /**
-     * Asks everyone on the list who was not asked yet to read the effective version,
-     * and ends what nobody needs any more. Runs when a version becomes effective, when
-     * the list changes, and every night for people who joined or left.
+     * Asks everyone on the list who was not asked yet to read the version in use and an approved
+     * one, and ends what nobody needs any more. Runs when a version is approved, gets its effective
+     * date or becomes effective, when the list changes, and every night for people who joined or left.
      */
     @Transactional
     public void bringUpToDate(String docNumber) {
-        List<Document> versions = documents.findAllVersionsByDocNumber(docNumber);
-        Document doc = versions.stream().filter(Document::isEffective).findFirst().orElse(null);
         LocalDateTime now = ZoneIds.nowApp();
-        for (Document v : versions) {
-            if (v == doc) continue;
-            readings.findByDocumentIdOrderByUserNameAsc(v.getId()).stream().filter(Reading::isOpen).forEach(r -> end(r, now, "This version is no longer in use"));
+        Map<User, Integer> wanted = null;
+        for (Document v : documents.findAllVersionsByDocNumber(docNumber)) {
+            if (!isAsked(v)) {
+                readings.findByDocumentIdOrderByUserNameAsc(v.getId()).stream().filter(Reading::isOpen).forEach(r -> end(r, now, "This version is no longer in use"));
+                continue;
+            }
+            if (wanted == null) wanted = covered(rules.findByDocNumberAndEndedAtIsNullOrderByIdAsc(docNumber));
+            ask(v, wanted, now);
         }
-        if (doc == null) return;
-        Map<User, Integer> wanted = covered(rules.findByDocNumberAndEndedAtIsNullOrderByIdAsc(docNumber));
+    }
+
+    private void ask(Document doc, Map<User, Integer> wanted, LocalDateTime now) {
         Map<Long, Reading> asked = readings.findByDocumentIdOrderByUserNameAsc(doc.getId()).stream().collect(Collectors.toMap(Reading::getUserId, Function.identity()));
         Set<Long> told = new LinkedHashSet<>(), keep = new HashSet<>();
+        // Before the effective date, the day before it is the last day.
+        LocalDate last = doc.isEffective() || doc.getEffectiveDate() == null || !doc.getEffectiveDate().isAfter(now.toLocalDate()) ? null : doc.getEffectiveDate().minusDays(1);
         wanted.forEach((u, days) -> {
-            if (!access.canRead(doc, u)) return;
+            if (!access.canReadInUse(doc, u)) return;
             keep.add(u.getId());
             Reading r = asked.get(u.getId());
-            if (r != null && r.getEndedAt() == null) return;
-            if (r == null) r = Reading.builder().documentId(doc.getId()).docNumber(docNumber).version(doc.getVersion()).userId(u.getId()).build();
+            if (r != null && r.getEndedAt() == null) {
+                if (last != null && r.isOpen() && r.getDueOn().isAfter(last)) { r.setDueOn(last); readings.save(r); }
+                return;
+            }
+            if (r == null) r = Reading.builder().documentId(doc.getId()).docNumber(doc.getDocNumber()).version(doc.getVersion()).userId(u.getId()).build();
+            LocalDate due = now.toLocalDate().plusDays(days);
             r.setUserName(DmsPeople.nameOf(u));
             r.setDepartment(u.getDepartment());
             r.setAskedAt(now);
-            r.setDueOn(now.toLocalDate().plusDays(days));
+            r.setDueOn(last != null && last.isBefore(due) ? last : due);
             r.setEndedAt(null);
             r.setEndReason(null);
             if (r.getReadAt() == null) r.setReadAt(confirmed(doc.getId(), u.getId()));
@@ -153,6 +167,11 @@ public class ReadingService {
         });
         asked.values().stream().filter(r -> r.isOpen() && !keep.contains(r.getUserId())).forEach(r -> end(r, now, "Not on the reading list any more"));
         if (!told.isEmpty()) events.publishEvent(new DocumentEvent(DocumentEvent.Kind.READ_ASKED, doc.getId(), null, doc.getChangeSummary(), told));
+    }
+
+    /** Everyone who was asked to read this version, whether they did or not. */
+    public List<Reading> askedFor(Long documentId) {
+        return readings.findByDocumentIdOrderByUserNameAsc(documentId).stream().filter(r -> r.getEndedAt() == null).toList();
     }
 
     /** This person confirmed reading the version. */
@@ -164,6 +183,11 @@ public class ReadingService {
     /** What this person still has to confirm for this version, if anything. */
     public Optional<Reading> openFor(Long documentId, Long userId) {
         return userId == null ? Optional.empty() : readings.findByDocumentIdAndUserId(documentId, userId).filter(Reading::isOpen);
+    }
+
+    /** Whether this person was asked to read this version, read or not. */
+    public boolean wasAsked(Long documentId, Long userId) {
+        return userId != null && readings.findByDocumentIdAndUserId(documentId, userId).filter(r -> r.getEndedAt() == null).isPresent();
     }
 
     public List<Reading> openOf(Long userId) { return userId == null ? List.of() : readings.findOpenOf(userId); }

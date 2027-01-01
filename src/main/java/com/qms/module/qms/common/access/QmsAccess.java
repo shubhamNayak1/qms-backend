@@ -48,12 +48,16 @@ public class QmsAccess {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         Set<String> granted = auth == null ? Set.of() : auth.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority).collect(Collectors.toSet());
+        return actorOf(u, granted, orgSecurity.isSuperAdmin() || (u != null && Boolean.TRUE.equals(u.getIsSystem())));
+    }
+
+    /** Anyone as the rules see them, for example to find out whom a record waits for. */
+    public QmsActor actorOf(User u, Set<String> granted, boolean system) {
         Set<Long> headed = new HashSet<>();
         if (u != null) departments.findAllByHodUserIdAndIsDeletedFalse(u.getId()).forEach(d -> headed.add(d.getId()));
         Set<Long> all = new HashSet<>(headed);
         if (u != null && u.getDepartmentId() != null) all.add(u.getDepartmentId());
         if (u != null) all.addAll(standsInFor(u.getId()));
-        boolean system = orgSecurity.isSuperAdmin() || (u != null && Boolean.TRUE.equals(u.getIsSystem()));
         return new QmsActor(u == null ? null : u.getId(), all, headed, granted, system);
     }
 
