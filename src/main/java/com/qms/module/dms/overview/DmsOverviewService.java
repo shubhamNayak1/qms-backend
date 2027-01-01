@@ -98,7 +98,7 @@ public class DmsOverviewService {
 
         // ── What this person must read ──────────────────────────
         Map<Long, LocalDate> toRead = reading.openOf(myId).stream().collect(Collectors.toMap(r -> r.getDocumentId(), r -> r.getDueOn()));
-        out.put("toRead", effective.stream().filter(d -> toRead.containsKey(d.getId())).sorted(Comparator.comparing(d -> toRead.get(d.getId()))).map(d -> {
+        out.put("toRead", all.stream().filter(d -> toRead.containsKey(d.getId())).sorted(Comparator.comparing(d -> toRead.get(d.getId()))).map(d -> {
             Map<String, Object> m = item(d, today);
             m.put("readDueOn", toRead.get(d.getId()));
             m.put("readDaysLeft", ChronoUnit.DAYS.between(today, toRead.get(d.getId())));

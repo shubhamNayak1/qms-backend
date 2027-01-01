@@ -96,6 +96,13 @@ class QmsStageRulesTest {
     }
 
     @Test
+    void closureWaitsForThePersonWhoRaisedTheRecordOnly() {
+        QmsActor p = person(1L, 2L, "CAPA_SUBMIT");
+        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_CLOSURE, 2L, 1L, Set.of(), Set.of())).isTrue();
+        assertThat(p.isNext(QmsRecordType.CAPA, PENDING_CLOSURE, 2L, 9L, Set.of(), Set.of())).isFalse();
+    }
+
+    @Test
     void aSystemAdministratorSeesEverythingAndActsOnNothing() {
         QmsActor admin = new QmsActor(1L, Set.of(2L), Set.of(2L), Set.of("CAPA_QA_EVALUATION"), true);
         assertThat(admin.seesAll(QmsRecordType.CAPA)).isTrue();

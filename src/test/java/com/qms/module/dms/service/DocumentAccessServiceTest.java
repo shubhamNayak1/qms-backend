@@ -50,6 +50,17 @@ class DocumentAccessServiceTest {
     }
 
     @Test
+    void peopleWhoMustKnowAnApprovedVersionReadItBeforeItIsInUse() {
+        Document d = doc(AccessLevel.RESTRICTED, DocumentStatus.APPROVED, "Production");
+        d.setId(70L);
+        assertThat(DocumentAccessService.canRead(d, new Viewer(5L, false, true, false, false, Set.of("production"), Set.of(70L)))).isTrue();
+        assertThat(DocumentAccessService.canRead(d, new Viewer(5L, false, true, false, false, Set.of("production"), Set.of(71L)))).isFalse();
+        assertThat(DocumentAccessService.canRead(d, new Viewer(8L, false, true, false, false, Set.of("packaging"), Set.of(70L)))).isFalse();
+        d.setStatus(DocumentStatus.WITHDRAWN);
+        assertThat(DocumentAccessService.canRead(d, new Viewer(5L, false, true, false, false, Set.of("production"), Set.of(70L)))).isFalse();
+    }
+
+    @Test
     void restrictedIsDepartmentOnlyForNonManagers() {
         Document d = doc(AccessLevel.RESTRICTED, DocumentStatus.EFFECTIVE, " Production ");
         assertThat(DocumentAccessService.canRead(d, PROD_USER)).isTrue();

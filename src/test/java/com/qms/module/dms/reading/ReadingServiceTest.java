@@ -39,7 +39,7 @@ class ReadingServiceTest {
     @BeforeEach
     void setUp() {
         when(people.active()).thenReturn(List.of(asha, ben, cara));
-        when(access.canRead(any(Document.class), any(User.class))).thenReturn(true);
+        when(access.canReadInUse(any(Document.class), any(User.class))).thenReturn(true);
         when(documents.findAllVersionsByDocNumber("SOP-1")).thenReturn(List.of(v2, v1));
         when(readings.save(any())).thenAnswer(i -> { Reading r = i.getArgument(0); stored.put(List.of(r.getDocumentId(), r.getUserId()), r); return r; });
         when(readings.findByDocumentIdOrderByUserNameAsc(any())).thenAnswer(i -> stored.values().stream().filter(r -> r.getDocumentId().equals(i.getArgument(0))).toList());
@@ -58,6 +58,23 @@ class ReadingServiceTest {
     }
 
     @Test
+    void anApprovedVersionIsReadBeforeItsEffectiveDate() {
+        LocalDate today = LocalDate.now(com.qms.common.util.ZoneIds.app());
+        v2.setStatus(DocumentStatus.APPROVED);
+        service.bringUpToDate("SOP-1");
+        assertThat(stored.get(List.of(11L, 1L)).isOpen()).isTrue();
+        assertThat(stored.get(List.of(10L, 1L)).isOpen()).isTrue();   // the version in use still has to be known
+        v2.setEffectiveDate(today.plusDays(5));
+        service.bringUpToDate("SOP-1");
+        assertThat(stored.get(List.of(11L, 1L)).getDueOn()).isEqualTo(today.plusDays(4));
+        assertThat(stored.get(List.of(11L, 2L)).getDueOn()).isEqualTo(today.plusDays(3));   // was shorter already
+        v2.setStatus(DocumentStatus.WITHDRAWN);
+        service.bringUpToDate("SOP-1");
+        assertThat(stored.get(List.of(11L, 1L)).isOpen()).isFalse();
+        assertThat(stored.get(List.of(10L, 1L)).isOpen()).isTrue();
+    }
+
+    @Test
     void aNewVersionIsReadAgainAndTheOldOneNoLonger() {
         service.bringUpToDate("SOP-1");
         stored.get(List.of(10L, 1L)).setReadAt(java.time.LocalDateTime.now());
@@ -72,7 +89,7 @@ class ReadingServiceTest {
 
     @Test
     void leavesOutPeopleWhoMayNotOpenItAndThoseTakenOffTheList() {
-        when(access.canRead(v1, asha)).thenReturn(false);
+        when(access.canReadInUse(v1, asha)).thenReturn(false);
         service.bringUpToDate("SOP-1");
         assertThat(stored).containsOnlyKeys(List.of(10L, 2L));
         rules();

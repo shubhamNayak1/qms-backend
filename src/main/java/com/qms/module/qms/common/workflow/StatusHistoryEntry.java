@@ -22,6 +22,8 @@ public class StatusHistoryEntry {
     private QmsStatus     fromStatus;
     private QmsStatus     toStatus;
     private String        changedByUsername;
+    /** Full name for screens and papers; looked up when the history is read. */
+    private String        changedByName;
     private Long          changedByUserId;
     private String        comment;
     private LocalDateTime changedAt;

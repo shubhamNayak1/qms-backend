@@ -8,6 +8,8 @@ import com.qms.module.notification.dto.NotificationCategory;
 import com.qms.module.notification.dto.NotificationItem;
 import com.qms.module.notification.dto.NotificationSeverity;
 import com.qms.module.notification.service.BellSource;
+import com.qms.module.org.entity.Department;
+import com.qms.module.org.repository.DepartmentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -29,6 +31,7 @@ public class LmsBell implements BellSource {
     private final EnrollmentRepository          enrollmentRepository;
     private final TrainingCertificateRepository certificateRepository;
     private final AssessmentAttemptRepository   attemptRepository;
+    private final DepartmentRepository          departments;
 
     @Override
     public List<NotificationItem> items(Reader reader) {
@@ -57,6 +60,23 @@ public class LmsBell implements BellSource {
                         .createdAt(attempt.getSubmittedAt())
                         .build());
             });
+        }
+
+        // The head of a department: late trainings of their people, as one item
+        List<Long> headed = departments.findAllByHodUserIdAndIsDeletedFalse(userId).stream().map(Department::getId).toList();
+        long late = headed.isEmpty() ? 0 : enrollmentRepository.countOverdueIn(headed, userId, today);
+        if (late > 0) {
+            items.add(NotificationItem.builder()
+                    .title("Overdue Training in Your Team")
+                    .message(late == 1 ? "1 training of your people is overdue." : late + " trainings of your people are overdue.")
+                    .severity(NotificationSeverity.CRITICAL)
+                    .category(NotificationCategory.LMS)
+                    .module("TEAM_TRAINING")
+                    .status("OVERDUE")
+                    .overdue(true)
+                    .actionRequired("Make sure they finish it")
+                    .link("/lms/team")
+                    .build());
         }
 
         LocalDate dueSoonDate = today.plusDays(DUE_SOON_DAYS);

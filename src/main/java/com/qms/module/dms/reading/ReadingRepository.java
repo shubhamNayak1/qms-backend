@@ -16,6 +16,10 @@ public interface ReadingRepository extends JpaRepository<Reading, Long> {
     @Query("SELECT r FROM Reading r WHERE r.userId = :userId AND r.readAt IS NULL AND r.endedAt IS NULL ORDER BY r.dueOn, r.id")
     List<Reading> findOpenOf(@Param("userId") Long userId);
 
+    /** Approved versions that are not in use yet and that this person was asked to read. */
+    @Query("SELECT r.documentId FROM Reading r, Document d WHERE d.id = r.documentId AND d.status = com.qms.module.dms.enums.DocumentStatus.APPROVED AND r.userId = :userId AND r.endedAt IS NULL")
+    java.util.Set<Long> findApprovedDocumentsOf(@Param("userId") Long userId);
+
     @Query("SELECT r FROM Reading r WHERE r.readAt IS NULL AND r.endedAt IS NULL AND r.dueOn <= :day")
     List<Reading> findOpenDueBy(@Param("day") LocalDate day);
 }

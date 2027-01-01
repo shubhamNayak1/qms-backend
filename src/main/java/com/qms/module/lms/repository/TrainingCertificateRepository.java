@@ -47,6 +47,9 @@ public interface TrainingCertificateRepository extends JpaRepository<TrainingCer
 
     // ── Notification queries (per-user) ───────────────────────
 
+    @Query("SELECT c FROM TrainingCertificate c WHERE c.status = 'ACTIVE' AND c.expiryDate IN :days")
+    List<TrainingCertificate> findExpiringOn(@Param("days") java.util.Collection<LocalDate> days);
+
     /** ACTIVE certificates for a user expiring within the warning window. */
     @Query("""
             SELECT c FROM TrainingCertificate c

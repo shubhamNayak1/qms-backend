@@ -27,6 +27,7 @@ public class QmsRecordMapper {
     // "Allowed next statuses" and the engine's own validation stay in
     // lockstep when an admin-authored workflow is active.
     private final WorkflowRuleResolver workflowRules;
+    private final com.qms.module.user.service.SignerNames names;
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule());
@@ -129,7 +130,11 @@ public class QmsRecordMapper {
 
     private List<StatusHistoryEntry> deserializeHistory(String json) {
         if (json == null || json.isBlank()) return List.of();
-        try { return MAPPER.readValue(json, HISTORY_TYPE); }
+        try {
+            List<StatusHistoryEntry> list = MAPPER.readValue(json, HISTORY_TYPE);
+            list.forEach(h -> h.setChangedByName(names.fullName(h.getChangedByUsername())));
+            return list;
+        }
         catch (Exception e) { return List.of(); }
     }
 }

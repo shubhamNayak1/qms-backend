@@ -19,6 +19,9 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
 
     Optional<User> findByUsernameAndIsDeletedFalse(String username);
 
+    /** Also people who were removed: their name stays on what they signed. */
+    Optional<User> findFirstByUsernameOrderByIdDesc(String username);
+
     Optional<User> findByEmailAndIsDeletedFalse(String email);
 
     Optional<User> findByIdAndIsDeletedFalse(Long id);

@@ -45,6 +45,7 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class EnrollmentService {
 
+    private final org.springframework.context.ApplicationEventPublisher events;
     private final EnrollmentRepository      enrollmentRepository;
     private final TrainingProgramRepository programRepository;
     private final ContentProgressRepository progressRepository;
@@ -167,6 +168,7 @@ public class EnrollmentService {
                 .build();
 
         Enrollment saved = enrollmentRepository.save(enrollment);
+        events.publishEvent(new com.qms.module.lms.notify.TrainingAssigned(saved.getId()));
         log.info("Enrolled userId={} in programId={} (ALLOCATED)", userId, programId);
         return toResponse(saved);
     }

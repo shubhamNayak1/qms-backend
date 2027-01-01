@@ -82,6 +82,8 @@ public class ChangeControlPdfReportService {
     private final QmsDepartmentCommentService     deptCommentService;
     private final QmsDepartmentActionItemService  actionItemService;
     private final com.qms.module.qms.common.export.PlanPdfTables plans;
+    private final com.qms.module.qms.common.export.SignatureTable signatures;
+    private final com.qms.module.user.service.SignerNames names;
     private final QmsDepartmentAttachmentService  deptAttachmentService;
     private final QmsRecordAttachmentRepository   attachmentRepository;
 
@@ -112,6 +114,7 @@ public class ChangeControlPdfReportService {
             renderExtensionRequest(doc, cc);    // RED-4 — extension raised by / decided
             renderDeptAttachmentTable(doc, cc); // Batch C RED-5 — per-action-item table
             renderVerification(doc, cc);
+            signatures.render(doc, QmsRecordType.CHANGE_CONTROL, cc.getId());
 
             doc.close();
             return out.toByteArray();
@@ -159,7 +162,7 @@ public class ChangeControlPdfReportService {
         PdfPTable t = singleColTable();
         addLabeled(t, "Peer Review", safe(pr.get().getComment()));
         addLabeled(t, "Review By",
-                safe(pr.get().getChangedByUsername())
+                safe(names.printed(pr.get().getChangedByUsername()))
                         + (pr.get().getChangedAt() != null
                             ? "  ·  " + DT_FMT.format(pr.get().getChangedAt()) : ""));
         doc.add(t);
@@ -210,7 +213,7 @@ public class ChangeControlPdfReportService {
                 addBody(li, safe(r.getExistingSystem()));
                 addBody(li, safe(r.getProposedSystem()));
                 addBody(li, safe(r.getJustification()));
-                addBody(li, safe(r.getProposedByName())
+                addBody(li, safe(names.printed(r.getProposedByName()))
                         + (r.getProposedDate() != null
                             ? " / " + DATE_FMT.format(r.getProposedDate()) : ""));
             }
@@ -218,7 +221,7 @@ public class ChangeControlPdfReportService {
         doc.add(li);
 
         PdfPTable footer = twoColTable();
-        addKv(footer, "Initiator Name", safe(cc.getRaisedByName()));
+        addKv(footer, "Initiator Name", safe(names.printed(cc.getRaisedByName())));
         addKv(footer, "Date",
                 cc.getCreatedAt() != null ? DT_FMT.format(cc.getCreatedAt()) : "—");
         doc.add(footer);
@@ -274,7 +277,7 @@ public class ChangeControlPdfReportService {
         addLabeled(t, "Remark / Justification",
                 safe(hodTransition.map(StatusHistoryEntry::getComment).orElse(null)));
         addLabeled(t, "Dept. Head / Designee",
-                safe(hodTransition.map(StatusHistoryEntry::getChangedByUsername).orElse(null))
+                safe(hodTransition.map(e -> names.printed(e.getChangedByUsername())).orElse(null))
                         + hodTransition.filter(e -> e.getChangedAt() != null)
                             .map(e -> "  ·  " + DT_FMT.format(e.getChangedAt())).orElse(""));
         doc.add(t);
@@ -452,7 +455,7 @@ public class ChangeControlPdfReportService {
         PdfPTable t = singleColTable();
         addLabeled(t, "Concurrence By Site Head", safe(sh.get().getComment()));
         addLabeled(t, "Site Head / Designee",
-                safe(sh.get().getChangedByUsername())
+                safe(names.printed(sh.get().getChangedByUsername()))
                         + (sh.get().getChangedAt() != null
                             ? "  ·  " + DT_FMT.format(sh.get().getChangedAt()) : ""));
         doc.add(t);
@@ -493,7 +496,7 @@ public class ChangeControlPdfReportService {
         if (ra.isPresent()) {
             addLabeled(t, "RA Comment", safe(ra.get().getComment()));
             addLabeled(t, "RA Officer",
-                    safe(ra.get().getChangedByUsername())
+                    safe(names.printed(ra.get().getChangedByUsername()))
                             + (ra.get().getChangedAt() != null
                                 ? "  ·  " + DT_FMT.format(ra.get().getChangedAt()) : ""));
         }
@@ -518,7 +521,7 @@ public class ChangeControlPdfReportService {
         if (decision != null) {
             addLabeled(t, "Change Proposal Is", decision);
         }
-        addLabeled(t, "Head QA / Designee", safe(cc.getApprovedByName())
+        addLabeled(t, "Head QA / Designee", safe(names.printed(cc.getApprovedByName()))
                 + "  ·  " + DT_FMT.format(cc.getApprovedAt()));
         doc.add(t);
     }
@@ -578,8 +581,8 @@ public class ChangeControlPdfReportService {
                 name = "—";
             }
             addBody(t, name);
-            String who = a.getUploadedByName() != null
-                    ? a.getUploadedByName() : safe(a.getCreatedBy());
+            String who = names.printed(a.getUploadedByName() != null
+                    ? a.getUploadedByName() : safe(a.getCreatedBy()));
             String when = a.getUploadedAt() != null
                     ? DT_FMT.format(a.getUploadedAt())
                     : a.getCreatedAt() != null ? DT_FMT.format(a.getCreatedAt()) : "—";

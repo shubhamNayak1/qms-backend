@@ -103,6 +103,8 @@ public class DocumentResponse {
     private Boolean       approvedByMe;
     private String        newVersionProblem;   // why no new version can be started; null = allowed
     private Boolean       readRequired;        // effective controlled document
+    private Integer readersAsked;     // approved, not in use yet: people asked to read it before that
+    private Integer readersDone;
     private java.time.LocalDate readDueOn;     // I was asked to read it by this day
     private java.time.LocalDate closedOn;
     private java.time.LocalDate retainUntil;   // kept at least until then

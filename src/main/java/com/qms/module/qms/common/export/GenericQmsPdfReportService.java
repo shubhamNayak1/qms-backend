@@ -47,6 +47,7 @@ import static com.qms.module.qms.common.export.QmsPdfReportSupport.*;
  *   4. Line items         — reused across every module via QmsLineItemService
  *   5. Approval + closure — approved by, when, comments
  *   6. Status history     — chronological transitions with remark
+ *   7. Signatures         — printed name, meaning, date and time
  *
  * All text fields pass through QmsPdfReportSupport.safe() which strips
  * stored HTML (R.3) so Quill output renders as prose.
@@ -59,6 +60,8 @@ public class GenericQmsPdfReportService {
     private final QmsLineItemService lineItemService;
     private final com.qms.module.qms.investigation.InvestigationService investigations;
     private final PlanPdfTables plans;
+    private final SignatureTable signatures;
+    private final com.qms.module.user.service.SignerNames names;
 
     @Value("${reports.export.company-name:QMS Organisation}")
     private String companyName;
@@ -100,6 +103,7 @@ public class GenericQmsPdfReportService {
             renderPlans(doc, rec, recordType);
             renderApproval(doc, rec);
             renderStatusHistory(doc, rec);
+            signatures.render(doc, recordType, rec.getId());
 
             doc.close();
             return out.toByteArray();
@@ -132,7 +136,7 @@ public class GenericQmsPdfReportService {
         addKv(t, "Status",         com.qms.module.qms.changecontrol.export.ChangeControlPdfReportService.humanStatus(rec.getStatus()));
         addKv(t, "Priority",       rec.getPriority() == null ? "—" : com.qms.common.util.CodeWords.of(rec.getPriority()));
         addKv(t, "Department",     safe(rec.getDepartment()));
-        addKv(t, "Raised By",      safe(rec.getRaisedByName()));
+        addKv(t, "Raised By",      safe(names.printed(rec.getRaisedByName())));
         addKv(t, "Raised On",      rec.getCreatedAt() == null ? "—" : DT_FMT.format(rec.getCreatedAt()));
         addKv(t, "Due Date",       rec.getDueDate() == null ? "—" : DATE_FMT.format(rec.getDueDate()));
         addKv(t, "Closed Date",    rec.getClosedDate() == null ? "—" : DATE_FMT.format(rec.getClosedDate()));
@@ -237,7 +241,7 @@ public class GenericQmsPdfReportService {
         if (rec.getApprovedByName() == null && rec.getApprovalComments() == null) return;
         sectionBanner(doc, "Approval & Closure");
         PdfPTable t = twoColTable();
-        if (rec.getApprovedByName() != null) addKv(t, "Approved By", safe(rec.getApprovedByName()));
+        if (rec.getApprovedByName() != null) addKv(t, "Approved By", safe(names.printed(rec.getApprovedByName())));
         if (rec.getApprovedAt() != null)     addKv(t, "Approved At", DT_FMT.format(rec.getApprovedAt()));
         if (rec.getClosedDate() != null)     addKv(t, "Closed Date", DATE_FMT.format(rec.getClosedDate()));
         doc.add(t);
@@ -264,7 +268,7 @@ public class GenericQmsPdfReportService {
             t.addCell(cell(h.getChangedAt() == null ? "—" : DT_FMT.format(h.getChangedAt()), null));
             t.addCell(cell(com.qms.module.qms.changecontrol.export.ChangeControlPdfReportService.humanStatus(h.getFromStatus()), null));
             t.addCell(cell(com.qms.module.qms.changecontrol.export.ChangeControlPdfReportService.humanStatus(h.getToStatus()),   null));
-            t.addCell(cell(safe(h.getChangedByUsername()), null));
+            t.addCell(cell(safe(names.printed(h.getChangedByUsername())), null));
             t.addCell(cell(safe(h.getComment()), null));
         }
         doc.add(t);
