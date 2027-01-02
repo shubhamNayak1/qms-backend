@@ -164,6 +164,7 @@ public class TrainingPlanService {
     @Transactional(readOnly = true)
     public byte[] recordPdf(Long userId) {
         User u = users.findById(userId).orElseThrow(() -> AppException.notFound("User", userId));
+        com.qms.module.audit.download.HandedOutFiles.about(com.qms.common.enums.AuditModule.TRAINING, "User", userId, u.getFullName());
         Map<String, Object> role = jdbc.queryForList("SELECT d.title, d.job_description, d.responsibilities FROM users u JOIN qms_designation d ON d.id = u.designation_id WHERE u.id = ?", userId).stream().findFirst().orElse(Map.of());
         List<String[]> facts = new ArrayList<>();
         fact(facts, "Name", u.getFullName());

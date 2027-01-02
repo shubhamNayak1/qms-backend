@@ -60,6 +60,7 @@ public class ChangeControlService {
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7 — row-level ACL.
     private final com.qms.module.qms.common.access.QmsAccess access;
     private final com.qms.module.qms.duty.RecordDuties duties;
+    private final com.qms.module.audit.service.RecordChangeLogService changeLog;
     /**
      * Used to resolve the Initiator's attachment to its DMS title/version
      * when the {@code initialAttachmentRef} parses as a numeric document id.
@@ -217,6 +218,15 @@ public class ChangeControlService {
                 QmsRecordType.CHANGE_CONTROL.name(), cc.getId(), cc.getRecordNumber(),
                 "REOPEN", null, comment);
         workflowEngine.reopen(cc, comment);
+        // The work starts again, so the check is decided and done again; the earlier one stays in the history.
+        if (cc.getEffectivenessNeeded() != null) {
+            java.util.Map<String, Object> before = new java.util.LinkedHashMap<>(), after = new java.util.LinkedHashMap<>();
+            duties.facts(cc).stream().filter(x -> x.label().toLowerCase().contains("effective")).forEach(x -> { before.put(x.label(), x.text()); after.put(x.label(), null); });
+            changeLog.logUpdate(QmsRecordType.CHANGE_CONTROL.name(), cc.getId(), cc.getRecordNumber(), before, after, null, null);
+            cc.setEffectivenessNeeded(null); cc.setEffectivenessPlanNote(null); cc.setEffectivenessPlanBy(null); cc.setEffectivenessDue(null);
+            cc.setEffectivenessResult(null); cc.setEffectivenessNote(null); cc.setEffectivenessCheckedOn(null); cc.setEffectivenessCheckedBy(null);
+            cc.setEffectivenessCapaNumber(null);
+        }
         return toResponse(changeControlRepository.save(cc));
     }
 
@@ -242,14 +252,18 @@ public class ChangeControlService {
     @Transactional
     public ChangeControlResponse spawnCapa(Long id, String reason) {
         ChangeControl cc = findById(id);
-        access.requireMayRaiseCapa(cc);
-        duties.requireNoCapa(cc);
+        boolean notEffective = duties.owesEffectCapa(cc);
+        if (notEffective) access.requireOn(cc, com.qms.module.qms.common.access.QmsAction.RAISE_CAPA);
+        else { access.requireMayRaiseCapa(cc); duties.requireNoCapa(cc); }
         AuditContextHolder.set(AuditContext.builder()
                 .oldValue(auditSerializer.serialize(toResponse(cc)))
                 .build());
 
-        CapaResponse capa = capaService.spawnFromParent(cc, reason);
-        cc.setLinkedCapaNumber(capa.getRecordNumber());
+        CapaResponse capa = notEffective
+                ? capaService.spawnAnother(cc, reason == null || reason.isBlank() ? "The change was not effective. " + cc.getEffectivenessNote() : reason)
+                : capaService.spawnFromParent(cc, reason);
+        if (notEffective) cc.setEffectivenessCapaNumber(capa.getRecordNumber());
+        else cc.setLinkedCapaNumber(capa.getRecordNumber());
         log.info("Spawned CAPA {} from Change Control {}",
                 capa.getRecordNumber(), cc.getRecordNumber());
         return toResponse(changeControlRepository.save(cc));

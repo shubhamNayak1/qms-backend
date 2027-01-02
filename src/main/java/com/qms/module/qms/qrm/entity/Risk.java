@@ -46,6 +46,10 @@ public class Risk extends BaseEntity {
     @Column(name = "occurrence",    nullable = false) private Integer occurrence;
     @Column(name = "detectability", nullable = false) private Integer detectability;
     @Column(name = "rpn",           nullable = false) private Integer rpn;
+    /** The highest score the risk ever had. */
+    @Column(name = "peak_rpn",      nullable = false) private Integer peakRpn;
+    /** Who entered the scores that count now. */
+    @Column(name = "scored_by_id")                    private Long    scoredById;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "risk_level", nullable = false, length = 10)

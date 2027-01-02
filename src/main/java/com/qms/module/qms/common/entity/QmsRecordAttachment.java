@@ -64,6 +64,13 @@ public class QmsRecordAttachment {
     @Builder.Default
     private LocalDateTime uploadedAt = LocalDateTime.now();
 
+    /** Set on a file that came along from another record: that file, and the record's number. */
+    @Column(name = "copied_from_id")
+    private Long copiedFromId;
+
+    @Column(name = "origin_number", length = 50)
+    private String originNumber;
+
     @Column(name = "is_deleted", nullable = false)
     @Builder.Default
     private Boolean isDeleted = Boolean.FALSE;

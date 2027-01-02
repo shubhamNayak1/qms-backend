@@ -42,6 +42,7 @@ public class QmsAccess {
     private final UserDelegationRepository          delegations;
     private final com.qms.module.qms.investigation.InvestigationRepository investigations;
     private final com.qms.module.qms.common.repository.QmsCapaAssessmentRepository checks;
+    private final com.qms.module.qms.transfer.repository.RecordTransferLineRepository handovers;
 
     /** The signed-in person; read once and reuse when checking many records. */
     public QmsActor me() {
@@ -270,10 +271,18 @@ public class QmsAccess {
         if (!me.has(r.getRecordType(), QmsAction.SUBMIT)) throw missing(r.getRecordType(), QmsAction.SUBMIT);
     }
 
-    private static void requireNotOwn(QmsActor me, QmsRecord r) {
+    private void requireNotOwn(QmsActor me, QmsRecord r) {
         if (me.id() != null && me.id().equals(r.getRaisedById())) {
             throw AppException.forbidden(
                     "You raised this record, so a different user must complete this review or approval step.");
+        }
+        if (me.id() != null && me.id().equals(r.getAssignedToId())) {
+            throw AppException.forbidden(
+                    "You are responsible for this record, so a different user must complete this review or approval step.");
+        }
+        if (me.id() != null && handovers.workedOnBefore(r.getRecordType().name(), r.getId()).contains(me.id())) {
+            throw AppException.forbidden(
+                    "You worked on this record before it was transferred, so a different user must complete this review or approval step.");
         }
     }
 
@@ -331,7 +340,10 @@ public class QmsAccess {
     }
 
     /** Departments that still owe something, per record, read once for a whole list. */
-    public record OpenWork(Map<String, Set<Long>> comments, Map<String, Set<Long>> files, Set<Long> capasToCheck) {
+    public record OpenWork(Map<String, Set<Long>> comments, Map<String, Set<Long>> files, Set<Long> capasToCheck,
+                           Map<String, Set<Long>> workers) {
+        /** People who worked on it before it was transferred. */
+        public Set<Long> workersOn(QmsRecordType t, Long id) { return workers.getOrDefault(t + ":" + id, Set.of()); }
         /** Between two effectiveness checks a CAPA waits for nobody. */
         public boolean restsUntilCheck(QmsRecordType t, QmsStatus at, Long id) {
             return t == QmsRecordType.CAPA && at == QmsStatus.EFFECTIVENESS_PENDING && !capasToCheck.contains(id);
@@ -346,7 +358,9 @@ public class QmsAccess {
                 c.computeIfAbsent(x.getRecordType() + ":" + x.getRecordId(), k -> new HashSet<>()).add(x.getDepartmentId()));
         files.findAllByStatusNotAndIsDeletedFalse("APPROVED").forEach(x ->
                 f.computeIfAbsent(x.getRecordType() + ":" + x.getRecordId(), k -> new HashSet<>()).add(x.getDepartmentId()));
-        return new OpenWork(c, f, checks.findCapasToCheck(java.time.LocalDate.now(com.qms.common.util.ZoneIds.app())));
+        Map<String, Set<Long>> w = new HashMap<>();
+        handovers.allWorkedOnBefore().forEach(x -> w.computeIfAbsent(x.getRecordType() + ":" + x.getRecordId(), k -> new HashSet<>()).add(x.getUserId()));
+        return new OpenWork(c, f, checks.findCapasToCheck(java.time.LocalDate.now(com.qms.common.util.ZoneIds.app())), w);
     }
 
     /** Reads a record type from a URL part such as "change-control", "change-controls" or "CHANGE_CONTROL"; null if it is none. */

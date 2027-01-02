@@ -38,9 +38,11 @@ class RecordEditRightsTest {
     private final DepartmentRepository departments = mock(DepartmentRepository.class);
     private final UserDelegationRepository delegations = mock(UserDelegationRepository.class);
     private final WorkflowRuleResolver rules = mock(WorkflowRuleResolver.class);
+    private final com.qms.module.qms.transfer.repository.RecordTransferLineRepository handovers = mock(com.qms.module.qms.transfer.repository.RecordTransferLineRepository.class);
     private final QmsAccess access = new QmsAccess(org, departments,
             mock(QmsDepartmentCommentRepository.class), mock(QmsDepartmentAttachmentRepository.class), delegations,
-            mock(com.qms.module.qms.investigation.InvestigationRepository.class), mock(com.qms.module.qms.common.repository.QmsCapaAssessmentRepository.class));
+            mock(com.qms.module.qms.investigation.InvestigationRepository.class), mock(com.qms.module.qms.common.repository.QmsCapaAssessmentRepository.class),
+            handovers);
     private final QmsWorkflowEngine engine = new QmsWorkflowEngine(new com.fasterxml.jackson.databind.ObjectMapper(),
             mock(QmsRecordGuard.class), access, null, null, null, null, null, rules, null, null, null, null);
 

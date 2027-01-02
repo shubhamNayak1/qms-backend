@@ -8,6 +8,9 @@ import com.qms.module.qms.qrm.entity.Risk;
  * banding rules.
  */
 public final class RiskScoring {
+    /** From this score on a risk is high. */
+    public static final int SERIOUS = 50;
+
     private RiskScoring() {}
 
     public static int rpn(int severity, int occurrence, int detectability) {
@@ -16,7 +19,7 @@ public final class RiskScoring {
 
     public static Risk.RiskLevel bandFor(int rpn) {
         if (rpn >= 100) return Risk.RiskLevel.CRITICAL;
-        if (rpn >= 50)  return Risk.RiskLevel.HIGH;
+        if (rpn >= SERIOUS)  return Risk.RiskLevel.HIGH;
         if (rpn >= 25)  return Risk.RiskLevel.MEDIUM;
         return Risk.RiskLevel.LOW;
     }

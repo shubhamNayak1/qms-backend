@@ -68,11 +68,15 @@ public class AuditWorkController {
 
     @GetMapping("/{auditId}/files/{fileId}")
     @PreAuthorize(READERS)
-    public ResponseEntity<byte[]> file(@PathVariable Long auditId, @PathVariable Long fileId) { return send(service.file(auditId, fileId), MediaType.APPLICATION_OCTET_STREAM); }
+    public ResponseEntity<byte[]> file(@PathVariable Long auditId, @PathVariable Long fileId) { about(auditId); return send(service.file(auditId, fileId), MediaType.APPLICATION_OCTET_STREAM); }
 
     @GetMapping("/{auditId}/report.pdf")
     @PreAuthorize(READERS)
-    public ResponseEntity<byte[]> pdf(@PathVariable Long auditId) { return send(service.pdf(auditId), MediaType.APPLICATION_PDF); }
+    public ResponseEntity<byte[]> pdf(@PathVariable Long auditId) { about(auditId); return send(service.pdf(auditId), MediaType.APPLICATION_PDF); }
+
+    private static void about(Long auditId) {
+        com.qms.module.audit.download.HandedOutFiles.about(com.qms.common.enums.AuditModule.QMS_AUDIT, "AuditSchedule", auditId, "audit " + auditId);
+    }
 
     private static ResponseEntity<byte[]> send(QualityFiles.Download d, MediaType type) {
         return ResponseEntity.ok().contentType(type).header(HttpHeaders.CONTENT_DISPOSITION,

@@ -194,6 +194,7 @@ public class QmsRecordAttachmentController {
                     m.put("sizeBytes", a.getSizeBytes());
                     m.put("uploadedAt", a.getUploadedAt());
                     m.put("uploadedBy", a.getUploadedByName());
+                    m.put("originNumber", a.getOriginNumber());
                     m.put("attachmentRef", "QMS-ATT-" + a.getId());
                     return m;
                 })
@@ -226,6 +227,9 @@ public class QmsRecordAttachmentController {
         QmsRecordAttachment a = repository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> AppException.notFound("Attachment not found: " + id));
         requireView(a.getRecordType(), a.getRecordId());
+        com.qms.module.audit.download.HandedOutFiles.about(com.qms.common.enums.AuditModule.valueOf(a.getRecordType().name()),
+                records.findByTypeAndId(a.getRecordType(), a.getRecordId()).getClass().getSimpleName(), a.getRecordId(),
+                records.findByTypeAndId(a.getRecordType(), a.getRecordId()).getRecordNumber());
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(a.getContentType() != null
                 ? MediaType.parseMediaType(a.getContentType())

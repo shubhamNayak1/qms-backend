@@ -450,7 +450,7 @@ public class QmsInsightsService implements CalendarSource {
     private static boolean isMyAction(QmsActor a, QmsAccess.OpenWork open, String type, Long id,
                                       String status, Long dept, Long raiser, Long assignee) {
         QmsRecordType t = QmsRecordType.valueOf(type);
-        return !open.restsUntilCheck(t, QmsStatus.valueOf(status), id) && a.isNext(t, QmsStatus.valueOf(status), dept, raiser, assignee, open.commentsOn(t, id), open.filesOn(t, id));
+        return !open.restsUntilCheck(t, QmsStatus.valueOf(status), id) && a.isNext(t, QmsStatus.valueOf(status), dept, raiser, assignee, open.commentsOn(t, id), open.filesOn(t, id), open.workersOn(t, id));
     }
 
     // ── Worklist meta (per module) ─────────────────────────────────────
