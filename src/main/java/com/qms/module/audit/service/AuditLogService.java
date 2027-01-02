@@ -174,7 +174,7 @@ public class AuditLogService {
                 PageRequest.of(0, CAP, Sort.by("timestamp").descending().and(Sort.by("id").descending())));
 
         StringBuilder sb = new StringBuilder(1024);
-        sb.append("id,timestamp,username,userId,action,module,entityType,entityId,outcome,ipAddress,sessionId,description,baserastechSupport\n");
+        sb.append("id,timestamp,username,userId,action,module,entityType,entityId,outcome,ipAddress,sessionId,description,baserastechSupport,fullName\n");
         for (AuditLog l : page.getContent()) {
             sb.append(l.getId()).append(',')
               .append(csv(ZoneIds.atSite(l.getTimestamp()))).append(',')
@@ -188,7 +188,8 @@ public class AuditLogService {
               .append(csv(l.getIpAddress())).append(',')
               .append(csv(l.getSessionId())).append(',')
               .append(csv(l.getDescription())).append(',')
-              .append(byVendor(l) ? "yes" : "no")
+              .append(byVendor(l) ? "yes" : "no").append(',')
+              .append(csv(l.getUserFullName()))
               .append('\n');
         }
         if (page.getTotalElements() > CAP) {

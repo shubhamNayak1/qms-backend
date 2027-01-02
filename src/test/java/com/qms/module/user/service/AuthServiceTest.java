@@ -42,6 +42,7 @@ class AuthServiceTest {
     @Mock private JwtTokenProvider      jwtTokenProvider;
     @Mock private UserRepository        userRepository;
     @Mock private PasswordEncoder       passwordEncoder;
+    @Mock private com.qms.security.esign.SigningPassword signingPassword;
     // Phase 4 Stage 7I — new collaborators on the login happy-path.
     @Mock private com.qms.module.security.totp.service.TotpService totpService;
     @Mock private com.qms.module.security.device.service.DeviceRecognitionService deviceService;

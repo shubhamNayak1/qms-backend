@@ -44,7 +44,7 @@ class JwtAuthenticationFilterTest {
         when(users.loadUserByUsername("ann")).thenReturn(User.withUsername("ann").password("x").disabled(disabled).authorities("A").build());
         var req = new MockHttpServletRequest();
         req.addHeader("Authorization", "Bearer t");
-        new JwtAuthenticationFilter(tokens, users, sessions).doFilter(req, new MockHttpServletResponse(), new MockFilterChain());
+        new JwtAuthenticationFilter(tokens, users, sessions, new com.qms.security.testas.TestAs(users, new com.fasterxml.jackson.databind.ObjectMapper())).doFilter(req, new MockHttpServletResponse(), new MockFilterChain());
         return SecurityContextHolder.getContext().getAuthentication() != null;
     }
 }
