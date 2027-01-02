@@ -66,7 +66,7 @@ public class QmsMails {
             Set<RecordDuties.Key> before = new HashSet<>();
             duties.openAt(r, t.previous()).forEach(d -> before.add(d.key()));
             for (RecordDuties.Duty d : duties.openAt(r, r.getStatus())) {
-                if (before.contains(d.key()) || d.key() == RecordDuties.Key.CAPA || d.key() == RecordDuties.Key.TEMPORARY) continue;
+                if (before.contains(d.key()) || d.key().onRecordOnly() || d.key().waitsForItsDate()) continue;
                 crew.who(a -> RecordDuties.may(a, r, d.key())).forEach(u -> duty(r, d, u));
             }
             for (Long id : new LinkedHashSet<>(Arrays.asList(r.getRaisedById(), r.getAssignedToId()))) {

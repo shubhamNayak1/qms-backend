@@ -62,6 +62,7 @@ public class DeviationService {
     private final com.qms.module.org.service.OrgSecurityService orgSecurity;
     private final com.qms.module.qms.common.access.QmsAccess access;
     private final com.qms.module.qms.duty.RecordDuties duties;
+    private final com.qms.module.qms.common.service.CarriedFiles carriedFiles;
 
     public PageResponse<DeviationResponse> search(QmsStatus status, Priority priority,
                                                    Long assignedTo, String department,
@@ -104,7 +105,8 @@ public class DeviationService {
         recordMapper.applyRequest(req, d);
         applyFields(req, d);
 
-        Deviation saved = deviationRepository.save(d);
+        Deviation saved = deviationRepository.saveAndFlush(d);
+        takeIncidentFiles(saved);
 
         recordGuard.logCreate(QmsRecordType.DEVIATION, saved, toResponse(saved));
         log.info("Deviation created: {} by {}", saved.getRecordNumber(), username);
@@ -121,8 +123,10 @@ public class DeviationService {
                 .oldValue(auditSerializer.serialize(toResponse(d)))
                 .build());
         if (d.isTerminal()) throw AppException.badRequest("Cannot update a " + d.getStatus() + " Deviation");
+        Long incidentBefore = d.getParentIncidentId();
         recordMapper.applyRequest(req, d);
         applyFields(req, d);
+        if (!java.util.Objects.equals(incidentBefore, d.getParentIncidentId())) takeIncidentFiles(d);
         DeviationResponse auditAfter = toResponse(deviationRepository.save(d));
         recordGuard.logUpdate(QmsRecordType.DEVIATION, d, auditBefore, auditAfter);
         return auditAfter;
@@ -145,6 +149,7 @@ public class DeviationService {
     @Transactional
     public DeviationResponse submit(Long id, String comment) {
         Deviation d = findById(id);
+        takeIncidentFiles(d);   // the incident may have got more files since
         workflowEngine.submit(d, comment);
         return toResponse(deviationRepository.save(d));
     }
@@ -285,6 +290,10 @@ public class DeviationService {
                 "Observation date is more than 24 hours old. Deviations older than 24 hours "
                 + "must be filed as a separate root-cause investigation, not back-dated here.");
         }
+    }
+
+    private void takeIncidentFiles(Deviation d) {
+        if (d.getParentIncidentId() != null) incidentRepository.findById(d.getParentIncidentId()).filter(access::canView).ifPresent(i -> carriedFiles.take(i, d));
     }
 
     private void applyFields(DeviationRequest req, Deviation d) {

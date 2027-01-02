@@ -66,12 +66,13 @@ public record QmsActor(Long id, Set<Long> departments, Set<Long> headed,
      *
      * @param openComments departments that still owe a comment on it
      * @param openFiles    departments with a file that is not approved yet
+     * @param workedOnBefore people who worked on it before it was transferred
      */
     public boolean isNext(QmsRecordType type, QmsStatus at, Long recordDepartment, Long raiser, Long assignee,
-                          Set<Long> openComments, Set<Long> openFiles) {
+                          Set<Long> openComments, Set<Long> openFiles, Set<Long> workedOnBefore) {
         if (systemAccount || at == null) return false;
-        boolean raisedByMe = id != null && id.equals(raiser);
-        boolean mine = raisedByMe || (id != null && id.equals(assignee));   // raised it, or it was handed over to me
+        boolean mine = id != null && (id.equals(raiser) || id.equals(assignee));       // raised it, or it was handed over to me
+        boolean barred = mine || (id != null && workedOnBefore.contains(id));          // does not review their own work
         switch (at) {
             case DRAFT, REOPENED -> {
                 return mine && (has(type, QmsAction.CREATE) || has(type, QmsAction.SUBMIT));
@@ -80,11 +81,11 @@ public record QmsActor(Long id, Set<Long> departments, Set<Long> headed,
                 return mine && has(type, QmsAction.SUBMIT);
             }
             case PENDING_DEPT_COMMENT -> {
-                return openComments.isEmpty() ? has(type, QmsAction.QA_COMPLETE_COMMENTS) && !raisedByMe
+                return openComments.isEmpty() ? has(type, QmsAction.QA_COMPLETE_COMMENTS) && !barred
                         : has(type, QmsAction.DEPT_COMMENT) && inAnyOf(openComments);
             }
             case PENDING_ATTACHMENTS -> {
-                return openFiles.isEmpty() ? has(type, QmsAction.QA_COMPLETE_ATTACHMENTS) && !raisedByMe
+                return openFiles.isEmpty() ? has(type, QmsAction.QA_COMPLETE_ATTACHMENTS) && !barred
                         : has(type, QmsAction.HEAD_QA_ATTACHMENT_APPROVAL)
                           || (has(type, QmsAction.DEPT_ATTACHMENT_UPLOAD) && inAnyOf(openFiles));
             }
@@ -96,7 +97,7 @@ public record QmsActor(Long id, Set<Long> departments, Set<Long> headed,
             }
             default -> {
                 return holdsAt(type, at, recordDepartment, Set.of()).stream()
-                        .anyMatch(a -> !raisedByMe || !QmsStageRules.isIndependent(a));
+                        .anyMatch(a -> !barred || !QmsStageRules.isIndependent(a));
             }
         }
     }

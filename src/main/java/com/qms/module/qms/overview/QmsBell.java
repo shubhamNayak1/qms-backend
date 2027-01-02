@@ -42,6 +42,8 @@ public class QmsBell implements BellSource {
     private final com.qms.module.qms.common.service.QmsRecordLookupService records;
     private final com.qms.module.qms.common.repository.QmsDepartmentActionItemRepository actions;
     private final com.qms.module.qms.duty.RecordDuties duties;
+    private final com.qms.module.qms.qrm.repository.RiskRepository risks;
+    private final com.qms.module.qms.register.RegisterAccess registers;
     private final com.qms.module.qms.register.RegisterDates registerDates;
 
     /** Statuses that require a manager / QA-officer to act (approval queue). */
@@ -75,6 +77,7 @@ public class QmsBell implements BellSource {
         items.addAll(investigations(r.id(), r.today()));
         items.addAll(actionPlans(r.today()));
         items.addAll(duties(r.today()));
+        items.addAll(seriousRisks());
         items.addAll(registerDates(r.today()));
         return items;
     }
@@ -110,16 +113,27 @@ public class QmsBell implements BellSource {
         List<NotificationItem> items = new ArrayList<>();
         duties.allOpen().forEach((r, open) -> open.forEach(d -> {
             if (!com.qms.module.qms.duty.RecordDuties.may(me, r, d.key())) return;
-            if (d.key() == com.qms.module.qms.duty.RecordDuties.Key.TEMPORARY && (d.due() == null || d.due().isAfter(today.plusDays(7)))) return;
+            if (d.key().waitsForItsDate() && (d.due() == null || d.due().isAfter(today.plusDays(7)))) return;
             boolean late = d.due() != null && d.due().isBefore(today);
             String type = r.getRecordType().name();
             items.add(NotificationItem.builder().id(r.getId()).recordNumber(r.getRecordNumber()).title(r.getTitle())
                     .message(d.text() + ": " + r.getRecordNumber() + (late ? ". This is late." : "."))
                     .severity(late ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING).category(NotificationCategory.QMS)
                     .module(type).status(r.getStatus().name()).dueDate(d.due()).overdue(late)
-                    .actionRequired("Record it under Still to do").link(resolveQmsLink(type) + "/" + r.getId()).createdAt(r.getUpdatedAt()).build());
+                    .actionRequired(d.key() == com.qms.module.qms.duty.RecordDuties.Key.EFFECT_CAPA ? "Raise the CAPA" : "Record it under Still to do").link(resolveQmsLink(type) + "/" + r.getId()).createdAt(r.getUpdatedAt()).build());
         }));
         return items;
+    }
+
+    /** High and critical risks nobody has decided on yet, for whoever decides. */
+    private List<NotificationItem> seriousRisks() {
+        if (!registers.may("RISK_REVIEW")) return List.of();
+        return risks.findAllByIsDeletedFalseAndRpnGreaterThanEqualAndStatusInOrderByRpnDesc(com.qms.module.qms.qrm.service.RiskScoring.SERIOUS,
+                        List.of(com.qms.module.qms.qrm.entity.Risk.Status.OPEN, com.qms.module.qms.qrm.entity.Risk.Status.MITIGATING)).stream().map(k -> NotificationItem.builder().id(k.getId()).recordNumber(k.getRiskNumber()).title(k.getTitle())
+                .message(com.qms.common.util.CodeWords.of(k.getRiskLevel()) + " risk, RPN " + k.getRpn() + ": " + k.getRiskNumber() + ".")
+                .severity(k.getRiskLevel() == com.qms.module.qms.qrm.entity.Risk.RiskLevel.CRITICAL ? NotificationSeverity.CRITICAL : NotificationSeverity.WARNING)
+                .category(NotificationCategory.QMS).module("REGISTER_RISK").status(k.getStatus().name())
+                .actionRequired("Check the measures and decide").link("/qms/registers/risk").createdAt(k.getCreatedAt()).build()).toList();
     }
 
     /** Dates of the quality registers that are near or past, one line for each kind of date. */
@@ -274,7 +288,7 @@ public class QmsBell implements BellSource {
          .map(r -> (QmsRecord) r)
          .filter(r -> !open.restsUntilCheck(r.getRecordType(), r.getStatus(), r.getId()))
          .filter(r -> me.isNext(r.getRecordType(), r.getStatus(), r.getDepartmentId(), r.getRaisedById(), r.getAssignedToId(),
-                 open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId())))
+                 open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId()), open.workersOn(r.getRecordType(), r.getId())))
          .filter(r -> alreadyShown.add(r.getRecordType().name() + ":" + r.getId()))
          .forEach(r -> {
              String module = r.getRecordType().name();

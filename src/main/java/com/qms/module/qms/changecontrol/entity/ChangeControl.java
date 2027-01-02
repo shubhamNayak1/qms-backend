@@ -312,6 +312,39 @@ public class ChangeControl extends QmsRecord {
     @Column(name = "temporary_ended_by", length = 150)
     private String temporaryEndedBy;
 
+    // ── Effectiveness check after closing (RecordDuties) ──────────
+
+    /** Decided before closing; null while nobody has decided. */
+    @Column(name = "effectiveness_needed")
+    private Boolean effectivenessNeeded;
+
+    /** What will be checked, or why no check is needed. */
+    @Column(name = "effectiveness_plan_note", columnDefinition = "TEXT")
+    private String effectivenessPlanNote;
+
+    @Column(name = "effectiveness_plan_by", length = 150)
+    private String effectivenessPlanBy;
+
+    @Column(name = "effectiveness_due")
+    private LocalDate effectivenessDue;
+
+    /** EFFECTIVE or NOT_EFFECTIVE. */
+    @Column(name = "effectiveness_result", length = 20)
+    private String effectivenessResult;
+
+    @Column(name = "effectiveness_note", columnDefinition = "TEXT")
+    private String effectivenessNote;
+
+    @Column(name = "effectiveness_checked_on")
+    private LocalDate effectivenessCheckedOn;
+
+    @Column(name = "effectiveness_checked_by", length = 150)
+    private String effectivenessCheckedBy;
+
+    /** The CAPA raised because the change was not effective. */
+    @Column(name = "effectiveness_capa_number", length = 50)
+    private String effectivenessCapaNumber;
+
     // ── Stage 15A (Batch-8) — QRM linkage (mirrors Deviation V88) ──────
     // Free-text reference into the QRM document register. qrmOutcome and
     // qrmCompletedAt are stamped by the QA Reviewer once the referenced

@@ -42,7 +42,15 @@ import static com.qms.common.enums.QmsStatus.*;
 @RequiredArgsConstructor
 public class RecordDuties {
 
-    public enum Key { CAPA, CUSTOMER, REGULATORY, AUTHORITY, TEMPORARY }
+    public enum Key {
+        CAPA, CUSTOMER, REGULATORY, AUTHORITY, TEMPORARY, EFFECT_PLAN, EFFECT_CHECK, EFFECT_CAPA;
+
+        /** Asked for when its date is near, not at once. */
+        public boolean waitsForItsDate() { return this == TEMPORARY || this == EFFECT_CHECK; }
+
+        /** Part of closing the record, so it needs no mail or bell of its own. */
+        public boolean onRecordOnly() { return this == CAPA || this == EFFECT_PLAN; }
+    }
 
     /** {@code mine}: the signed-in person may record it. */
     public record Duty(Key key, String text, LocalDate due, boolean beforeClosing, boolean mine) {}
@@ -50,8 +58,11 @@ public class RecordDuties {
     /** A duty that is done, for the record screen and the PDF. */
     public record Fact(String label, String text) {}
 
-    /** What the person fills in. {@code outcome} only for a temporary change: BACK or PERMANENT. */
+    /** What the person fills in. {@code outcome}: how a temporary change ended (BACK, PERMANENT), whether an effectiveness check
+     *  is needed (NEEDED, NOT_NEEDED) and what it found (EFFECTIVE, NOT_EFFECTIVE). */
     public record Done(LocalDate date, String note, String outcome) {}
+
+    private static final String PLAN_TEXT = "Decide whether this change gets an effectiveness check after closing";
 
     /** The change is approved and not closed yet. */
     private static final Set<QmsStatus> APPROVED_CHANGE = EnumSet.of(
@@ -92,6 +103,10 @@ public class RecordDuties {
             if ((at == CLOSED || APPROVED_CHANGE.contains(at)) && temporaryRuns(cc)) {
                 out.add(new Duty(Key.TEMPORARY, "End the temporary change", cc.temporaryEnd(), false, false));
             }
+            if (APPROVED_CHANGE.contains(at) && cc.getEffectivenessNeeded() == null) out.add(new Duty(Key.EFFECT_PLAN, PLAN_TEXT, null, true, false));
+            if (at == CLOSED && Boolean.TRUE.equals(cc.getEffectivenessNeeded()) && cc.getEffectivenessResult() == null)
+                out.add(new Duty(Key.EFFECT_CHECK, "Check whether the change is effective: " + cc.getEffectivenessPlanNote(), cc.getEffectivenessDue(), false, false));
+            if (at == CLOSED && owesEffectCapa(cc)) out.add(new Duty(Key.EFFECT_CAPA, "The change was not effective: raise a CAPA", null, false, false));
         }
         return out;
     }
@@ -104,6 +119,7 @@ public class RecordDuties {
         if (r instanceof ChangeControl cc) {
             if (customerOwed(cc))   left.add(customerText(cc));
             if (regulatoryOwed(cc)) left.add(regulatoryText(cc));
+            if (cc.getEffectivenessNeeded() == null) left.add(PLAN_TEXT);
         }
         if (!left.isEmpty()) throw AppException.badRequest("This record cannot be closed yet. Still to do: " + String.join("; ", left) + ".");
     }
@@ -113,12 +129,12 @@ public class RecordDuties {
     public Map<QmsRecord, List<Duty>> allOpen() {
         List<QmsRecord> found = new ArrayList<>();
         found.addAll(em.createQuery("SELECT c FROM ChangeControl c WHERE c.isDeleted = false AND (c.customerNotificationRequired = true "
-                + "OR c.regulatoryNotificationRequired = true OR (LOWER(c.changeCategory) = 'temporary' AND c.temporaryEndedOn IS NULL))", ChangeControl.class).getResultList());
+                + "OR c.regulatoryNotificationRequired = true OR c.effectivenessNeeded = true OR (LOWER(c.changeCategory) = 'temporary' AND c.temporaryEndedOn IS NULL))", ChangeControl.class).getResultList());
         found.addAll(em.createQuery("SELECT m FROM MarketComplaint m WHERE m.isDeleted = false AND m.reportableToAuthority = true "
                 + "AND m.authorityReportDate IS NULL", MarketComplaint.class).getResultList());
         Map<QmsRecord, List<Duty>> out = new LinkedHashMap<>();
         for (QmsRecord r : found) {
-            List<Duty> duties = openAt(r, r.getStatus()).stream().filter(d -> d.key() != Key.CAPA).toList();
+            List<Duty> duties = openAt(r, r.getStatus()).stream().filter(d -> !d.key().onRecordOnly()).toList();
             if (!duties.isEmpty()) out.put(r, duties);
         }
         return out;
@@ -130,9 +146,16 @@ public class RecordDuties {
         return switch (key) {
             case CAPA, AUTHORITY      -> me.has(t, QmsAction.QA_EVALUATION);
             case CUSTOMER, REGULATORY -> me.has(t, QmsAction.MARK_NOTIFICATION_SENT);
+            case EFFECT_PLAN          -> me.has(t, QmsAction.QA_VERIFICATION) || me.has(t, QmsAction.HEAD_QA_CLOSURE);
+            case EFFECT_CHECK         -> me.has(t, QmsAction.QA_VERIFICATION) && !isResponsible(me, r);   // not by whoever made the change
+            case EFFECT_CAPA          -> me.has(t, QmsAction.RAISE_CAPA);
             case TEMPORARY            -> me.has(t, QmsAction.QA_VERIFICATION)
-                    || (me.id() != null && (me.id().equals(r.getRaisedById()) || me.id().equals(r.getAssignedToId())));
+                    || isResponsible(me, r);
         };
+    }
+
+    private static boolean isResponsible(QmsActor me, QmsRecord r) {
+        return me.id() != null && (me.id().equals(r.getRaisedById()) || me.id().equals(r.getAssignedToId()));
     }
 
     // ── The CAPA of a record ──────────────────────────────────
@@ -155,6 +178,13 @@ public class RecordDuties {
     public void requireNoCapa(QmsRecord r) {
         String has = liveCapa(r);
         if (has != null) throw AppException.badRequest("This record already has " + has + ".");
+    }
+
+    /** A change found not effective needs its own CAPA, also when the change came from one. */
+    public boolean owesEffectCapa(ChangeControl cc) {
+        if (!"NOT_EFFECTIVE".equals(cc.getEffectivenessResult())) return false;
+        return blank(cc.getEffectivenessCapaNumber())
+                || capas.findByRecordNumberAndIsDeletedFalse(cc.getEffectivenessCapaNumber()).filter(c -> c.getStatus() != CANCELLED).isEmpty();
     }
 
     private String raisedCapa(QmsRecordType type, Long id) {
@@ -181,7 +211,8 @@ public class RecordDuties {
         boolean withdrawCapa = key == Key.CAPA && r instanceof CapaFlag c && Boolean.TRUE.equals(c.getCapaRequired()) && !QmsAccess.isFinished(r.getStatus());
         if (duty == null && !withdrawCapa) throw AppException.badRequest("There is nothing to record here any more. Please refresh the record.");
         if (!may(access.me(), r, key) && !(key == Key.CAPA && mayEdit(r))) {
-            throw AppException.forbidden("You don't have the permission to record this.");
+            throw AppException.forbidden(key == Key.EFFECT_CHECK && isResponsible(access.me(), r)
+                    ? "You are responsible for this change, so someone else has to check whether it is effective." : "You don't have the permission to record this.");
         }
         String by = org.currentUser().map(User::getFullName).orElse("SYSTEM");
         Map<String, Object> before = new LinkedHashMap<>(), after = new LinkedHashMap<>();
@@ -248,7 +279,37 @@ public class RecordDuties {
                 after.put("temporaryEndNote", cc.getTemporaryEndNote());
                 what = "Temporary change ended";
             }
-            default -> throw new IllegalStateException(key.name());
+            case EFFECT_PLAN -> {
+                ChangeControl cc = (ChangeControl) r;
+                boolean needed = "NEEDED".equals(in == null ? null : in.outcome());
+                if (!needed && !"NOT_NEEDED".equals(in == null ? null : in.outcome())) throw AppException.badRequest("Choose whether the change gets an effectiveness check.");
+                if (needed && in.date() == null) throw AppException.badRequest("The date of the check is required.");
+                if (needed && in.date().isBefore(LocalDate.now(ZoneIds.app()))) throw AppException.badRequest("The date of the check cannot be in the past.");
+                cc.setEffectivenessPlanNote(note(in, needed ? "What will be checked" : "The reason", 4000));
+                cc.setEffectivenessNeeded(needed);
+                cc.setEffectivenessDue(needed ? in.date() : null);
+                cc.setEffectivenessPlanBy(by);
+                after.put("effectivenessCheck", needed ? "Needed" : "Not needed");
+                after.put("effectivenessCheckDue", cc.getEffectivenessDue());
+                after.put("effectivenessPlan", cc.getEffectivenessPlanNote());
+                what = needed ? "Effectiveness check planned" : "No effectiveness check needed";
+            }
+            case EFFECT_CHECK -> {
+                ChangeControl cc = (ChangeControl) r;
+                LocalDate on = day(in, r);
+                if (cc.getClosedDate() != null && on.isBefore(cc.getClosedDate()))
+                    throw AppException.badRequest("The change was closed on " + DAY.format(cc.getClosedDate()) + ", so it cannot be checked before that.");
+                if (!"EFFECTIVE".equals(in.outcome()) && !"NOT_EFFECTIVE".equals(in.outcome())) throw AppException.badRequest("Choose what the check found.");
+                cc.setEffectivenessNote(note(in, "What was checked and found", 4000));
+                cc.setEffectivenessResult(in.outcome());
+                cc.setEffectivenessCheckedOn(on);
+                cc.setEffectivenessCheckedBy(by);
+                after.put("effectivenessCheckedOn", on);
+                after.put("effectivenessResult", found(cc));
+                after.put("effectivenessFinding", cc.getEffectivenessNote());
+                what = "Effectiveness checked, " + found(cc);
+            }
+            default -> throw AppException.badRequest("This is done with Raise CAPA.");
         }
         after.keySet().forEach(k -> before.putIfAbsent(k, null));
         changeLog.logUpdate(type.name(), id, r.getRecordNumber(), before, after, null, null);
@@ -299,6 +360,11 @@ public class RecordDuties {
                     notice(cc.getRegulatoryNotificationSentAt(), cc.getRegulatoryNotificationNote(), cc.getRegulatoryNotificationBy())));
             if (cc.getTemporaryEndedOn() != null) out.add(new Fact("Temporary change ended", DAY.format(cc.getTemporaryEndedOn())
                     + ", " + outcome(cc) + ". " + cc.getTemporaryEndNote() + by(cc.getTemporaryEndedBy())));
+            if (cc.getEffectivenessNeeded() != null) out.add(new Fact(cc.getEffectivenessNeeded() ? "Effectiveness check planned" : "No effectiveness check needed",
+                    (cc.getEffectivenessDue() == null ? "" : "For " + DAY.format(cc.getEffectivenessDue()) + ". ") + cc.getEffectivenessPlanNote() + by(cc.getEffectivenessPlanBy())));
+            if (cc.getEffectivenessResult() != null) out.add(new Fact("Effectiveness checked", DAY.format(cc.getEffectivenessCheckedOn()) + ", " + found(cc) + ". "
+                    + cc.getEffectivenessNote() + by(cc.getEffectivenessCheckedBy())));
+            if (!blank(cc.getEffectivenessCapaNumber())) out.add(new Fact("CAPA because the change was not effective", cc.getEffectivenessCapaNumber()));
         }
         return out;
     }
@@ -313,6 +379,8 @@ public class RecordDuties {
     }
 
     private static String outcome(ChangeControl cc) { return "PERMANENT".equals(cc.getTemporaryEndOutcome()) ? "made permanent" : "back to the earlier state"; }
+
+    private static String found(ChangeControl cc) { return "EFFECTIVE".equals(cc.getEffectivenessResult()) ? "effective" : "not effective"; }
 
     private static String notice(java.time.LocalDateTime at, String note, String by) {
         return (at == null ? "Yes" : DAY.format(at)) + (blank(note) ? "" : ". " + note) + by(by);

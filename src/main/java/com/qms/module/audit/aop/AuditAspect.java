@@ -85,6 +85,7 @@ public class AuditAspect {
                     result, caught, oldValueJson, durationMs);
             com.qms.security.esign.SignatureContext.applyTo(entry);   // signer's reason (request thread)
 
+            if (caught == null) com.qms.module.audit.download.HandedOutFiles.recorded(audited.action());
             auditLogService.log(entry);
 
         } catch (Exception loggingEx) {

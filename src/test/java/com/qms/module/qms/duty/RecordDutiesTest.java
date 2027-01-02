@@ -66,6 +66,7 @@ class RecordDutiesTest {
         c.setRecordType(QmsRecordType.CHANGE_CONTROL);
         c.setCustomerNotificationRequired(true);
         c.setRegulatoryNotificationRequired(true);
+        c.setEffectivenessNeeded(false);
         assertThat(duties.openAt(c, QmsStatus.PENDING_HEAD_QA)).isEmpty();
         assertThat(duties.openAt(c, QmsStatus.PENDING_ATTACHMENTS)).extracting(RecordDuties.Duty::key).containsExactly(Key.CUSTOMER, Key.REGULATORY);
         c.setCustomerNotificationSent(true);
@@ -77,6 +78,7 @@ class RecordDutiesTest {
         ChangeControl c = new ChangeControl();
         c.setId(1L);
         c.setRecordType(QmsRecordType.CHANGE_CONTROL);
+        c.setEffectivenessNeeded(false);
         c.setChangeCategory("Temporary");
         c.setTemporaryPeriodDays(30);
         c.setImplementationDate(LocalDate.of(2027, 1, 1));
@@ -104,5 +106,27 @@ class RecordDutiesTest {
         assertThatThrownBy(() -> duties.requireDoneForClosing(m)).hasMessageContaining("authority");
         m.setAuthorityReportDate(LocalDate.of(2027, 1, 7));
         assertThat(duties.openAt(m, QmsStatus.PENDING_HEAD_QA)).isEmpty();
+    }
+
+    @Test
+    void aChangeClosesOnlyAfterTheDecisionOnItsEffectivenessCheck() {
+        ChangeControl c = new ChangeControl();
+        c.setId(1L);
+        c.setRecordType(QmsRecordType.CHANGE_CONTROL);
+        assertThatThrownBy(() -> duties.requireDoneForClosing(c)).hasMessageContaining("effectiveness check");
+        assertThat(duties.openAt(c, QmsStatus.PENDING_HEAD_QA)).isEmpty();
+        assertThat(duties.openAt(c, QmsStatus.CLOSED)).as("closed before this was asked").isEmpty();
+        c.setEffectivenessNeeded(true);
+        c.setEffectivenessPlanNote("Yield");
+        c.setEffectivenessDue(LocalDate.now().plusDays(30));
+        assertThatCode(() -> duties.requireDoneForClosing(c)).doesNotThrowAnyException();
+        assertThat(duties.openAt(c, QmsStatus.CLOSED)).extracting(RecordDuties.Duty::key).containsExactly(Key.EFFECT_CHECK);
+        c.setEffectivenessResult("NOT_EFFECTIVE");
+        assertThat(duties.openAt(c, QmsStatus.CLOSED)).extracting(RecordDuties.Duty::key).containsExactly(Key.EFFECT_CAPA);
+        capa("CAPA-7", QmsStatus.DRAFT);
+        c.setEffectivenessCapaNumber("CAPA-7");
+        assertThat(duties.openAt(c, QmsStatus.CLOSED)).isEmpty();
+        capa("CAPA-7", QmsStatus.CANCELLED);
+        assertThat(duties.openAt(c, QmsStatus.CLOSED)).hasSize(1);
     }
 }

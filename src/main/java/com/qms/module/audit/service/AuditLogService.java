@@ -72,6 +72,12 @@ public class AuditLogService {
         }
     }
 
+    /** Fills in who is signed in and where the request came from; the write itself runs on another thread. */
+    public void enrich(AuditLog entry) {
+        enrichWithRequestContext(entry);
+        enrichWithSecurityContext(entry);
+    }
+
     /**
      * Fluent builder entry point — preferred for programmatic audit logging.
      *

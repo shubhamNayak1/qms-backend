@@ -58,6 +58,7 @@ public class IncidentService {
     // Round-N (2026-07-04) tester CC-Point-2 · Issue 7.
     private final com.qms.module.qms.common.access.QmsAccess access;
     private final com.qms.module.qms.duty.RecordDuties duties;
+    private final com.qms.module.qms.common.service.CarriedFiles carriedFiles;
 
     public PageResponse<IncidentResponse> search(QmsStatus status, Priority priority,
                                                   String severity, String incidentType,
@@ -275,7 +276,8 @@ public class IncidentService {
         d.setDeviationType("Unplanned");
         d.setRegulatoryReportable(false);
 
-        Deviation savedDev = deviationRepository.save(d);
+        Deviation savedDev = deviationRepository.saveAndFlush(d);
+        carriedFiles.take(i, savedDev);
         log.info("Spawned Deviation {} from Incident {}",
                 savedDev.getRecordNumber(), i.getRecordNumber());
 

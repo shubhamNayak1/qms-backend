@@ -16,6 +16,7 @@ import com.qms.module.qms.qrm.repository.RiskRepository;
 import com.qms.module.qms.qrm.repository.RiskReviewRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,6 +44,10 @@ public class RiskService {
     private final RiskReviewRepository  reviewRepo;
     private final OrgSecurityService    orgSecurity;
     private final RegisterAccess        registers;
+    private final ApplicationEventPublisher events;
+
+    /** A risk was scored high or critical. */
+    public record Serious(Long riskId) {}
 
     // ── Risk CRUD ─────────────────────────────────────────────
 
@@ -82,6 +87,14 @@ public class RiskService {
         row.setProcessArea(req.getProcessArea());
         row.setProductName(req.getProductName());
         row.setRiskSource(req.getRiskSource() == null ? Risk.RiskSource.INTERNAL : req.getRiskSource());
+        boolean scored = row.getId() == null || !req.getSeverity().equals(row.getSeverity())
+                || !req.getOccurrence().equals(row.getOccurrence()) || !req.getDetectability().equals(row.getDetectability());
+        boolean seriousBefore = row.getId() != null && serious(row.getRpn());
+        if (scored) row.setScoredById(registers.me().getId());
+        // An accepted risk that turns out worse was not accepted at that level.
+        if (scored && row.getStatus() == Risk.Status.ACCEPTED
+                && serious(RiskScoring.rpn(req.getSeverity(), req.getOccurrence(), req.getDetectability())) && wanted == Risk.Status.ACCEPTED)
+            wanted = Risk.Status.OPEN;
         row.setSeverity(req.getSeverity());
         row.setOccurrence(req.getOccurrence());
         row.setDetectability(req.getDetectability());
@@ -101,8 +114,11 @@ public class RiskService {
                 nvl(row.getDetectability()));
         row.setRpn(rpn);
         row.setRiskLevel(RiskScoring.bandFor(rpn));
+        row.setPeakRpn(Math.max(rpn, nvl(row.getPeakRpn())));
 
-        return riskRepo.save(row);
+        Risk saved = riskRepo.saveAndFlush(row);
+        if (serious(rpn) && !seriousBefore) events.publishEvent(new Serious(saved.getId()));
+        return saved;
     }
 
     @Transactional
@@ -170,6 +186,7 @@ public class RiskService {
         if (outcome == RiskReview.Outcome.CLOSED && controls(riskId).stream()
                 .anyMatch(c -> c.getKind() != RiskControl.Kind.EXISTING && c.getCompletedAt() == null))
             throw AppException.badRequest("Some measures are not done yet, so the risk can't be closed.");
+        if (outcome == RiskReview.Outcome.CLOSED || outcome == RiskReview.Outcome.ACCEPTED) requireFitToDecide(risk, outcome, me);
         registers.before(risk);
         LocalDate next = req.getNextReviewDate() != null || risk.getReviewFrequencyMonths() == null || outcome == RiskReview.Outcome.CLOSED
                 ? req.getNextReviewDate() : LocalDate.now(ZoneIds.app()).plusMonths(risk.getReviewFrequencyMonths());
@@ -190,6 +207,30 @@ public class RiskService {
         if (outcome == RiskReview.Outcome.REOPENED) risk.setStatus(Risk.Status.OPEN);
         riskRepo.save(risk);
         return saved;
+    }
+
+    private static boolean serious(Integer rpn) { return nvl(rpn) >= RiskScoring.SERIOUS; }
+
+    /**
+     * A high or critical risk is accepted or closed only after a measure has worked, and by somebody else than the
+     * person who scored it or recorded its measures. Lowering the score does not avoid the second person.
+     */
+    private void requireFitToDecide(Risk risk, RiskReview.Outcome outcome, com.qms.module.user.entity.User me) {
+        if (!serious(risk.getPeakRpn())) return;
+        List<RiskControl> measures = controls(risk.getId()).stream().filter(c -> c.getKind() != RiskControl.Kind.EXISTING).toList();
+        if (me.getId().equals(risk.getScoredById()) || me.getUsername().equals(risk.getCreatedBy())
+                || measures.stream().anyMatch(c -> me.getUsername().equals(c.getCreatedBy()) || me.getUsername().equals(c.getUpdatedBy())))
+            throw AppException.forbidden("You assessed this risk or recorded its measures. It is or was high, so someone else has to accept or close it.");
+        if (!serious(risk.getRpn())) return;                                          // scored again after the measures
+        String level = com.qms.common.util.CodeWords.of(risk.getRiskLevel()).toLowerCase();
+        RiskControl last = measures.stream().filter(c -> c.getCompletedAt() != null && c.getPostRpn() != null)
+                .max(java.util.Comparator.comparing(RiskControl::getCompletedAt).thenComparing(RiskControl::getId)).orElse(null);
+        if (last == null || measures.stream().anyMatch(c -> c.getCompletedAt() == null))
+            throw AppException.badRequest("This risk is " + level + ". It needs a measure first, done and with the scores after it; no measure may be open.");
+        Risk.RiskLevel left = RiskScoring.bandFor(last.getPostRpn());
+        if (left == Risk.RiskLevel.CRITICAL || (left == Risk.RiskLevel.HIGH && outcome == RiskReview.Outcome.CLOSED))
+            throw AppException.badRequest("After the last measure the risk is still " + com.qms.common.util.CodeWords.of(left).toLowerCase() + " (RPN " + last.getPostRpn() + "). "
+                    + (left == Risk.RiskLevel.CRITICAL ? "It needs more measures." : "It can be accepted with the reason, or needs more measures before it is closed."));
     }
 
     // ── Closure status (Phase 4 Stage 10F) ──

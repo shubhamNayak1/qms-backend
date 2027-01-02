@@ -15,4 +15,6 @@ public interface RiskRepository extends JpaRepository<Risk, Long> {
     Optional<Risk> findByIdAndIsDeletedFalse(Long id);
 
     long countByRiskNumberStartingWith(String prefix);
+
+    List<Risk> findAllByIsDeletedFalseAndRpnGreaterThanEqualAndStatusInOrderByRpnDesc(Integer from, java.util.Collection<Risk.Status> at);
 }

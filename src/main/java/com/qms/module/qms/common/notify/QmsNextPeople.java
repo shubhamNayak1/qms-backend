@@ -44,7 +44,7 @@ public class QmsNextPeople {
         public List<User> next(QmsRecord r, Predicate<QmsActor> only) {
             if (open.restsUntilCheck(r.getRecordType(), r.getStatus(), r.getId())) return List.of();
             return people.entrySet().stream().filter(e -> only.test(e.getValue()) && e.getValue().isNext(r.getRecordType(), r.getStatus(), r.getDepartmentId(),
-                    r.getRaisedById(), r.getAssignedToId(), open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId()))).map(Map.Entry::getKey).toList();
+                    r.getRaisedById(), r.getAssignedToId(), open.commentsOn(r.getRecordType(), r.getId()), open.filesOn(r.getRecordType(), r.getId()), open.workersOn(r.getRecordType(), r.getId()))).map(Map.Entry::getKey).toList();
         }
 
         /** Everyone this is true of. */

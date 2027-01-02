@@ -123,6 +123,8 @@ public class AuditBuilder {
     public void save() {
         com.qms.module.audit.entity.AuditLog entry = inner.build();
         com.qms.security.esign.SignatureContext.applyTo(entry);   // signer's reason (request thread)
+        service.enrich(entry);                                    // who and from where: known only on the request thread
+        com.qms.module.audit.download.HandedOutFiles.recorded(entry.getAction());
         service.log(entry);
     }
 

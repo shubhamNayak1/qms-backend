@@ -251,6 +251,12 @@ public class CapaService {
                 parent.getRecordType().name(), parent.getId(), QmsStatus.CANCELLED).ifPresent(c -> {
             throw AppException.badRequest("This record already has " + c.getRecordNumber() + ".");
         });
+        return spawnAnother(parent, reason);
+    }
+
+    /** For a record that may have a CAPA already: a change that turned out not effective. Call inside the caller's transaction. */
+    public CapaResponse spawnAnother(QmsRecord parent, String reason) {
+        recordGuard.requireNotSystemAccount();
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String username = (auth != null && auth.isAuthenticated()) ? auth.getName() : "SYSTEM";
 

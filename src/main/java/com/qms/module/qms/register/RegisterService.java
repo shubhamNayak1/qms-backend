@@ -76,7 +76,10 @@ public class RegisterService {
     public QualityFiles.Download file(Long fileId) {
         Map<String, Object> f = jdbc.queryForList("SELECT register_key, record_id FROM qms_register_file WHERE id = ?", fileId).stream().findFirst().orElse(null);
         if (f == null || java.util.Arrays.stream(Register.values()).noneMatch(r -> r.name().equals(f.get("register_key")))) throw AppException.notFound("File", fileId);
-        return files.read((String) f.get("register_key"), ((Number) f.get("record_id")).longValue(), fileId);
+        Register r = Register.valueOf((String) f.get("register_key"));
+        Long id = ((Number) f.get("record_id")).longValue();
+        com.qms.module.audit.download.HandedOutFiles.about(AuditModule.QMS, r.getAuditType(), id, String.valueOf(row(r, id).get(r.getNumberColumn())));
+        return files.read(r.name(), id, fileId);
     }
 
     // ── History ──
@@ -84,7 +87,7 @@ public class RegisterService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> history(Register r, Long id) {
         return jdbc.query("SELECT event_timestamp, COALESCE(user_full_name, username), description, signature_reason FROM audit_logs "
-                        + "WHERE module = 'QMS' AND entity_type = ? AND entity_id = ? AND outcome = 'SUCCESS' ORDER BY id DESC LIMIT 200",
+                        + "WHERE module = 'QMS' AND entity_type = ? AND entity_id = ? AND outcome = 'SUCCESS' AND action <> 'DOWNLOAD' ORDER BY id DESC LIMIT 200",
                 (rs, n) -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("at", rs.getTimestamp(1).toLocalDateTime()); m.put("who", rs.getString(2));
@@ -105,6 +108,7 @@ public class RegisterService {
         if (r == Register.APR && row.get("counts_json") != null) collected(String.valueOf(row.get("counts_json")), parts);
         parts.put("Electronic signatures", signed.of(AuditModule.QMS, r.getAuditType(), List.of(id)));
         String number = FactsPdf.text(row.get(r.getNumberColumn()));
+        com.qms.module.audit.download.HandedOutFiles.about(AuditModule.QMS, r.getAuditType(), id, null);
         return new QualityFiles.Download(number.replaceAll("[^A-Za-z0-9._-]+", "_") + ".pdf",
                 FactsPdf.of(design.companyName(), design.sharedLogoImage(), r.getTitle(), number, FactsPdf.text(row.get(r.getNameColumn())), facts, parts, access.me().getFullName()));
     }
