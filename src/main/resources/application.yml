@@ -48,6 +48,9 @@ jwt:
 app:
   # What this customer bought: DMS, LMS and QMS, alone or together. Restart after changing it.
   products: ${APP_PRODUCTS:DMS,LMS,QMS}
+  # TEST INSTALLATIONS ONLY. Lets the BaserasTech support account work and sign as any user.
+  # Never switch this on where real records are kept: a signature must come from its owner.
+  test-as: ${APP_TEST_AS:false}
   file:
     upload-dir: ${FILE_UPLOAD_DIR:./uploads}
   cors:

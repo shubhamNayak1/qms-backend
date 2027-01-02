@@ -1,5 +1,6 @@
 package com.qms.module.qms.common.service;
 
+import com.qms.security.esign.SigningPassword;
 import com.qms.common.exception.AppException;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.qms.common.entity.QmsEsignature;
@@ -8,7 +9,6 @@ import com.qms.module.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -54,7 +54,7 @@ public class EsignatureService {
 
     private final QmsEsignatureRepository repo;
     private final OrgSecurityService      orgSecurity;
-    private final PasswordEncoder         passwordEncoder;
+    private final SigningPassword         signingPassword;
 
     /**
      * Challenge the caller and persist the e-signature. Throws
@@ -79,7 +79,7 @@ public class EsignatureService {
 
         User u = orgSecurity.currentUser()
                 .orElseThrow(() -> AppException.forbidden("No authenticated user for e-signature."));
-        if (!passwordEncoder.matches(plainPassword, u.getPasswordHash())) {
+        if (!signingPassword.matches(plainPassword, u)) {
             // Note: intentionally generic message — don't leak which user just failed.
             throw AppException.forbidden("E-signature failed — password did not match.");
         }
@@ -88,7 +88,7 @@ public class EsignatureService {
         QmsEsignature s = QmsEsignature.builder()
                 .userId(u.getId())
                 .userName(u.getUsername())
-                .userFullName(fullName(u))
+                .userFullName(fullName(u) + SigningPassword.tester().map(t -> " (tested by " + t.username() + ")").orElse(""))
                 .recordType(recordType)
                 .recordId(recordId)
                 .recordNumber(recordNumber)

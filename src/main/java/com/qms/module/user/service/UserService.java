@@ -52,6 +52,7 @@ import java.util.stream.Collectors;
 public class UserService {
 
     private final UserRepository        userRepository;
+    private final com.qms.security.testas.TestAs testAs;
     private final com.qms.security.EffectivePermissions effectivePermissions;
     private final com.qms.module.user.repository.PermissionRepository permissionRepository;
     private final RoleRepository        roleRepository;
@@ -620,6 +621,8 @@ public class UserService {
         boolean mustChange = Boolean.TRUE.equals(user.getMustChangePassword())
                 || isPasswordExpiredForUser(user);
 
+        var tester = com.qms.security.esign.SigningPassword.tester().orElse(null);
+
         // Resolve a display-friendly dept name once so the UI can render it
         // without a second round-trip.
         String departmentName = null;
@@ -645,7 +648,9 @@ public class UserService {
                 .profilePictureUrl(user.getProfilePictureUrl())
                 .isActive(user.getIsActive())
                 .lastLoginAt(user.getLastLoginAt())
-                .mustChangePassword(mustChange)
+                .mustChangePassword(mustChange && tester == null)
+                .mayTestAs(testAs.mayUse())
+                .testedBy(tester == null ? null : tester.username())
                 .roles(roles)
                 .permissionSet(permissionSet)
                 .permissionsByModule(permissionsByModule)

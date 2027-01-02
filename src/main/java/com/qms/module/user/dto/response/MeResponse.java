@@ -76,6 +76,10 @@ public class MeResponse {
      */
     private Map<String, Boolean> moduleAccess;
 
+    /** Whether this person may work as another one to test (see TestAs), and who is doing so now. */
+    private boolean mayTestAs;
+    private String  testedBy;
+
     /** Head of QA by role or by heading a QA department. */
     private boolean qaHead;
 

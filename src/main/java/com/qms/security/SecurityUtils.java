@@ -41,7 +41,7 @@ public final class SecurityUtils {
             return Optional.of(AuditPrincipal.builder()
                     .id(up.getId())
                     .username(up.getUsername())
-                    .fullName(up.getFullName())
+                    .fullName(up.nameOnRecords())
                     .role(role.isBlank() ? null : role)
                     .build());
         }

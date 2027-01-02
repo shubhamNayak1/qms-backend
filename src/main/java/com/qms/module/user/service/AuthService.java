@@ -24,7 +24,6 @@ import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,7 +40,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider      jwtTokenProvider;
     private final UserRepository        userRepository;
-    private final PasswordEncoder       passwordEncoder;
+    private final com.qms.security.esign.SigningPassword signingPassword;
     private final PasswordPolicyService passwordPolicyService;
     private final LicenseService        licenseService;
     // Phase 4 Stage 7I — step-up / recognition wiring.
@@ -370,7 +369,7 @@ public class AuthService {
         }
         User user = userRepository.findByIdAndIsDeletedFalse(principal.getId())
                 .orElseThrow(() -> AppException.unauthorized("User not found"));
-        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+        if (!signingPassword.matches(password, user)) {
             log.warn("E-sign failed: bad password for user '{}' (meaning='{}')",
                     username, meaning);
             // Don't increment lock counters — e-sign re-auth is not a fresh

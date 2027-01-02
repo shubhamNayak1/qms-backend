@@ -25,6 +25,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
     private final CustomUserDetailsService userDetailsService;
     private final UserSessionService sessions;
+    private final com.qms.security.testas.TestAs testAs;
 
     private static final String BEARER_PREFIX = "Bearer ";
 
@@ -55,6 +56,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     log.warn("Rejected a request of switched-off user {}", username);
                     filterChain.doFilter(request, response);
                     return;
+                }
+
+                String person = request.getHeader(com.qms.security.testas.TestAs.HEADER);
+                if (StringUtils.hasText(person)) {
+                    var tested = testAs.person(person, (UserPrincipal) userDetails, request);
+                    // Never go on as the support account instead: the page shows somebody else.
+                    if (tested.refusal() != null) { testAs.refuse(response, tested.refusal()); return; }
+                    userDetails = tested.principal();
                 }
 
                 UsernamePasswordAuthenticationToken authentication =

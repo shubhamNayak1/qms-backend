@@ -32,6 +32,11 @@ public class UserPrincipal implements UserDetails {
     private final boolean mustChangePassword;
     private final Collection<? extends GrantedAuthority> authorities;
 
+    /** On a test installation: the support account that is working as this person (see TestAs); else null. */
+    private final Tester testedBy;
+
+    public record Tester(Long id, String username) {}
+
     // ─── Factory ────────────────────────────────────────────
 
     public static UserPrincipal create(User user) {
@@ -76,8 +81,19 @@ public class UserPrincipal implements UserDetails {
                 user.getIsActive(),
                 !user.isAccountLocked(),
                 Boolean.TRUE.equals(user.getMustChangePassword()),
-                allAuthorities
+                allAuthorities,
+                null
         );
+    }
+
+    public UserPrincipal testedBy(UserPrincipal tester) {
+        return new UserPrincipal(id, username, email, fullName, password, enabled, accountNonLocked, mustChangePassword,
+                authorities, new Tester(tester.getId(), tester.getUsername()));
+    }
+
+    /** The name kept with what this person does and signs; it tells a test from the real person. */
+    public String nameOnRecords() {
+        return testedBy == null ? fullName : fullName + " (tested by " + testedBy.username() + ")";
     }
 
     // ─── UserDetails contract ───────────────────────────────
