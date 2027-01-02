@@ -69,6 +69,7 @@ public class QmsWorkflowEngine {
     private final com.qms.module.notification.service.QmsRecordNotifier notifier;
     // Phase 4 Stage 7B — formal CC# issuance at QA review.
     private final com.qms.module.qms.duty.RecordDuties duties;
+    private final com.qms.module.qms.transfer.repository.RecordTransferLineRepository transferLines;
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -211,7 +212,8 @@ public class QmsWorkflowEngine {
         // stage). When that happens we:
         //   1. Increment resend_count so the timeline can render
         //      "this record was resent N times" downstream.
-        //   2. Re-assign the record to the original raiser via
+        //   2. Re-assign the record to the original raiser (or leave it
+        //      with the person it was transferred to) via
         //      assignedToId so the existing findActiveForUser query
         //      surfaces the DRAFT in their bell immediately.
         //   3. Stamp the resend comment into approval_comments so the
@@ -221,7 +223,7 @@ public class QmsWorkflowEngine {
                 && current != QmsStatus.REOPENED && current != QmsStatus.DRAFT) {
             Integer prior = record.getResendCount() != null ? record.getResendCount() : 0;
             record.setResendCount(prior + 1);
-            if (record.getRaisedById() != null) {
+            if (record.getRaisedById() != null && !handedOver(record)) {
                 record.setAssignedToId(record.getRaisedById());
                 record.setAssignedToName(record.getRaisedByName());
             }
@@ -916,5 +918,11 @@ public class QmsWorkflowEngine {
             log.error("Could not serialize status history: {}", e.getMessage());
             return "[]";
         }
+    }
+
+    /** An admin transferred the record, for example because the raiser left; the new person does the raiser's steps. */
+    private boolean handedOver(QmsRecord r) {
+        return r.getAssignedToId() != null && transferLines.existsByRecordTypeAndRecordIdAndNewAssigneeIdAndIsDeletedFalse(
+                r.getRecordType().name(), r.getId(), r.getAssignedToId());
     }
 }

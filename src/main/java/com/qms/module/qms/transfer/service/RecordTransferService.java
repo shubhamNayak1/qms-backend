@@ -26,15 +26,21 @@ import java.util.Set;
  * table. Each concrete subtype owns its own table (qms_capa,
  * qms_deviation, qms_change_control, qms_incident, qms_market_complaint).
  * We walk each table in native SQL, limiting the update to non-terminal
- * rows: status NOT IN ('CLOSED', 'CANCELLED'). Everything happens in a
- * single transaction with the audit row.
+ * rows. Everything happens in a single transaction with the audit row.
+ *
+ * A record belongs to the person it is assigned to; without one, to the
+ * person who raised it. Moving it sets the assigned person, who may then
+ * do the raiser's steps. The raiser on the record stays as it was.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class RecordTransferService {
 
-    private static final Set<String> TERMINAL = Set.of("CLOSED", "CANCELLED");
+    private static final String OPEN_RECORDS_OF =
+            " WHERE (assigned_to_id = :fromId OR (assigned_to_id IS NULL AND raised_by_id = :fromId))"
+          + "   AND is_deleted = FALSE"
+          + "   AND status NOT IN ('CLOSED','CANCELLED','DEVIATION_SPAWNED','EFFECTIVENESS_VERIFIED','EFFECTIVENESS_FAILED')";
 
     private static final Map<String, String> TABLES = Map.of(
             "CAPA",             "qms_capa",
@@ -49,6 +55,7 @@ public class RecordTransferService {
     private final OrgSecurityService       orgSecurity;
     // Phase 4 Stage 7J — per-record line writer.
     private final com.qms.module.qms.transfer.repository.RecordTransferLineRepository lineRepo;
+    private final com.qms.module.audit.service.RecordChangeLogService changeLog;
 
     @PersistenceContext
     private EntityManager em;
@@ -71,11 +78,8 @@ public class RecordTransferService {
         Map<String, Integer> out = new java.util.LinkedHashMap<>();
         for (var e : scopedTables(scope).entrySet()) {
             Number n = (Number) em.createNativeQuery(
-                            "SELECT COUNT(*) FROM " + e.getValue()
-                          + " WHERE assigned_to_id = :uid"
-                          + "   AND is_deleted = FALSE"
-                          + "   AND status NOT IN ('CLOSED','CANCELLED')")
-                    .setParameter("uid", fromUserId)
+                            "SELECT COUNT(*) FROM " + e.getValue() + OPEN_RECORDS_OF)
+                    .setParameter("fromId", fromUserId)
                     .getSingleResult();
             out.put(e.getKey(), n == null ? 0 : n.intValue());
         }
@@ -132,7 +136,7 @@ public class RecordTransferService {
                 case "MARKET_COMPLAINT" -> row.setMovedMarketComplaint(n);
             }
             writeLines(saved.getId(), e.getKey(), before,
-                       fromUserId, toUserId, toName);
+                       fromUserId, toUserId, toName, reason);
         }
         transfers.save(row);
         log.info("record-transfer#{} executed: from={} to={} scope={} moved=[capa={}, dev={}, cc={}, inc={}, mc={}]",
@@ -155,17 +159,14 @@ public class RecordTransferService {
     @SuppressWarnings("unchecked")
     private List<Object[]> fetchCandidates(String table, Long fromId) {
         return em.createNativeQuery(
-                "SELECT id, record_number, assigned_to_name, status FROM " + table
-              + " WHERE assigned_to_id = :fromId"
-              + "   AND is_deleted = FALSE"
-              + "   AND status NOT IN ('CLOSED','CANCELLED')")
+                "SELECT id, record_number, COALESCE(assigned_to_name, raised_by_name), status FROM " + table + OPEN_RECORDS_OF)
             .setParameter("fromId", fromId)
             .getResultList();
     }
 
     private void writeLines(Long transferId, String recordType,
                              List<Object[]> before,
-                             Long fromUserId, Long toUserId, String toName) {
+                             Long fromUserId, Long toUserId, String toName, String reason) {
         LocalDateTime now = LocalDateTime.now();
         for (Object[] r : before) {
             var line = com.qms.module.qms.transfer.entity.RecordTransferLine.builder()
@@ -181,6 +182,8 @@ public class RecordTransferService {
                     .movedAt(now)
                     .build();
             lineRepo.save(line);
+            changeLog.logOne(recordType, line.getRecordId(), line.getRecordNumber(), "assignedTo", "Responsible person",
+                    line.getPreviousAssigneeName(), toName, com.qms.module.audit.entity.RecordChangeLog.ChangeKind.UPDATE, reason, null);
         }
     }
 
@@ -201,10 +204,7 @@ public class RecordTransferService {
                 "UPDATE " + table
               + "    SET assigned_to_id = :toId,"
               + "        assigned_to_name = :toName,"
-              + "        updated_at = NOW()"
-              + "  WHERE assigned_to_id = :fromId"
-              + "    AND is_deleted = FALSE"
-              + "    AND status NOT IN ('CLOSED','CANCELLED')");
+              + "        updated_at = NOW()" + OPEN_RECORDS_OF);
         q.setParameter("toId",   toId);
         q.setParameter("toName", toName);
         q.setParameter("fromId", fromId);

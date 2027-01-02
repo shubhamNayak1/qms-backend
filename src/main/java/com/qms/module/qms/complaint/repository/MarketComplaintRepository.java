@@ -33,7 +33,7 @@ public interface MarketComplaintRepository extends JpaRepository<MarketComplaint
             SELECT mc FROM MarketComplaint mc
             WHERE mc.isDeleted = false
               AND (  (mc.assignedToId = :userId AND mc.status NOT IN ('CLOSED','CANCELLED','REJECTED'))
-                  OR (mc.raisedById  = :userId AND mc.status = 'REJECTED')
+                  OR ((mc.raisedById = :userId OR mc.assignedToId = :userId) AND mc.status = 'REJECTED')
                   )
             ORDER BY mc.priority DESC NULLS LAST, mc.dueDate ASC NULLS LAST
             """)

@@ -13,4 +13,6 @@ public interface RecordTransferLineRepository extends JpaRepository<RecordTransf
 
     List<RecordTransferLine> findAllByRecordTypeAndRecordIdAndIsDeletedFalseOrderByMovedAtDesc(
             String recordType, Long recordId);
+
+    boolean existsByRecordTypeAndRecordIdAndNewAssigneeIdAndIsDeletedFalse(String recordType, Long recordId, Long newAssigneeId);
 }

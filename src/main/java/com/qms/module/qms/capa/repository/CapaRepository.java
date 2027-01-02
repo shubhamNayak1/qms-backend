@@ -44,7 +44,7 @@ public interface CapaRepository extends JpaRepository<Capa, Long>, JpaSpecificat
             SELECT c FROM Capa c
             WHERE c.isDeleted = false
               AND (  (c.assignedToId = :userId AND c.status NOT IN ('CLOSED','CANCELLED','REJECTED','EFFECTIVENESS_PENDING','EFFECTIVENESS_REVIEW','EFFECTIVENESS_VERIFIED','EFFECTIVENESS_FAILED'))
-                  OR (c.raisedById  = :userId AND c.status = 'REJECTED')
+                  OR ((c.raisedById = :userId OR c.assignedToId = :userId) AND c.status = 'REJECTED')
                   )
             ORDER BY c.priority DESC NULLS LAST, c.dueDate ASC NULLS LAST
             """)

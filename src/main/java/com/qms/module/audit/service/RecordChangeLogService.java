@@ -5,10 +5,12 @@ import com.qms.module.audit.entity.RecordChangeLog.ChangeKind;
 import com.qms.module.audit.repository.RecordChangeLogRepository;
 import com.qms.module.org.service.OrgSecurityService;
 import com.qms.module.user.entity.User;
+import com.qms.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -159,7 +161,10 @@ public class RecordChangeLogService {
 
     private Actor resolveActor() {
         User u = security.currentUser().orElse(null);
-        return new Actor(u == null ? null : u.getId(), u == null ? null : u.getFullName());
+        if (u == null) return new Actor(null, null);
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean self = auth != null && auth.getPrincipal() instanceof UserPrincipal p && u.getId().equals(p.getId());
+        return new Actor(u.getId(), self ? ((UserPrincipal) auth.getPrincipal()).nameOnRecords() : u.getFullName());
     }
 
     private String toText(Object v) {
