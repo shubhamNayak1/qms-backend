@@ -33,7 +33,7 @@ public interface DeviationRepository extends JpaRepository<Deviation, Long>, Jpa
             SELECT d FROM Deviation d
             WHERE d.isDeleted = false
               AND (  (d.assignedToId = :userId AND d.status NOT IN ('CLOSED','CANCELLED','REJECTED'))
-                  OR (d.raisedById  = :userId AND d.status = 'REJECTED')
+                  OR ((d.raisedById = :userId OR d.assignedToId = :userId) AND d.status = 'REJECTED')
                   )
             ORDER BY d.priority DESC NULLS LAST, d.dueDate ASC NULLS LAST
             """)

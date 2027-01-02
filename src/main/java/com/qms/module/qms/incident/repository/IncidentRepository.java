@@ -33,7 +33,7 @@ public interface IncidentRepository extends JpaRepository<Incident, Long>, JpaSp
             SELECT i FROM Incident i
             WHERE i.isDeleted = false
               AND (  (i.assignedToId = :userId AND i.status NOT IN ('CLOSED','CANCELLED','REJECTED'))
-                  OR (i.raisedById  = :userId AND i.status = 'REJECTED')
+                  OR ((i.raisedById = :userId OR i.assignedToId = :userId) AND i.status = 'REJECTED')
                   )
             ORDER BY i.priority DESC NULLS LAST, i.dueDate ASC NULLS LAST
             """)

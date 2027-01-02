@@ -32,7 +32,7 @@ public interface ChangeControlRepository extends JpaRepository<ChangeControl, Lo
             SELECT c FROM ChangeControl c
             WHERE c.isDeleted = false
               AND (  (c.assignedToId = :userId AND c.status NOT IN ('CLOSED','CANCELLED','REJECTED'))
-                  OR (c.raisedById  = :userId AND c.status = 'REJECTED')
+                  OR ((c.raisedById = :userId OR c.assignedToId = :userId) AND c.status = 'REJECTED')
                   )
             ORDER BY c.priority DESC NULLS LAST, c.dueDate ASC NULLS LAST
             """)
